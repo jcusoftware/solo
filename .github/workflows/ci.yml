@@ -232,6 +232,8 @@ jobs:
         run: npm run test:studio:publish
       - name: Studio Direct Upload deploy & rollback integration (ports 8800-8802, fake Cloudflare API, local D1; test-only dev-auth build)
         run: npm run test:studio:deploy
+      - name: Studio end-to-end local harness (ports 8806-8809, DO sessions, revocation, previews, Direct Upload, rollback, visitor independence)
+        run: npm run e2e:studio:local
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
       - name: Studio draft previews (release build; preview origin on a second loopback host name; own port 8796 and local state; Chromium framing/CSP checks)
