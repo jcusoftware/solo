@@ -55,6 +55,7 @@ export const DEV_RUNNERS = [
   'tests/integration/studio-assets.test.mjs',
   'tests/integration/studio-publish.test.mjs',
   'scripts/test-studio-deploy.mjs',
+  'scripts/e2e-studio-local.mjs',
 ];
 
 const WALK_SKIP = new Set(['target', 'node_modules', '.git', 'build', '.wrangler']);

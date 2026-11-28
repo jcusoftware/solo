@@ -284,7 +284,7 @@ async function main() {
   if (typeof WebSocket === 'undefined') {
     throw new Error('e2e-studio-local requires Node 22+ (global WebSocket)');
   }
-  for (const p of [STUDIO_PORT, CF_PORT, VISITOR_PORT]) {
+  for (const p of [STUDIO_PORT, CF_PORT, VISITOR_PORT, INSPECTOR_PORT]) {
     assert.equal(await portOpen(p), false, `port ${p} is already in use`);
   }
 
@@ -475,8 +475,9 @@ async function main() {
   }
   assert.ok(hibernated, 'SiteSession DO did not evict/hibernate within idle windows');
 
-  // 3/7: Collaborator/token revocation within bounded 60 s window across hibernation.
-  console.log('3/7 testing collaborator/token revocation across hibernation within 60 s bound...');
+  // 3/7: Collaborator/token revocation within bounded 60 s window via 15 s broadcast recheck_peers
+  // after a >15 s idle window (60 s idle sweep is covered by test:studio:sessions / test:studio:auth).
+  console.log('3/7 testing collaborator/token revocation via 15 s broadcast recheck within 60 s bound...');
   const clientRevoke = await WsClient.connect('/api/sites/ws-a/site-a/session', creds.revocableTok.value);
   await sleep(25_000);
   assert.equal(clientRevoke.closeInfo, null, 'clientRevoke closed during hibernation');
@@ -702,6 +703,9 @@ async function main() {
   assert.ok(auditRows.length >= 3, 'expected publish_audit entries');
   assert.ok(!JSON.stringify(auditRows).includes(CF_TOKEN), 'CF token leaked in publish_audit');
   assert.ok(!serverLog.includes(CF_TOKEN), 'CF token leaked in serverLog');
+  for (const [k, cred] of Object.entries(creds)) {
+    assert.ok(!serverLog.includes(cred.value), `credential ${k} leaked in serverLog`);
+  }
 
   // 7/7: Studio security-header parity + visitor serving independent of Studio availability.
   console.log('7/7 testing Studio security-header parity and visitor serving with Studio stopped...');
