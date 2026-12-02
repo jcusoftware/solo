@@ -10,6 +10,6 @@ publish.workspace = true
 
 [dependencies]
 # Pure-Rust SHA-256 (MIT OR Apache-2.0); compiles to wasm32 with no C code.
-sha2 = { version = "0.10", default-features = false }
+sha2 = { version = "0.11", default-features = false }
 
 [dev-dependencies]
