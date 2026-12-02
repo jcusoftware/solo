@@ -79,6 +79,7 @@ These are the decisions recorded by the Studio and Builder release issues (#54 t
 - #67 draft previews on an isolated, non-indexed origin.
 - #68 `solo studio` sync, publish and opt-in R2 onboarding in the native CLI.
 - #69 end-to-end verification in cardless and R2 modes.
+- #179 align the release workflow with CI and fix repository drift.
 
 Visitor traffic must keep working when Studio is unavailable. The Studio Worker never replaces `sws-worker-site`.
 
@@ -112,6 +113,7 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 - #79 hardened `solo export` with `--verify` (header parity, static accessibility, wasm32 build, dependency licensing). The export runs with no Studio account or runtime dependency.
 - #80 verified, downloadable export artifact for user-controlled GitOps.
+- #191 opt-in standalone CLI scaffolding for local Git hooks (`.githooks/pre-commit`), a pinned-binary GitHub Actions verification/deploy workflow, and a static-assets-only Wrangler config for form-free sites (local files only; no GitHub API credentials or automated PR/dispatch).
 - #81 Wasm, frontend, startup and licensing budgets and gates.
 - #82 exported and published site verification, versioned npm packages alongside signed-tag CLI artifacts, and the squash-only `main` workflow (see CONTRIBUTING §6 and §7).
 
