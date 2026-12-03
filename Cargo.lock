@@ -1433,14 +1433,14 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "sws-assets"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "sws-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "clap",
  "libc",
@@ -1461,7 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "sws-codegen"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "regex",
  "serde_json",
@@ -1470,7 +1470,7 @@ dependencies = [
 
 [[package]]
 name = "sws-compiler"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1482,7 +1482,7 @@ dependencies = [
 
 [[package]]
 name = "sws-css"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1490,7 +1490,7 @@ dependencies = [
 
 [[package]]
 name = "sws-ir"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "schemars",
  "serde",
@@ -1499,7 +1499,7 @@ dependencies = [
 
 [[package]]
 name = "sws-pack-hospitality"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "schemars",
  "serde",
@@ -1513,7 +1513,7 @@ dependencies = [
 
 [[package]]
 name = "sws-plugin"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1522,7 +1522,7 @@ dependencies = [
 
 [[package]]
 name = "sws-security"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1531,7 +1531,7 @@ dependencies = [
 
 [[package]]
 name = "sws-wasm"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1544,7 +1544,7 @@ dependencies = [
 
 [[package]]
 name = "sws-worker-site"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "console_error_panic_hook",
  "futures-util",
@@ -1558,7 +1558,7 @@ dependencies = [
 
 [[package]]
 name = "sws-worker-studio"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "console_error_panic_hook",
  "futures-util",

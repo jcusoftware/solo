@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-03
+
+### Changed
+
+- Patch release `v0.2.2` superseding the un-published `v0.2.1` tag to ship the `deploy-demo` release workflow job, workflow tests, and `RUSTSEC-2026-0620` advisory ignore.
+
 ## [0.2.1] - 2026-11-29
 
 ### Added
