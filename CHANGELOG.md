@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-29
+
+### Added
+
+- Automated live demo deployment job (`deploy-demo`) in `.github/workflows/release.yml` running after `release-publish` on stable `v*` tags (skipping pre-releases and skipping gracefully when `CLOUDFLARE_API_TOKEN`, `SWS_DEMO_D1_DATABASE_ID`, or `SWS_DEMO_TURNSTILE_SITE_KEY` is unset): builds `sws-worker-site`, generates a temporary `wrangler.demo.json` targeting `solo-demo.jcusoftware.com`, applies remote D1 migrations, deploys via Wrangler, and runs post-deploy health, `/takeout`, and security-header parity checks.
+- Unit test coverage in `tests/unit/release-workflow.test.mjs` for `deploy-demo` tag filtering, graceful skip gating, toolchain/build parity, temporary `wrangler.demo.json` generation and cleanup, D1 migrations, deploy, and live smoke/header checks.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

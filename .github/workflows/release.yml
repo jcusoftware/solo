@@ -266,6 +266,104 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy -c sites/docs/wrangler.jsonc
 
+  deploy-demo:
+    name: Deploy demo site (solo-demo.jcusoftware.com)
+    needs: release-publish
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Cloudflare demo deploy configuration
+        id: demo_config
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SWS_DEMO_D1_DATABASE_ID: ${{ vars.SWS_DEMO_D1_DATABASE_ID }}
+          SWS_DEMO_TURNSTILE_SITE_KEY: ${{ vars.SWS_DEMO_TURNSTILE_SITE_KEY }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$SWS_DEMO_D1_DATABASE_ID" ] || [ -z "$SWS_DEMO_TURNSTILE_SITE_KEY" ]; then
+            echo "Skipping demo deploy (CLOUDFLARE_API_TOKEN, SWS_DEMO_D1_DATABASE_ID, or SWS_DEMO_TURNSTILE_SITE_KEY not set)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.demo_config.outputs.enabled == 'true'
+      - uses: dtolnay/rust-toolchain@master
+        if: steps.demo_config.outputs.enabled == 'true'
+        with:
+          toolchain: 1.100.0
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        if: steps.demo_config.outputs.enabled == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.demo_config.outputs.enabled == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Node dependencies
+        if: steps.demo_config.outputs.enabled == 'true'
+        run: npm ci
+      - name: Install worker-build (exact pin from wasm-toolchain.json)
+        if: steps.demo_config.outputs.enabled == 'true'
+        run: cargo install worker-build@0.9.0 --locked
+      - name: Cache worker-build downloads (Binaryen wasm-opt, wasm-bindgen, esbuild)
+        if: steps.demo_config.outputs.enabled == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/worker-build
+          key: worker-build-${{ runner.os }}-${{ hashFiles('wasm-toolchain.json', 'Cargo.lock') }}
+      - name: Pinned tools match wasm-toolchain.json (rustc, worker-build)
+        if: steps.demo_config.outputs.enabled == 'true'
+        run: npm run check:toolchain:installed
+      - name: Rendered HTML is up to date with venue.json
+        if: steps.demo_config.outputs.enabled == 'true'
+        run: npm run render:check
+      - name: Build Worker (size-optimized release)
+        if: steps.demo_config.outputs.enabled == 'true'
+        run: npm run build
+      - name: Generate temporary wrangler.demo.json
+        if: steps.demo_config.outputs.enabled == 'true'
+        env:
+          SWS_DEMO_D1_DATABASE_ID: ${{ vars.SWS_DEMO_D1_DATABASE_ID }}
+          SWS_DEMO_TURNSTILE_SITE_KEY: ${{ vars.SWS_DEMO_TURNSTILE_SITE_KEY }}
+          BUILD_VERSION: ${{ github.ref_name }}
+        run: |
+          BUILD_VERSION="${BUILD_VERSION#v}" node -e '
+            const fs = require("node:fs");
+            const raw = fs.readFileSync("wrangler.jsonc", "utf8");
+            const noComments = raw.replace(/"(?:\\.|[^"\\])*"|(\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)/g, (m, c) => (c ? "" : m));
+            const clean = noComments.replace(/"(?:\\.|[^"\\])*"|(,)\s*(?=[}\]])/g, (m, comma) => (comma ? "" : m));
+            const cfg = JSON.parse(clean);
+            delete cfg.build;
+            cfg.d1_databases[0].database_id = process.env.SWS_DEMO_D1_DATABASE_ID;
+            cfg.routes = [{ pattern: "solo-demo.jcusoftware.com", custom_domain: true }];
+            cfg.vars = cfg.vars || {};
+            cfg.vars.BUILD_VERSION = process.env.BUILD_VERSION;
+            cfg.vars.TURNSTILE_SITE_KEY = process.env.SWS_DEMO_TURNSTILE_SITE_KEY;
+            cfg.vars.ALLOWED_HOSTNAMES = "solo-demo.jcusoftware.com";
+            fs.writeFileSync("wrangler.demo.json", JSON.stringify(cfg, null, 2) + "\n");
+          '
+      - name: Apply remote D1 migrations (DB)
+        if: steps.demo_config.outputs.enabled == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply DB --remote -c wrangler.demo.json
+      - name: Deploy demo Worker (sws-worker-site) to Cloudflare
+        if: steps.demo_config.outputs.enabled == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy -c wrangler.demo.json
+      - name: Clean up temporary wrangler.demo.json
+        if: always() && steps.demo_config.outputs.enabled == 'true'
+        run: rm -f wrangler.demo.json
+      - name: Post-deploy smoke and security-header checks
+        if: steps.demo_config.outputs.enabled == 'true'
+        run: |
+          curl -sf https://solo-demo.jcusoftware.com/api/health
+          curl -sfI https://solo-demo.jcusoftware.com/takeout
+          node core/tools/check-headers.mjs --url https://solo-demo.jcusoftware.com
+
   release-pack-hospitality:
     name: release hospitality pack (pack-hospitality-v*)
     if: startsWith(github.ref, 'refs/tags/pack-hospitality-v')
