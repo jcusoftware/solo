@@ -9,7 +9,9 @@ all-features = true
 
 [advisories]
 # Defaults: vulnerabilities and unsound advisories are errors; yanked crates warn.
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend bug in curve25519-dalek 5.0.0 (host-only sws-cli via rustls-rustcrypto); AVX-512 backend is never enabled in repo or CI builds and no patched 5.x release is published yet. Remove once a patched 5.x release is available." },
+]
 
 [licenses]
 # Allow-list ONLY. Anything not listed is rejected, which blocks copyleft and
