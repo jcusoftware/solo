@@ -67,8 +67,10 @@
     "@axe-core/playwright": "^4.14.0",
     "@lhci/cli": "^0.16.1",
     "@playwright/test": "^1.65.1",
+    "@preact/signals": "^2.11.4",
     "idiomorph": "^0.8.0",
     "miniflare": "5.20261123.0-beta",
+    "preact": "^11.2.0",
     "wrangler": "^4.167.0"
   }
 }
