@@ -36,6 +36,8 @@
 //! Every export maps its host-side `Err(String)` to a `JsValue` string so
 //! callers get a plain message (`"<code>: <message>"` for editor errors).
 
+pub mod session;
+
 use std::collections::BTreeMap;
 
 use serde::Serialize;
@@ -268,6 +270,116 @@ pub fn apply_command_batch(ir_json: &str, batch_json: &str) -> Result<String, Js
 #[wasm_bindgen]
 pub fn apply_undo(ir_json: &str, transaction_json: &str) -> Result<String, JsValue> {
     apply_undo_inner(ir_json, transaction_json).map_err(|msg| JsValue::from_str(&msg))
+}
+
+/// Opaque Rust-owned Wasm editing session (#70).
+///
+/// Canonical IR, command reduction, undo/redo history, projections, and
+/// incremental preview deltas live inside Rust memory; JS callers interact via
+/// single-decode JSON projections and commands.
+#[wasm_bindgen]
+pub struct WasmEditingSession {
+    inner: Option<session::EditingSessionCore>,
+}
+
+fn map_js_err(res: Result<String, String>) -> Result<String, JsValue> {
+    res.map_err(|msg| JsValue::from_str(&msg))
+}
+
+#[wasm_bindgen]
+impl WasmEditingSession {
+    /// Parse `ir_json` once into an opaque Rust-owned editing session.
+    #[wasm_bindgen(constructor)]
+    pub fn new(ir_json: &str) -> Result<WasmEditingSession, JsValue> {
+        let core = session::EditingSessionCore::open(ir_json)
+            .map_err(|msg| JsValue::from_str(&msg))?;
+        Ok(Self { inner: Some(core) })
+    }
+
+    fn core(&self) -> Result<&session::EditingSessionCore, JsValue> {
+        self.inner
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("session_closed: editing session has been closed"))
+    }
+
+    fn core_mut(&mut self) -> Result<&mut session::EditingSessionCore, JsValue> {
+        self.inner
+            .as_mut()
+            .ok_or_else(|| JsValue::from_str("session_closed: editing session has been closed"))
+    }
+
+    /// Release the Rust-owned session state. Subsequent calls fail with `session_closed`.
+    pub fn close(&mut self) {
+        self.inner = None;
+    }
+
+    /// True after [`WasmEditingSession::close`] has been called.
+    pub fn is_closed(&self) -> bool {
+        self.inner.is_none()
+    }
+
+    pub fn get_state_summary(&self) -> Result<String, JsValue> {
+        map_js_err(self.core()?.state_summary_json())
+    }
+
+    pub fn get_outline(&self, page_id: Option<String>) -> Result<String, JsValue> {
+        map_js_err(self.core()?.outline_json(page_id.as_deref()))
+    }
+
+    pub fn get_selection(&mut self, uid: Option<String>) -> Result<String, JsValue> {
+        map_js_err(self.core_mut()?.selection_json(uid.as_deref()))
+    }
+
+    pub fn clear_selection(&mut self) -> Result<String, JsValue> {
+        map_js_err(self.core_mut()?.clear_selection_json())
+    }
+
+    pub fn get_tokens(&self) -> Result<String, JsValue> {
+        map_js_err(self.core()?.tokens_json())
+    }
+
+    pub fn get_diagnostics(&self) -> Result<String, JsValue> {
+        map_js_err(self.core()?.diagnostics_json())
+    }
+
+    pub fn render_preview_page(&mut self, page_id: Option<String>) -> Result<String, JsValue> {
+        map_js_err(self.core_mut()?.render_preview_page_json(page_id.as_deref()))
+    }
+
+    pub fn dispatch_batch(&mut self, batch_json: &str) -> Result<String, JsValue> {
+        map_js_err(self.core_mut()?.dispatch_batch_json(batch_json))
+    }
+
+    pub fn undo(&mut self) -> Result<String, JsValue> {
+        map_js_err(self.core_mut()?.undo_json())
+    }
+
+    pub fn redo(&mut self) -> Result<String, JsValue> {
+        map_js_err(self.core_mut()?.redo_json())
+    }
+
+    pub fn preview_tokens(&mut self, overrides_json: &str) -> Result<String, JsValue> {
+        map_js_err(self.core_mut()?.preview_tokens_json(overrides_json))
+    }
+
+    pub fn cancel_token_preview(&mut self) -> Result<String, JsValue> {
+        map_js_err(self.core_mut()?.cancel_token_preview_json())
+    }
+
+    pub fn commit_token_preview(&mut self, options_json: Option<String>) -> Result<String, JsValue> {
+        map_js_err(
+            self.core_mut()?
+                .commit_token_preview_json(options_json.as_deref()),
+        )
+    }
+
+    pub fn export_ir(&self) -> Result<String, JsValue> {
+        map_js_err(self.core()?.export_ir_json())
+    }
+
+    pub fn compile_production(&self) -> Result<String, JsValue> {
+        map_js_err(self.core()?.compile_production_json())
+    }
 }
 
 #[cfg(test)]

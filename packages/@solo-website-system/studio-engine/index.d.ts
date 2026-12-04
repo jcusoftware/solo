@@ -1,0 +1,287 @@
+import type {
+  Command,
+  CommandBatch,
+  ContainerRef,
+  DesignTokens,
+  RoutePattern,
+  Transaction,
+  UpgradeReport,
+} from '@solo-website-system/ir-types';
+
+export interface HistorySummary {
+  can_undo: boolean;
+  can_redo: boolean;
+  undo_depth: number;
+  redo_depth: number;
+}
+
+export interface StateSummary {
+  revision: number;
+  slug: string;
+  name: string;
+  locale: string;
+  base_url: string;
+  active_page_id: string;
+  selected_uid: string | null;
+  history: HistorySummary;
+  page_count: number;
+  has_ephemeral_tokens: boolean;
+}
+
+export interface PageSummary {
+  id: string;
+  title: string;
+  route: RoutePattern;
+  is_not_found: boolean;
+  node_count: number;
+}
+
+export interface OutlineNode {
+  uid: string;
+  kind: 'element' | 'text' | 'slot_ref' | 'component_instance' | 'conditional' | 'loop';
+  tag?: string;
+  id?: string | null;
+  classes?: string[];
+  label: string;
+  child_count: number;
+  children?: OutlineNode[];
+}
+
+export interface OutlineProjection {
+  pages: PageSummary[];
+  active_page_id: string;
+  nodes: OutlineNode[];
+}
+
+export interface SelectionDetail {
+  uid: string;
+  page_id: string | null;
+  component: string | null;
+  parent_uid: string | null;
+  container: ContainerRef | null;
+  index: number;
+  sibling_count: number;
+  kind: OutlineNode['kind'];
+  tag?: string | null;
+  id?: string | null;
+  classes: string[];
+  style_refs: string[];
+  attrs: Record<string, string>;
+  text?: string | null;
+}
+
+export interface SelectionProjection {
+  selected_uid: string | null;
+  node: SelectionDetail | null;
+}
+
+export interface CompilerDiagnostic {
+  level: 'error' | 'warning';
+  code: string;
+  path: string;
+  message: string;
+}
+
+export interface ContrastCheckResult {
+  foreground: string;
+  background: string;
+  foreground_hex: string | null;
+  background_hex: string | null;
+  ratio: number | null;
+  required_ratio: number;
+  passes: boolean;
+  usage: string | null;
+}
+
+export interface TokensProjection {
+  tokens: DesignTokens;
+  contrast: ContrastCheckResult[];
+  diagnostics: CompilerDiagnostic[];
+  has_ephemeral_tokens: boolean;
+}
+
+export interface DiagnosticsProjection {
+  valid: boolean;
+  ir_errors: Array<{ path: string; message: string }>;
+  diagnostics: CompilerDiagnostic[];
+  contrast: ContrastCheckResult[];
+}
+
+export interface PreviewPageSnapshot {
+  page_id: string;
+  title: string;
+  lang: string;
+  body_html: string;
+  base_css: string;
+  token_css: string;
+  section_uids: string[];
+}
+
+export interface SectionPatch {
+  uid: string;
+  html: string;
+}
+
+export interface PreviewDelta {
+  kind: 'none' | 'tokens_only' | 'sections' | 'full_page';
+  page_id: string;
+  token_css?: string;
+  base_css?: string;
+  updated_sections?: SectionPatch[];
+  removed_section_uids?: string[];
+  full_body_html?: string;
+  recompiled_section_count: number;
+}
+
+export interface DispatchResult {
+  revision: number;
+  transaction: Transaction;
+  history: HistorySummary;
+  preview_delta: PreviewDelta;
+  diagnostics: CompilerDiagnostic[];
+  contrast: ContrastCheckResult[];
+}
+
+export interface StepResult {
+  changed: boolean;
+  revision: number;
+  transaction: Transaction | null;
+  history: HistorySummary;
+  preview_delta: PreviewDelta | null;
+  diagnostics: CompilerDiagnostic[];
+  contrast: ContrastCheckResult[];
+}
+
+export interface TokenOverrides {
+  colors?: Record<string, string>;
+  fonts?: {
+    body?: string;
+    heading?: string | null;
+    mono?: string | null;
+  };
+  spacing?: Record<string, string>;
+  radii?: Record<string, string>;
+}
+
+export interface TokenPreviewResult {
+  token_css: string;
+  diagnostics: CompilerDiagnostic[];
+  contrast: ContrastCheckResult[];
+  undo_depth: number;
+  revision: number;
+}
+
+export interface CompileProductionResult {
+  files: Record<string, string>;
+  diagnostics: CompilerDiagnostic[];
+  index_html_bytes: number;
+  styles_css_bytes: number;
+}
+
+export interface WasmEditingSessionHandle {
+  close(): void;
+  is_closed(): boolean;
+  get_state_summary(): string;
+  get_outline(page_id?: string | null): string;
+  get_selection(uid?: string | null): string;
+  clear_selection(): string;
+  get_tokens(): string;
+  get_diagnostics(): string;
+  render_preview_page(page_id?: string | null): string;
+  dispatch_batch(batch_json: string): string;
+  undo(): string;
+  redo(): string;
+  preview_tokens(overrides_json: string): string;
+  cancel_token_preview(): string;
+  commit_token_preview(options_json?: string | null): string;
+  export_ir(): string;
+  compile_production(): string;
+}
+
+export interface SwsWasmModule {
+  WasmEditingSession: new (irJson: string) => WasmEditingSessionHandle;
+  upgrade_stable_ids(irJson: string): string;
+}
+
+export interface OpenOptions {
+  autoUpgrade?: boolean;
+}
+
+export interface QueueCommandOptions {
+  label?: string;
+  coalesceKey?: string;
+}
+
+export interface CommitTokenScrubOptions {
+  label?: string;
+  coalesce_key?: string;
+}
+
+export declare class StudioEngine {
+  readonly upgradeReport: UpgradeReport | null;
+  readonly isClosed: boolean;
+
+  private constructor(
+    handle: WasmEditingSessionHandle,
+    upgradeReport: UpgradeReport | null,
+  );
+
+  static open(
+    wasm: SwsWasmModule,
+    irJson: string,
+    options?: OpenOptions,
+  ): StudioEngine;
+
+  getStateSummary(): StateSummary;
+  getOutline(pageId?: string | null): OutlineProjection;
+  select(uid: string): SelectionProjection;
+  getSelection(): SelectionProjection;
+  clearSelection(): SelectionProjection;
+  getTokens(): TokensProjection;
+  getDiagnostics(): DiagnosticsProjection;
+  renderPreviewPage(pageId?: string | null): PreviewPageSnapshot;
+  dispatchBatch(batch: CommandBatch): DispatchResult;
+  queueCommand(command: Command, options?: QueueCommandOptions): Promise<DispatchResult>;
+  flushQueue(): DispatchResult | null;
+  scrubTokens(
+    overrides: TokenOverrides,
+    onResult?: (result: TokenPreviewResult) => void,
+  ): Promise<TokenPreviewResult>;
+  commitTokenScrub(options?: CommitTokenScrubOptions): Promise<StepResult>;
+  cancelTokenScrub(): TokenPreviewResult;
+  undo(): StepResult;
+  redo(): StepResult;
+  exportIr(): string;
+  compileProduction(): CompileProductionResult;
+  close(): void;
+}
+
+export interface PortStudioEngine {
+  open(irJson: string, options?: OpenOptions): Promise<{ upgradeReport: UpgradeReport | null; summary: StateSummary }>;
+  getStateSummary(): Promise<StateSummary>;
+  getOutline(pageId?: string | null): Promise<OutlineProjection>;
+  select(uid: string): Promise<SelectionProjection>;
+  getSelection(): Promise<SelectionProjection>;
+  clearSelection(): Promise<SelectionProjection>;
+  getTokens(): Promise<TokensProjection>;
+  getDiagnostics(): Promise<DiagnosticsProjection>;
+  renderPreviewPage(pageId?: string | null): Promise<PreviewPageSnapshot>;
+  dispatchBatch(batch: CommandBatch): Promise<DispatchResult>;
+  queueCommand(command: Command, options?: QueueCommandOptions): Promise<DispatchResult>;
+  flushQueue(): Promise<DispatchResult | null>;
+  scrubTokens(overrides: TokenOverrides): Promise<TokenPreviewResult>;
+  commitTokenScrub(options?: CommitTokenScrubOptions): Promise<StepResult>;
+  cancelTokenScrub(): Promise<TokenPreviewResult>;
+  undo(): Promise<StepResult>;
+  redo(): Promise<StepResult>;
+  exportIr(): Promise<string>;
+  compileProduction(): Promise<CompileProductionResult>;
+  close(): Promise<void>;
+}
+
+export declare function attachSessionHost(
+  port: MessagePort,
+  wasm: SwsWasmModule,
+): () => void;
+
+export declare function createPortEngine(port: MessagePort): PortStudioEngine;

@@ -48,6 +48,7 @@
     "setup:hooks": "git config core.hooksPath .githooks",
     "test:rust": "cargo test --workspace",
     "gate:editing": "bash crates/sws-wasm/run-editing-gate.sh",
+    "test:studio-engine": "node scripts/test-studio-engine.mjs",
     "test:unit": "node --test tests/unit/*.test.mjs",
     "test:agents": "node scripts/run-agents-tests.mjs",
     "test:devvit": "node --test integrations/devvit-release-bot/src/server/releases.test.ts",
@@ -63,6 +64,7 @@
     "@axe-core/playwright": "^4.14.0",
     "@lhci/cli": "^0.16.1",
     "@playwright/test": "^1.65.1",
+    "idiomorph": "^0.8.0",
     "miniflare": "5.20261123.0-beta",
     "wrangler": "^4.167.0"
   }
