@@ -93,6 +93,13 @@ export class StudioEngine {
     return JSON.parse(this.#handle.get_tokens());
   }
 
+  getBundledFonts() {
+    if (typeof this.#handle.get_bundled_fonts !== 'function') {
+      return [];
+    }
+    return JSON.parse(this.#handle.get_bundled_fonts());
+  }
+
   getDiagnostics() {
     return JSON.parse(this.#handle.get_diagnostics());
   }

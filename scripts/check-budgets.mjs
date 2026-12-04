@@ -18,6 +18,8 @@ export const BUDGETS = Object.freeze({
   WORKER_WASM_GZIP_BYTES: Math.floor(2.5 * 1024 * 1024),
   CANVAS_BRIDGE_GZIP_BYTES: 10 * 1024,
   BUILDER_JS_GZIP_BYTES: 60 * 1024,
+  FONT_FACE_MAX_BYTES: 200 * 1024,
+  FONT_TOTAL_MAX_BYTES: 1024 * 1024,
   WASM_COMPILE_MAX_MS: 500,
 });
 
@@ -71,6 +73,29 @@ async function main() {
     `builder.js gzipped ${builderGz} B >= ${BUDGETS.BUILDER_JS_GZIP_BYTES} B`,
   );
   console.log(`budget OK [builder.js]: ${builderBytes.byteLength} B raw / ${builderGz} B gzip`);
+
+  // 2b. Bundled self-hosted font WOFF2 budgets (per face <= 200 KiB, total <= 1 MiB).
+  const fontManifest = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'core/fonts/manifest.json'), 'utf8'),
+  );
+  let totalFontBytes = 0;
+  let faceCount = 0;
+  for (const font of fontManifest.fonts || []) {
+    for (const face of font.faces || []) {
+      const size = fs.statSync(path.join(repoRoot, 'core/fonts', face.file)).size;
+      assert.ok(
+        size <= BUDGETS.FONT_FACE_MAX_BYTES,
+        `bundled font ${face.file} is ${size} B (limit ${BUDGETS.FONT_FACE_MAX_BYTES} B)`,
+      );
+      totalFontBytes += size;
+      faceCount += 1;
+    }
+  }
+  assert.ok(
+    totalFontBytes <= BUDGETS.FONT_TOTAL_MAX_BYTES,
+    `total bundled fonts ${totalFontBytes} B exceeds ${BUDGETS.FONT_TOTAL_MAX_BYTES} B`,
+  );
+  console.log(`budget OK [fonts]: ${faceCount} WOFF2 faces, ${totalFontBytes} B total`);
 
   // 3. Build release browser Wasm (default + pack-hospitality) and check <= 600 KiB gzipped.
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sws-budgets-'));

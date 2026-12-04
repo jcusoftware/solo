@@ -1030,3 +1030,28 @@ fn export_from_bundle_unpacks_and_verifies_swsbndl1() {
     assert!(out_dir.join("worker/index.js").exists());
     assert!(out_dir.join("solo-export.lock.json").exists());
 }
+
+#[test]
+fn export_copies_only_used_bundled_fonts_and_verifies_them() {
+    let dir = TempDir::new("bundled-fonts");
+    let mut doc = crate::templates::starter_site_document();
+    doc.tokens.fonts.body = "\"Liberation Sans\", system-ui, sans-serif".to_string();
+    let ir_path = dir.path().join("site.ir.json");
+    fs::write(&ir_path, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+
+    let out_dir = dir.path().join("out");
+    crate::commands::cmd_export_with_options(
+        &ir_path,
+        &out_dir,
+        &crate::commands::ExportOptions {
+            verify: true,
+            ..Default::default()
+        },
+    )
+    .expect("export with Liberation Sans");
+
+    assert!(out_dir.join("public/fonts/liberation-sans-regular.woff2").is_file());
+    assert!(out_dir.join("public/fonts/liberation-sans-bold.woff2").is_file());
+    assert!(!out_dir.join("public/fonts/liberation-serif-regular.woff2").exists());
+    assert!(!out_dir.join("public/fonts/liberation-mono-regular.woff2").exists());
+}

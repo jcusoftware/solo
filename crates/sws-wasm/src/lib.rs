@@ -272,6 +272,12 @@ pub fn apply_undo(ir_json: &str, transaction_json: &str) -> Result<String, JsVal
     apply_undo_inner(ir_json, transaction_json).map_err(|msg| JsValue::from_str(&msg))
 }
 
+/// List self-hosted OFL-1.1 and system bundled font choices (#98).
+#[wasm_bindgen]
+pub fn list_bundled_fonts() -> String {
+    serde_json::to_string(sws_compiler::fonts::BUNDLED_FONTS).unwrap_or_else(|_| "[]".to_string())
+}
+
 /// Opaque Rust-owned Wasm editing session (#70).
 ///
 /// Canonical IR, command reduction, undo/redo history, projections, and
@@ -336,6 +342,10 @@ impl WasmEditingSession {
 
     pub fn get_tokens(&self) -> Result<String, JsValue> {
         map_js_err(self.core()?.tokens_json())
+    }
+
+    pub fn get_bundled_fonts(&self) -> String {
+        list_bundled_fonts()
     }
 
     pub fn get_diagnostics(&self) -> Result<String, JsValue> {

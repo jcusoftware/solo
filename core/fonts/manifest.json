@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "fonts": [
+    {
+      "id": "system-sans",
+      "name": "System Sans",
+      "family": "system-ui",
+      "category": "sans-serif",
+      "css_stack": "system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
+      "license": "System",
+      "license_file": null,
+      "copyright": "Operating system built-in UI sans font",
+      "faces": []
+    },
+    {
+      "id": "system-serif",
+      "name": "System Serif",
+      "family": "Georgia",
+      "category": "serif",
+      "css_stack": "Georgia, Cambria, \"Times New Roman\", serif",
+      "license": "System",
+      "license_file": null,
+      "copyright": "Operating system built-in serif font",
+      "faces": []
+    },
+    {
+      "id": "system-mono",
+      "name": "System Mono",
+      "family": "ui-monospace",
+      "category": "monospace",
+      "css_stack": "ui-monospace, \"SFMono-Regular\", Menlo, Consolas, monospace",
+      "license": "System",
+      "license_file": null,
+      "copyright": "Operating system built-in monospace font",
+      "faces": []
+    },
+    {
+      "id": "liberation-sans",
+      "name": "Liberation Sans",
+      "family": "Liberation Sans",
+      "category": "sans-serif",
+      "css_stack": "\"Liberation Sans\", system-ui, sans-serif",
+      "license": "OFL-1.1",
+      "license_file": "OFL-1.1-Liberation.txt",
+      "copyright": "Copyright (c) 2012 Red Hat, Inc. / Google Corporation",
+      "faces": [
+        {
+          "weight": "400",
+          "style": "normal",
+          "file": "liberation-sans-regular.woff2",
+          "path": "/fonts/liberation-sans-regular.woff2",
+          "bytes": 146848,
+          "sha256": "3351f0f4f4ebdcca3cbfdd336f5fd7349678811d5b638b6bb0ac0610a07ff1e2"
+        },
+        {
+          "weight": "700",
+          "style": "normal",
+          "file": "liberation-sans-bold.woff2",
+          "path": "/fonts/liberation-sans-bold.woff2",
+          "bytes": 148384,
+          "sha256": "bfe972f76672987636977fc17290130c046f35e2132e1fbea95061a8adcab495"
+        }
+      ]
+    },
+    {
+      "id": "liberation-serif",
+      "name": "Liberation Serif",
+      "family": "Liberation Serif",
+      "category": "serif",
+      "css_stack": "\"Liberation Serif\", Georgia, serif",
+      "license": "OFL-1.1",
+      "license_file": "OFL-1.1-Liberation.txt",
+      "copyright": "Copyright (c) 2012 Red Hat, Inc. / Google Corporation",
+      "faces": [
+        {
+          "weight": "400",
+          "style": "normal",
+          "file": "liberation-serif-regular.woff2",
+          "path": "/fonts/liberation-serif-regular.woff2",
+          "bytes": 146960,
+          "sha256": "368425daa957e9689bff6582d68c02fc910ac44baf657767a0a19f1c060d627e"
+        },
+        {
+          "weight": "700",
+          "style": "normal",
+          "file": "liberation-serif-bold.woff2",
+          "path": "/fonts/liberation-serif-bold.woff2",
+          "bytes": 140772,
+          "sha256": "72df25c6e1ffe35a575a338ffdf759e7cfc16376088220d49627de5caa0ce5ab"
+        }
+      ]
+    },
+    {
+      "id": "liberation-mono",
+      "name": "Liberation Mono",
+      "family": "Liberation Mono",
+      "category": "monospace",
+      "css_stack": "\"Liberation Mono\", ui-monospace, monospace",
+      "license": "OFL-1.1",
+      "license_file": "OFL-1.1-Liberation.txt",
+      "copyright": "Copyright (c) 2012 Red Hat, Inc. / Google Corporation",
+      "faces": [
+        {
+          "weight": "400",
+          "style": "normal",
+          "file": "liberation-mono-regular.woff2",
+          "path": "/fonts/liberation-mono-regular.woff2",
+          "bytes": 126076,
+          "sha256": "e544caf62822d1ed321816c1891de5aee8efaa9280f0bd3178c2d7e2d61d4da6"
+        }
+      ]
+    }
+  ]
+}

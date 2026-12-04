@@ -4,6 +4,7 @@
 pub mod diagnostics;
 pub mod escape;
 mod expand;
+pub mod fonts;
 pub mod preview;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -329,6 +330,7 @@ fn compile_site_internal(
 fn emit_stylesheet(doc: &SiteDocument) -> Result<String, String> {
     let mut sheet = sws_css::Stylesheet::new();
     preview::populate_base_rules(&mut sheet, doc);
+    fonts::populate_font_faces(&mut sheet, &doc.tokens.fonts);
     preview::populate_token_vars(&mut sheet, &doc.tokens);
     sheet.emit().map_err(|e| format!("CSS emit error: {e}"))
 }
@@ -431,6 +433,13 @@ fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::Expanded
         );
     }
     let _ = writeln!(out, "<link rel=\"icon\" href=\"data:,\">");
+    for (_, face) in fonts::resolve_used_font_faces(&doc.tokens.fonts) {
+        let _ = writeln!(
+            out,
+            "<link rel=\"preload\" href=\"{}\" as=\"font\" type=\"font/woff2\" crossorigin>",
+            esc_html(face.path)
+        );
+    }
     let _ = writeln!(out, "<link rel=\"stylesheet\" href=\"/styles.css\">");
 
     for ld in &page.json_ld {

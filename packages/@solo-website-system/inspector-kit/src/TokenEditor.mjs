@@ -11,6 +11,7 @@ export function TokenEditor({
   tokens = { colors: {}, fonts: {} },
   contrast = [],
   diagnostics = [],
+  bundledFonts = [],
   hasEphemeral = false,
   onScrubTokens,
   onCommitTokens,
@@ -20,6 +21,7 @@ export function TokenEditor({
   const colors = tokens?.colors || {};
   const fonts = tokens?.fonts || {};
   const colorKeys = Object.keys(colors);
+  const presetFonts = Array.isArray(bundledFonts) ? bundledFonts : [];
 
   return h(
     'div',
@@ -106,18 +108,56 @@ export function TokenEditor({
     h(
       'fieldset',
       { class: 'sws-fieldset' },
-      h('legend', { class: 'sws-legend' }, 'Font stacks'),
+      h('legend', { class: 'sws-legend' }, 'Self-hosted fonts'),
       ['body', 'heading', 'mono'].map((slot) => {
         const id = `sws-font-${slot}`;
+        const presetId = `${id}-preset`;
+        const currentStack = fonts[slot] || '';
+        const slotPresets = presetFonts.filter((font) =>
+          slot === 'mono' ? font.category === 'monospace' : font.category !== 'monospace',
+        );
+        const matchedPreset = slotPresets.find((font) => font.css_stack === currentStack);
+        const selectValue = matchedPreset ? matchedPreset.id : 'custom';
         return h(
           'div',
           { key: slot, class: 'sws-field' },
-          h('label', { for: id, class: 'sws-label' }, `${slot} font stack`),
+          slotPresets.length > 0
+            ? h(
+                'div',
+                { class: 'sws-font-preset-row' },
+                h('label', { for: presetId, class: 'sws-label' }, `${slot} font preset`),
+                h(
+                  'select',
+                  {
+                    id: presetId,
+                    class: 'sws-select',
+                    value: selectValue,
+                    onChange: (e) => {
+                      const picked = slotPresets.find((font) => font.id === e.currentTarget.value);
+                      if (picked) {
+                        onSetFontToken?.(slot, picked.css_stack);
+                      }
+                    },
+                  },
+                  slot !== 'body'
+                    ? h('option', { value: 'custom' }, matchedPreset ? 'Custom / inherit' : 'Custom / inherit (active)')
+                    : h('option', { value: 'custom', disabled: selectValue !== 'custom' }, 'Custom stack'),
+                  slotPresets.map((font) =>
+                    h(
+                      'option',
+                      { key: font.id, value: font.id },
+                      `${font.name} (${font.license === 'System' ? 'System' : `${font.license} self-hosted`})`,
+                    ),
+                  ),
+                ),
+              )
+            : null,
+          h('label', { for: id, class: 'sws-label' }, `${slot} CSS font stack`),
           h('input', {
             id,
             type: 'text',
             class: 'sws-input',
-            value: fonts[slot] || '',
+            value: currentStack,
             placeholder: slot === 'body' ? 'system-ui, sans-serif' : '(inherit / none)',
             onChange: (e) => onSetFontToken?.(slot, e.currentTarget.value),
           }),

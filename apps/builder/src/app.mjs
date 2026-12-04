@@ -122,6 +122,7 @@ export function createBuilderStore({
   const irErrors = signal([]);
   const validDoc = signal(true);
   const packDescriptors = signal([]);
+  const bundledFonts = signal([]);
   const data = signal({});
   const persistence = signal(persistenceMachine.snapshot());
   const activeTab = signal('content');
@@ -171,6 +172,7 @@ export function createBuilderStore({
     irErrors.value = dProj.ir_errors || [];
     validDoc.value = Boolean(dProj.valid);
     packDescriptors.value = engine.getPackDescriptors();
+    bundledFonts.value = typeof engine.getBundledFonts === 'function' ? engine.getBundledFonts() : [];
     data.value = engine.getData();
   }
 
@@ -453,6 +455,7 @@ export function createBuilderStore({
     irErrors,
     validDoc,
     packDescriptors,
+    bundledFonts,
     data,
     persistence,
     activeTab,
@@ -714,6 +717,7 @@ export function BuilderApp({ store }) {
                   tokens: store.tokens.value,
                   contrast: store.contrast.value,
                   diagnostics: store.compilerDiagnostics.value,
+                  bundledFonts: store.bundledFonts.value,
                   hasEphemeral: Boolean(summary?.has_ephemeral_tokens),
                   onScrubTokens: (ovr) => store.scrubTokens(ovr),
                   onCommitTokens: () => store.commitTokens(),

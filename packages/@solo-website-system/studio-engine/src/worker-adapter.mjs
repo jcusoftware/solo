@@ -11,6 +11,7 @@ const SYNC_OR_ASYNC_METHODS = new Set([
   'getSelection',
   'clearSelection',
   'getTokens',
+  'getBundledFonts',
   'getDiagnostics',
   'getPackDescriptors',
   'getData',

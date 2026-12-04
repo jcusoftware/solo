@@ -1,5 +1,6 @@
 import type { VNode } from 'preact';
 import type {
+  BundledFontFamily,
   CompilerDiagnostic,
   ContrastCheckResult,
   DesignTokens,
@@ -53,6 +54,7 @@ export declare function TokenEditor(props: {
   tokens: DesignTokens;
   contrast?: ContrastCheckResult[];
   diagnostics?: CompilerDiagnostic[];
+  bundledFonts?: BundledFontFamily[];
   hasEphemeral?: boolean;
   onScrubTokens?: (overrides: TokenOverrides) => void;
   onCommitTokens?: () => void;

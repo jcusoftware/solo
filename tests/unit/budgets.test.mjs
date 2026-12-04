@@ -14,8 +14,10 @@ const repoRoot = path.resolve(__dirname, '../..');
 test('repository workspace packages and runtime deps satisfy permissive license allowlist', () => {
   const res = checkLicenses(repoRoot);
   assert.equal(res.ok, true, `License failures: ${res.problems.join('; ')}`);
-  assert.ok(res.checked.length >= 9);
+  assert.ok(res.checked.length >= 15);
+  assert.ok(res.checked.some((entry) => entry === 'font:liberation-sans (OFL-1.1)'));
   assert.ok(ALLOWED_LICENSES.has('MIT OR Apache-2.0'));
+  assert.ok(ALLOWED_LICENSES.has('OFL-1.1'));
   assert.ok(ALLOWED_LICENSES.has('0BSD'));
   assert.equal(ALLOWED_LICENSES.has('GPL-3.0'), false);
 });
@@ -25,6 +27,8 @@ test('budget gate constants match v0.3.0 launch limits', () => {
   assert.equal(BUDGETS.WORKER_WASM_GZIP_BYTES, Math.floor(2.5 * 1024 * 1024));
   assert.equal(BUDGETS.CANVAS_BRIDGE_GZIP_BYTES, 10 * 1024);
   assert.equal(BUDGETS.BUILDER_JS_GZIP_BYTES, 60 * 1024);
+  assert.equal(BUDGETS.FONT_FACE_MAX_BYTES, 200 * 1024);
+  assert.equal(BUDGETS.FONT_TOTAL_MAX_BYTES, 1024 * 1024);
 });
 
 test('checkLicenses rejects missing LICENSE files or non-permissive licenses', () => {

@@ -111,6 +111,7 @@ pub(crate) fn populate_base_rules(sheet: &mut Stylesheet, doc: &SiteDocument) {
 /// (`CSSStyleSheet.replaceSync`) during ephemeral token scrubbing.
 pub fn emit_token_css(tokens: &DesignTokens) -> Result<String, String> {
     let mut sheet = Stylesheet::new();
+    crate::fonts::populate_font_faces(&mut sheet, &tokens.fonts);
     populate_token_vars(&mut sheet, tokens);
     sheet.emit().map_err(|e| format!("CSS emit error: {e}"))
 }
