@@ -129,15 +129,15 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 ### `v0.3.0-beta.1` — Builder, Inspector & Pack Hooks (Phase 4)
 
-**Status:** Open (0/5 issues closed — Backlog).
+**Status:** Closed (5/5 issues done — shipped on `main`).
 
 **Exit:** accessible editing of fictional demo menus, hours and tokens using the existing Rust pack, explicit local file saves, distinct Studio sync status, live diagnostics and lossless CLI/MCP round-trips. Third-party runtime packs are deferred.
 
-- [ ] #74 Rust pack ABI extension (schema, declarative UI hints, diagnostics, route and migration descriptors) for statically linked Rust packs.
-- [ ] #75 Studio client transport, offline adapters, and local IR open with explicit file save without Studio.
-- [ ] #76 accessible schema-driven inspector kit.
-- [ ] #77 visual editor shell and accessible selection overlay. The canvas does not simulate live third-party widgets or user scripts.
-- [ ] #78 hospitality editing and CLI/MCP round-trip validation, with no venue-specific code in the generic UI.
+- [x] #74 Rust pack ABI extension (`sws-plugin` `PackDescriptor`, `PackUiSection`, `PackUiFieldHint`, `PackQuickFix`, `PackRouteDescriptor`, `PackMigrationDescriptor`, optional `pack-hospitality` in `sws-wasm`) for statically linked Rust packs.
+- [x] #75 `@solo-website-system/studio-client` WebSocket v1 / HTTP `/sync` transport, streaming R2 asset/publish client, and offline-first local IR open/save adapter (`Saved to file` vs `Synced to Studio` vs queued).
+- [x] #76 `@solo-website-system/inspector-kit` accessible schema-driven forms, collections, weekly schedules, token contrast editor, layer tree, and Rust diagnostics UI with zero pack-specific rules.
+- [x] #77 `@solo-website-system/builder` (`apps/builder`) Preact + Signals visual editor shell and parent-owned selection overlay over the isolated canvas bridge (explicitly noting widgets/scripts do not execute in preview).
+- [x] #78 Hospitality editing (`shirlington-hearth-demo` menus, hours, happy hour, VA ABC quick-fix, tokens) and lossless CLI (`solo build`/`check`) + MCP (`read_site_ir`, `run_a11y_and_plugin_checks`, `compile_preview`) round-trip E2E validation (`npm run test:builder`).
 
 ### `v0.3.0` — Standalone Export & Release Hardening (Phase 5)
 

@@ -58,9 +58,11 @@ jobs:
         run: |
           cargo test --workspace --locked
           cargo test -p sws-cli --features pack-hospitality --locked
+          cargo test -p sws-wasm --features pack-hospitality --locked
       - name: cargo clippy (wasm32)
         run: |
           cargo clippy --locked --target wasm32-unknown-unknown -p sws-security -p sws-worker-site -p sws-wasm -p sws-assets -p sws-worker-studio -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown -p sws-wasm --features pack-hospitality -- -D warnings
           cargo clippy --locked --target wasm32-unknown-unknown -p sws-worker-studio --features insecure-dev-auth -- -D warnings
       - name: Generated IR types and schemas up-to-date (codegen:check)
         run: npm run codegen:check

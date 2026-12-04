@@ -35,9 +35,11 @@ jobs:
         run: |
           cargo test --workspace --locked
           cargo test -p sws-cli --features pack-hospitality --locked
+          cargo test -p sws-wasm --features pack-hospitality --locked
       - name: cargo clippy (wasm32)
         run: |
           cargo clippy --locked --target wasm32-unknown-unknown -p sws-security -p sws-worker-site -p sws-wasm -p sws-assets -p sws-worker-studio -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown -p sws-wasm --features pack-hospitality -- -D warnings
           cargo clippy --locked --target wasm32-unknown-unknown -p sws-worker-studio --features insecure-dev-auth -- -D warnings
 
   export-bundle:
@@ -252,6 +254,8 @@ jobs:
         run: npm run test:studio:previews
       - name: Release-Wasm Chromium token-scrub benchmark (p95 < 16 ms)
         run: npm run bench:token-scrub
+      - name: Visual Builder WCAG 2.2 AA, Canvas Isolation, Hospitality & CLI/MCP Round-Trip E2E
+        run: npm run test:builder
       - name: Accessibility + header gates (axe, WCAG 2.2 AA)
         run: npm run test:a11y
         env:
