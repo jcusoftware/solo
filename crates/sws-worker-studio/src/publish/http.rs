@@ -121,6 +121,7 @@ pub async fn handle(mut req: Request, env: &Env, route: PublishRoute) -> Result<
     let db = d1::database(env)?;
     match &route {
         PublishRoute::Status { job, .. } => status(&db, ws, site, job).await,
+        PublishRoute::ArtifactDownload { job, .. } => artifact_download(&db, ws, site, job).await,
         PublishRoute::Enqueue { .. } => {
             enqueue(env, &db, ws, site, &principal, role, &body).await
         }
@@ -156,6 +157,12 @@ async fn status(
         == Some(1);
     if let Some(o) = body.as_object_mut() {
         o.insert("bytes_verified".into(), json!(bytes_verified));
+        if bytes_verified || row.get("phase").and_then(Value::as_str) == Some("ready") {
+            o.insert(
+                "artifact_download_url".into(),
+                json!(format!("/api/sites/{ws}/{site}/publish/{job}/artifact")),
+            );
+        }
         if let Some(pid) = act
             .as_ref()
             .and_then(|a| a.get("published_id"))
@@ -240,6 +247,76 @@ struct ChunkRow {
     data: Vec<u8>,
 }
 
+async fn load_verified_bundle(
+    db: &worker::D1Database,
+    ws: &str,
+    site: &str,
+    job: &str,
+) -> Result<std::result::Result<(StoredArtifact, bundle::VerifiedBundle, Vec<u8>), Resp>> {
+    let artifact_row = d1::first(db, &sql::artifact_get(ws, job)).await?;
+    let Some(stored) = artifact_row.as_ref().and_then(StoredArtifact::from_row) else {
+        return Ok(Err(super::error(409, "artifact_missing", None)));
+    };
+    let Some(bundle_row) = d1::first(
+        db,
+        &crate::deploy::sql::bundle_get(ws, site, &stored.manifest_sha256),
+    )
+    .await?
+    else {
+        return Ok(Err(super::error(409, "bundle_missing", None)));
+    };
+    let total_bytes = bundle_row
+        .get("total_bytes")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as usize;
+    let chunk_rows = d1::all(
+        db,
+        &crate::deploy::sql::bundle_chunks_get(ws, site, &stored.manifest_sha256),
+    )
+    .await?;
+    let mut raw = Vec::with_capacity(total_bytes);
+    for row in chunk_rows {
+        let chunk: ChunkRow = serde_json::from_value(row)
+            .map_err(|e| worker::Error::RustError(format!("bundle chunk decode: {e}")))?;
+        raw.extend_from_slice(&chunk.data);
+    }
+    let verified = match bundle::verify_against_stored(&raw, &stored, &PUBLISH_ARTIFACT) {
+        Ok(v) => v,
+        Err(code) => return Ok(Err(super::error(422, code, None))),
+    };
+    Ok(Ok((stored, verified, raw)))
+}
+
+async fn artifact_download(
+    db: &worker::D1Database,
+    ws: &str,
+    site: &str,
+    job: &str,
+) -> Result<Response> {
+    let Some(job_row) = d1::first(db, &sql::job_get(ws, site, job)).await? else {
+        return to_response(super::error(404, "job_not_found", None));
+    };
+    let phase = job_row.get("phase").and_then(Value::as_str).unwrap_or("");
+    if phase != "ready" {
+        return to_response(super::error(409, "job_not_ready", None));
+    }
+    let revision_id = job_row
+        .get("revision_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let (stored, _verified, raw) = match load_verified_bundle(db, ws, site, job).await? {
+        Ok(v) => v,
+        Err(err_resp) => return to_response(err_resp),
+    };
+    let mut resp = Response::from_bytes(raw)?.with_status(200);
+    let hdrs = resp.headers_mut();
+    for (name, value) in super::artifact_download_headers(site, revision_id, &stored.manifest_sha256)
+    {
+        hdrs.set(name, &value)?;
+    }
+    Ok(resp)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn activate(
     req: &Request,
@@ -268,36 +345,9 @@ async fn activate(
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
-    let artifact_row = d1::first(db, &sql::artifact_get(ws, job)).await?;
-    let Some(stored) = artifact_row.as_ref().and_then(StoredArtifact::from_row) else {
-        return to_response(super::error(409, "artifact_missing", None));
-    };
-    let Some(bundle_row) = d1::first(
-        db,
-        &crate::deploy::sql::bundle_get(ws, site, &stored.manifest_sha256),
-    )
-    .await?
-    else {
-        return to_response(super::error(409, "bundle_missing", None));
-    };
-    let total_bytes = bundle_row
-        .get("total_bytes")
-        .and_then(Value::as_u64)
-        .unwrap_or(0) as usize;
-    let chunk_rows = d1::all(
-        db,
-        &crate::deploy::sql::bundle_chunks_get(ws, site, &stored.manifest_sha256),
-    )
-    .await?;
-    let mut raw = Vec::with_capacity(total_bytes);
-    for row in chunk_rows {
-        let chunk: ChunkRow = serde_json::from_value(row)
-            .map_err(|e| worker::Error::RustError(format!("bundle chunk decode: {e}")))?;
-        raw.extend_from_slice(&chunk.data);
-    }
-    let verified = match bundle::verify_against_stored(&raw, &stored, &PUBLISH_ARTIFACT) {
+    let (_stored, verified, raw) = match load_verified_bundle(db, ws, site, job).await? {
         Ok(v) => v,
-        Err(code) => return to_response(super::error(422, code, None)),
+        Err(err_resp) => return to_response(err_resp),
     };
     drop(raw);
 

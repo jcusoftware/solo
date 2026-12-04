@@ -97,6 +97,17 @@ export declare class StudioApiClient {
   createPublishJob(workspace: string, site: string, manifest: Record<string, unknown>): Promise<Record<string, unknown>>;
   listPublishJobs(workspace: string, site: string): Promise<Record<string, unknown>>;
   getPublishStatus(workspace: string, site: string, jobId: string): Promise<Record<string, unknown>>;
+  downloadPublishArtifact(
+    workspace: string,
+    site: string,
+    jobId: string,
+    opts?: { signal?: AbortSignal },
+  ): Promise<{
+    response: Response;
+    bytes: Uint8Array;
+    revisionId: string | null;
+    manifestSha256: string | null;
+  }>;
 }
 
 export declare class LocalFileAdapter {

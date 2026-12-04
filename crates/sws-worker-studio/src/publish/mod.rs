@@ -157,6 +157,12 @@ pub enum PublishRoute {
         site: String,
         job: String,
     },
+    /// `GET /api/sites/{ws}/{site}/publish/{job_id}/artifact` (`#80`)
+    ArtifactDownload {
+        ws: String,
+        site: String,
+        job: String,
+    },
 }
 
 impl PublishRoute {
@@ -164,7 +170,7 @@ impl PublishRoute {
         match self {
             PublishRoute::Enqueue { .. } | PublishRoute::Activate { .. } => "POST",
             PublishRoute::BundleUpload { .. } => "PUT",
-            PublishRoute::Status { .. } => "GET",
+            PublishRoute::Status { .. } | PublishRoute::ArtifactDownload { .. } => "GET",
         }
     }
 
@@ -173,12 +179,33 @@ impl PublishRoute {
             PublishRoute::Enqueue { ws, site }
             | PublishRoute::BundleUpload { ws, site, .. }
             | PublishRoute::Status { ws, site, .. }
-            | PublishRoute::Activate { ws, site, .. } => (ws, site),
+            | PublishRoute::Activate { ws, site, .. }
+            | PublishRoute::ArtifactDownload { ws, site, .. } => (ws, site),
         }
     }
 }
 
-/// Match `/api/sites/{ws}/{site}/publish[/{job_id}|/bundles/{sha}|/{job_id}/activate]`;
+/// Safe binary response headers for a downloadable verified `SWSBNDL1` export artifact (`#80`).
+pub fn artifact_download_headers(
+    site: &str,
+    revision_id: &str,
+    manifest_sha256: &str,
+) -> [(&'static str, String); 5] {
+    let short_sha: String = manifest_sha256.chars().take(12).collect();
+    let filename = format!("{site}-{revision_id}-{short_sha}.swsbndl");
+    [
+        ("Content-Type", "application/octet-stream".to_string()),
+        (
+            "Content-Disposition",
+            format!("attachment; filename=\"{filename}\""),
+        ),
+        ("X-SWS-Revision-Id", revision_id.to_string()),
+        ("X-SWS-Manifest-Sha256", manifest_sha256.to_string()),
+        ("Cache-Control", "no-store".to_string()),
+    ]
+}
+
+/// Match `/api/sites/{ws}/{site}/publish[/{job_id}|/bundles/{sha}|/{job_id}/activate|/{job_id}/artifact]`;
 /// every id must satisfy the registry grammar, otherwise it is not a route (404).
 pub fn parse_route(path: &str) -> Option<PublishRoute> {
     let rest = path.strip_prefix("/api/sites/")?;
@@ -203,6 +230,11 @@ pub fn parse_route(path: &str) -> Option<PublishRoute> {
             job: job.to_string(),
         }),
         (Some(job), Some("activate"), None) if is_id(job) => Some(PublishRoute::Activate {
+            ws,
+            site,
+            job: job.to_string(),
+        }),
+        (Some(job), Some("artifact"), None) if is_id(job) => Some(PublishRoute::ArtifactDownload {
             ws,
             site,
             job: job.to_string(),
@@ -815,5 +847,24 @@ mod tests {
         assert_eq!(resps[1].header("Retry-After"), Some("60"));
         assert_eq!(resps[3].body.as_ref().unwrap()["details"]["index"], 3);
         assert_eq!(resps[4].header("Allow"), Some("POST"));
+    }
+
+    #[test]
+    fn artifact_download_route_and_headers() {
+        let route = parse_route("/api/sites/ws-a/hearth/publish/job-1/artifact").unwrap();
+        assert_eq!(
+            route,
+            PublishRoute::ArtifactDownload {
+                ws: "ws-a".into(),
+                site: "hearth".into(),
+                job: "job-1".into(),
+            }
+        );
+        assert_eq!(route.allow(), "GET");
+        let hdrs = artifact_download_headers("hearth", "rev-9", &"ab".repeat(32));
+        assert_eq!(hdrs[0].1, "application/octet-stream");
+        assert!(hdrs[1].1.contains("hearth-rev-9-abababababab.swsbndl"));
+        assert_eq!(hdrs[2].1, "rev-9");
+        assert_eq!(hdrs[4].1, "no-store");
     }
 }
