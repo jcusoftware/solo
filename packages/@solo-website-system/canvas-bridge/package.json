@@ -1,0 +1,30 @@
+{
+  "name": "@solo-website-system/canvas-bridge",
+  "version": "0.2.2",
+  "type": "module",
+  "description": "Isolated, script-free sandboxed canvas bridge and Idiomorph section morphing for Solo Website System (SWS).",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jcusoftware/solo.git",
+    "directory": "packages/@solo-website-system/canvas-bridge"
+  },
+  "main": "./src/host.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./src/host.mjs"
+    },
+    "./bridge": "./dist/canvas-bridge.js"
+  },
+  "files": [
+    "src/*.mjs",
+    "dist/canvas-bridge.js",
+    "index.d.ts",
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
+  "sideEffects": false
+}

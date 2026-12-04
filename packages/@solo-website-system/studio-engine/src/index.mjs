@@ -33,6 +33,7 @@ export class StudioEngine {
   #queueScheduled = false;
   #pendingScrub = null;
   #scrubWaiters = [];
+  #scrubCooldown = false;
   #cancelScrubFrame = null;
 
   constructor(handle, upgradeReport = null) {
@@ -163,9 +164,10 @@ export class StudioEngine {
   }
 
   /**
-   * Frame-throttled ephemeral token preview: multiple calls in one animation
-   * frame coalesce into a single `preview_tokens` Wasm call (0 undo steps,
-   * 0 HTML recompilation).
+   * Frame-throttled ephemeral token preview (leading + trailing edge): the
+   * first scrub in an idle frame runs immediately, and any burst within the
+   * same animation frame coalesces into a single trailing `preview_tokens` Wasm
+   * call (0 undo steps, 0 HTML recompilation).
    */
   scrubTokens(overrides, onResult) {
     if (this.isClosed) {
@@ -174,10 +176,15 @@ export class StudioEngine {
     this.#pendingScrub = mergeOverrides(this.#pendingScrub, overrides);
     return new Promise((resolve, reject) => {
       this.#scrubWaiters.push({ resolve, reject, onResult });
-      if (!this.#cancelScrubFrame) {
+      if (!this.#scrubCooldown) {
+        this.#scrubCooldown = true;
+        this.#flushScrubFrame();
         this.#cancelScrubFrame = nextFrame(() => {
           this.#cancelScrubFrame = null;
-          this.#flushScrubFrame();
+          this.#scrubCooldown = false;
+          if (this.#pendingScrub) {
+            this.#flushScrubFrame();
+          }
         });
       }
     });
@@ -209,6 +216,7 @@ export class StudioEngine {
       this.#cancelScrubFrame();
       this.#cancelScrubFrame = null;
     }
+    this.#scrubCooldown = false;
     if (this.#pendingScrub) {
       this.#flushScrubFrame();
     }
@@ -221,6 +229,7 @@ export class StudioEngine {
       this.#cancelScrubFrame();
       this.#cancelScrubFrame = null;
     }
+    this.#scrubCooldown = false;
     this.#pendingScrub = null;
     const waiters = this.#scrubWaiters.splice(0);
     const result = JSON.parse(this.#handle.cancel_token_preview());
@@ -251,6 +260,7 @@ export class StudioEngine {
       this.#cancelScrubFrame();
       this.#cancelScrubFrame = null;
     }
+    this.#scrubCooldown = false;
     this.#pendingScrub = null;
     const closeErr = new Error('session_closed: editing session has been closed');
     for (const w of this.#queueWaiters.splice(0)) w.reject(closeErr);
