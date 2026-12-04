@@ -1,0 +1,28 @@
+{
+  "name": "@solo-website-system/studio-client",
+  "version": "0.2.2",
+  "type": "module",
+  "description": "Studio WebSocket/HTTP session transport, asset/publish API client, and zero-account local IR file adapter for Solo Website System.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jcusoftware/solo.git",
+    "directory": "packages/@solo-website-system/studio-client"
+  },
+  "main": "./src/index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./src/index.mjs"
+    }
+  },
+  "files": [
+    "src/*.mjs",
+    "index.d.ts",
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
+  "sideEffects": false
+}
