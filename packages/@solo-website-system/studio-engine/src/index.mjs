@@ -97,6 +97,27 @@ export class StudioEngine {
     return JSON.parse(this.#handle.get_diagnostics());
   }
 
+  getPackDescriptors() {
+    if (typeof this.#handle.get_pack_descriptors !== 'function') {
+      return [];
+    }
+    return JSON.parse(this.#handle.get_pack_descriptors());
+  }
+
+  getData() {
+    if (typeof this.#handle.get_data !== 'function') {
+      return {};
+    }
+    return JSON.parse(this.#handle.get_data());
+  }
+
+  applyQuickFix(quickFix) {
+    if (!quickFix || !quickFix.commands) {
+      throw new Error('invalid_quick_fix: quickFix.commands is required');
+    }
+    return this.dispatchBatch(quickFix.commands);
+  }
+
   renderPreviewPage(pageId = null) {
     return JSON.parse(this.#handle.render_preview_page(pageId ?? null));
   }

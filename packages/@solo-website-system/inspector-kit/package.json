@@ -1,0 +1,35 @@
+{
+  "name": "@solo-website-system/inspector-kit",
+  "version": "0.2.2",
+  "type": "module",
+  "description": "Accessible Preact + Signals schema-driven inspector, token, layer tree, and Rust diagnostics widgets for Solo Website System.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jcusoftware/solo.git",
+    "directory": "packages/@solo-website-system/inspector-kit"
+  },
+  "main": "./src/index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./src/index.mjs"
+    },
+    "./inspector.css": "./src/inspector.css"
+  },
+  "files": [
+    "src/*",
+    "index.d.ts",
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
+  "peerDependencies": {
+    "@preact/signals": "^2.0.0",
+    "preact": "^11.0.0"
+  },
+  "sideEffects": [
+    "./src/inspector.css"
+  ]
+}

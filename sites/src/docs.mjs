@@ -843,7 +843,8 @@ npm run verify</code></pre>
       <h3><code>v0.3.0</code> — Thin TypeScript Builder Shell &amp; Standalone Export</h3>
       <ul>
         <li><strong>Opaque Wasm Editing Session &amp; Isolated Canvas (<code>v0.3.0-alpha.1</code>):</strong> Rust-owned <code>WasmEditingSession</code> (<code>@solo-website-system/studio-engine</code>), incremental token CSS and keyed section deltas, and the script-free sandboxed canvas bridge (<code>@solo-website-system/canvas-bridge</code> with Constructable Stylesheets and Idiomorph).</li>
-        <li><strong>Builder Shell &amp; Standalone Export (<code>solo export --verify</code>):</strong> Thin Preact + Signals inspector shell, statically linked Rust pack hooks, and self-contained Rust Cloudflare Worker exports with zero Studio runtime dependency.</li>
+        <li><strong>Builder, Inspector &amp; Pack Hooks (<code>v0.3.0-beta.1</code>):</strong> Declarative <code>sws-plugin</code> schema/UI-hint/quick-fix hooks, <code>@solo-website-system/studio-client</code> offline/Studio transport, accessible <code>@solo-website-system/inspector-kit</code>, and the Preact + Signals <code>apps/builder</code> editor shell passing WCAG 2.2 AA and hospitality CLI/MCP round-trips.</li>
+        <li><strong>Standalone Export (<code>solo export --verify</code>):</strong> Self-contained Rust Cloudflare Worker exports with zero Studio runtime dependency and tag-only verified releases.</li>
       </ul>
 
       <h2>Licensing</h2>

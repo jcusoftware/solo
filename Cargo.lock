@@ -1538,6 +1538,7 @@ dependencies = [
  "sws-compiler",
  "sws-css",
  "sws-ir",
+ "sws-pack-hospitality",
  "sws-plugin",
  "wasm-bindgen",
 ]

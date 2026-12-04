@@ -85,14 +85,15 @@ crates/                       Open-source Rust workspace (MIT OR Apache-2.0)
   sws-assets/                 pure asset-store policy shared by the Studio Worker and CLI (limits, quota reservations, validation, reconciliation) + native-only local store
   sws-worker-studio/          optional studio control-plane Worker — D1 registry, request bounds, bounded D1/R2 asset store and hibernating per-site command sessions (`SiteSession` Durable Object); Queues and real auth are later issues
 
-apps/                         planned v0.3.0 — thin TypeScript Builder shell and canvas (MIT OR Apache-2.0); directory names are an open assumption
-  builder/                    Editor shell (inspector, tree, diagnostics, save/publish/export dialogs)
-  canvas/                     Sandboxed, script-free canvas fed by `sws-wasm` deltas
+apps/                         shipped v0.3.0-beta.1 (#77) — thin Preact + Signals Builder shell (`MIT OR Apache-2.0`)
+  builder/                    Local-first editor shell (`SchemaForm`, `LayerTree`, `TokenEditor`, `DiagnosticsPanel`, selection overlay, export dialog)
 
 packages/                     published JS/TS packages (`@solo-website-system/*`, MIT OR Apache-2.0)
   @solo-website-system/ir-types/       shipped v0.2.0-alpha.1 (#56) — generated `.d.ts` + Draft 2020-12 JSON Schema, no JS runtime
   @solo-website-system/studio-engine/  shipped v0.3.0-alpha.1 (#70) — typed wrapper & `MessagePort` adapter over `WasmEditingSession`
   @solo-website-system/canvas-bridge/  shipped v0.3.0-alpha.1 (#72) — sandboxed iframe bridge + Constructable Stylesheets + Idiomorph (< 10 KB gzipped)
+  @solo-website-system/studio-client/  shipped v0.3.0-beta.1 (#75) — Studio WebSocket/HTTP transport, R2 asset/publish client, and local IR file adapter
+  @solo-website-system/inspector-kit/  shipped v0.3.0-beta.1 (#76) — accessible schema-driven Preact widgets and live Rust diagnostics panel
 
 packs/                        Industry verticals & domain plugins
   hospitality/                Open-source reference hospitality pack (`pack-hospitality`, MIT OR Apache-2.0)
@@ -107,7 +108,7 @@ core/                         Tenant-agnostic rendered demo output & CLI tools (
 D1 migrations live at `crates/sws-worker-site/migrations/` (`0001_init.sql`, `0002_public_events.sql`, `0003_event_sync.sql`, `0004_scheduling_bookings.sql`). The Studio registry has its own migration directory, `crates/sws-worker-studio/migrations/` (`0001_registry.sql`, `0002_asset_store.sql`, `0003_auth.sql`, `0004_publish_jobs.sql`, `0006_previews.sql`), applied to a separate `STUDIO_DB` database via `wrangler.studio.jsonc`.
 ```
 
-Entries above marked *planned* are targets, not present directories: `packages/@solo-website-system/ir-types` arrives in v0.2.0-alpha.1 (#56), and `apps/` (builder, canvas) in v0.3.0. Today's repository contains `crates/`, `packs/`, `integrations/`, `core/` (output + tools only), `sites/`, `docs/` and `tests/`.
+Entries above reflect current workspace layout: `packages/@solo-website-system/{ir-types,studio-engine,canvas-bridge,studio-client,inspector-kit}` and `apps/builder/` are shipped alongside `crates/`, `packs/`, `integrations/`, `core/`, `sites/`, `docs/`, and `tests/`.
 
 ### Multi-track release model
 

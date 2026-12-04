@@ -74,7 +74,7 @@ pub enum DiagnosticSeverity {
 }
 
 /// Structured lint/validation diagnostic returned by [`SwsPlugin::lint`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginDiagnostic {
     pub plugin_id: String,
     pub rule: String,
@@ -83,6 +83,125 @@ pub struct PluginDiagnostic {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub citation: Option<String>,
+    /// Optional deterministic edit batches suggested by the pack so generic UIs
+    /// can offer one-click remediation without embedding domain rules.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quick_fixes: Vec<PackQuickFix>,
+}
+
+/// Declarative widget kind requested by a pack for a schema/data field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PackFieldWidget {
+    Text,
+    Textarea,
+    Number,
+    Toggle,
+    Select,
+    Color,
+    Collection,
+    Schedule,
+    Url,
+    Json,
+}
+
+/// Option entry for [`PackFieldWidget::Select`] fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackSelectOption {
+    pub value: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// Declarative inspector section declared by a pack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackUiSection {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_key: Option<String>,
+    #[serde(default)]
+    pub order: i32,
+}
+
+/// Declarative UI hint describing how a pack data field or sub-collection
+/// should be presented in a generic inspector UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackUiFieldHint {
+    pub path: String,
+    pub section_id: String,
+    pub label: String,
+    pub widget: PackFieldWidget,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub help_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
+    #[serde(default)]
+    pub read_only: bool,
+    #[serde(default)]
+    pub order: i32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<PackSelectOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_label_field: Option<String>,
+}
+
+/// Safe quick-fix edit batch returned by a pack diagnostic.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PackQuickFix {
+    pub id: String,
+    pub title: String,
+    pub commands: sws_ir::edit::CommandBatch,
+}
+
+/// Route owned or managed by a vertical pack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackRouteDescriptor {
+    pub path: String,
+    pub page_id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default = "default_true")]
+    pub editable: bool,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+/// Schema migration hook descriptor advertised by a pack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackMigrationDescriptor {
+    pub from_version: u32,
+    pub to_version: u32,
+    pub description: String,
+    #[serde(default)]
+    pub breaking: bool,
+}
+
+/// Complete serializable capability descriptor for a statically linked pack.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PackDescriptor {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub abi_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<PackUiSection>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ui_hints: Vec<PackUiFieldHint>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routes: Vec<PackRouteDescriptor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub migrations: Vec<PackMigrationDescriptor>,
 }
 
 /// Reusable component contributed by a plugin.
@@ -176,6 +295,46 @@ pub trait SwsPlugin: Send + Sync {
 
     fn lint(&self, _doc: &sws_ir::SiteDocument, _raw_input: Option<&Value>) -> Vec<PluginDiagnostic> {
         Vec::new()
+    }
+
+    /// Optional JSON Schema describing pack-managed `doc.data` keys.
+    fn schema(&self) -> Option<Value> {
+        None
+    }
+
+    /// Declarative inspector sections organizing pack fields in generic UIs.
+    fn ui_sections(&self) -> Vec<PackUiSection> {
+        Vec::new()
+    }
+
+    /// Declarative field hints for schema-driven editors.
+    fn ui_hints(&self) -> Vec<PackUiFieldHint> {
+        Vec::new()
+    }
+
+    /// Routes contributed or managed by the pack.
+    fn routes(&self) -> Vec<PackRouteDescriptor> {
+        Vec::new()
+    }
+
+    /// Pack data/IR schema migrations supported by this version.
+    fn migrations(&self) -> Vec<PackMigrationDescriptor> {
+        Vec::new()
+    }
+
+    /// Build a complete [`PackDescriptor`] snapshot from the trait hooks above.
+    fn descriptor(&self) -> PackDescriptor {
+        PackDescriptor {
+            id: self.id().to_string(),
+            name: self.name().to_string(),
+            version: self.version().to_string(),
+            abi_version: self.abi_version(),
+            schema: self.schema(),
+            sections: self.ui_sections(),
+            ui_hints: self.ui_hints(),
+            routes: self.routes(),
+            migrations: self.migrations(),
+        }
     }
 }
 
@@ -360,6 +519,13 @@ impl PluginRegistry {
         }
         Ok(merged)
     }
+
+    /// Return serializable capability descriptors for all registered plugins in
+    /// deterministic ID order.
+    #[must_use]
+    pub fn descriptors(&self) -> Vec<PackDescriptor> {
+        self.plugins.values().map(|p| p.descriptor()).collect()
+    }
 }
 
 #[cfg(test)]
@@ -503,6 +669,7 @@ mod tests {
                     path: "seo.default_description".to_string(),
                     message: "Consider setting seo.default_description".to_string(),
                     citation: Some("SWS-SEO-01".to_string()),
+                    quick_fixes: Vec::new(),
                 });
             }
             if raw_input.and_then(|v| v.get("flagged")).is_some() {
@@ -513,6 +680,7 @@ mod tests {
                     path: "flagged".to_string(),
                     message: "Input contained flagged marker".to_string(),
                     citation: None,
+                    quick_fixes: Vec::new(),
                 });
             }
             out
@@ -856,5 +1024,122 @@ mod tests {
             err.message
         );
         assert_eq!(doc.forms.len(), 1);
+    }
+
+    struct DescriptorPlugin;
+
+    impl SwsPlugin for DescriptorPlugin {
+        fn id(&self) -> &'static str {
+            "descriptor-demo"
+        }
+
+        fn name(&self) -> &'static str {
+            "Descriptor Demo"
+        }
+
+        fn version(&self) -> &'static str {
+            "0.2.2"
+        }
+
+        fn schema(&self) -> Option<Value> {
+            Some(json!({
+                "type": "object",
+                "properties": {
+                    "demo_title": { "type": "string", "title": "Demo Title" }
+                }
+            }))
+        }
+
+        fn ui_sections(&self) -> Vec<PackUiSection> {
+            vec![PackUiSection {
+                id: "demo".to_string(),
+                title: "Demo".to_string(),
+                description: None,
+                data_key: Some("demo_title".to_string()),
+                order: 1,
+            }]
+        }
+
+        fn ui_hints(&self) -> Vec<PackUiFieldHint> {
+            vec![PackUiFieldHint {
+                path: "demo_title".to_string(),
+                section_id: "demo".to_string(),
+                label: "Demo Title".to_string(),
+                widget: PackFieldWidget::Text,
+                help_text: None,
+                placeholder: Some("Enter title".to_string()),
+                read_only: false,
+                order: 1,
+                options: Vec::new(),
+                add_label: None,
+                item_label_field: None,
+            }]
+        }
+
+        fn routes(&self) -> Vec<PackRouteDescriptor> {
+            vec![PackRouteDescriptor {
+                path: "/".to_string(),
+                page_id: "index".to_string(),
+                title: "Home".to_string(),
+                description: None,
+                editable: true,
+            }]
+        }
+
+        fn migrations(&self) -> Vec<PackMigrationDescriptor> {
+            vec![PackMigrationDescriptor {
+                from_version: 1,
+                to_version: 2,
+                description: "Normalize demo_title string".to_string(),
+                breaking: false,
+            }]
+        }
+
+        fn lint(&self, _doc: &SiteDocument, _raw_input: Option<&Value>) -> Vec<PluginDiagnostic> {
+            vec![PluginDiagnostic {
+                plugin_id: self.id().to_string(),
+                rule: "missing-demo-title".to_string(),
+                severity: DiagnosticSeverity::Warning,
+                path: "demo_title".to_string(),
+                message: "Demo title should be populated".to_string(),
+                citation: None,
+                quick_fixes: vec![PackQuickFix {
+                    id: "set-default-title".to_string(),
+                    title: "Set default title".to_string(),
+                    commands: sws_ir::edit::CommandBatch::new(vec![
+                        sws_ir::edit::Command::SetDataValue {
+                            key: "demo_title".to_string(),
+                            value: json!("Default"),
+                        },
+                    ]),
+                }],
+            }]
+        }
+    }
+
+    #[test]
+    fn registry_collects_pack_descriptors_and_quick_fixes() {
+        let mut reg = PluginRegistry::new();
+        reg.register(Box::new(StubPlugin)).unwrap();
+        reg.register(Box::new(DescriptorPlugin)).unwrap();
+
+        let descriptors = reg.descriptors();
+        assert_eq!(descriptors.len(), 2);
+        assert_eq!(descriptors[0].id, "a-stub");
+        assert_eq!(descriptors[1].id, "descriptor-demo");
+        assert_eq!(descriptors[1].abi_version, PLUGIN_ABI_VERSION);
+        assert_eq!(descriptors[1].sections.len(), 1);
+        assert_eq!(descriptors[1].ui_hints[0].widget, PackFieldWidget::Text);
+        assert_eq!(descriptors[1].routes[0].page_id, "index");
+        assert_eq!(descriptors[1].migrations[0].to_version, 2);
+
+        let roundtrip: PackDescriptor =
+            serde_json::from_value(serde_json::to_value(&descriptors[1]).unwrap()).unwrap();
+        assert_eq!(roundtrip, descriptors[1]);
+
+        let diags = reg.collect_diagnostics(&SiteDocument::default(), None);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].quick_fixes.len(), 1);
+        assert_eq!(diags[0].quick_fixes[0].commands.commands.len(), 1);
     }
 }

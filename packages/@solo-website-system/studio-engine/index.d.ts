@@ -100,10 +100,94 @@ export interface TokensProjection {
   has_ephemeral_tokens: boolean;
 }
 
+export type PackFieldWidget =
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'toggle'
+  | 'select'
+  | 'color'
+  | 'collection'
+  | 'schedule'
+  | 'url'
+  | 'json';
+
+export interface PackSelectOption {
+  value: string;
+  label: string;
+  description?: string | null;
+}
+
+export interface PackUiSection {
+  id: string;
+  title: string;
+  description?: string | null;
+  data_key?: string | null;
+  order?: number;
+}
+
+export interface PackUiFieldHint {
+  path: string;
+  section_id: string;
+  label: string;
+  widget: PackFieldWidget;
+  help_text?: string | null;
+  placeholder?: string | null;
+  read_only?: boolean;
+  order?: number;
+  options?: PackSelectOption[];
+  add_label?: string | null;
+  item_label_field?: string | null;
+}
+
+export interface PackQuickFix {
+  id: string;
+  title: string;
+  commands: CommandBatch;
+}
+
+export interface PackRouteDescriptor {
+  path: string;
+  page_id: string;
+  title: string;
+  description?: string | null;
+  editable?: boolean;
+}
+
+export interface PackMigrationDescriptor {
+  from_version: number;
+  to_version: number;
+  description: string;
+  breaking?: boolean;
+}
+
+export interface PackDescriptor {
+  id: string;
+  name: string;
+  version: string;
+  abi_version: number;
+  schema?: Record<string, unknown> | null;
+  sections?: PackUiSection[];
+  ui_hints?: PackUiFieldHint[];
+  routes?: PackRouteDescriptor[];
+  migrations?: PackMigrationDescriptor[];
+}
+
+export interface PluginDiagnostic {
+  plugin_id: string;
+  rule: string;
+  severity: 'error' | 'warning' | 'advisory';
+  path: string;
+  message: string;
+  citation?: string | null;
+  quick_fixes?: PackQuickFix[];
+}
+
 export interface DiagnosticsProjection {
   valid: boolean;
   ir_errors: Array<{ path: string; message: string }>;
   diagnostics: CompilerDiagnostic[];
+  plugin_diagnostics?: PluginDiagnostic[];
   contrast: ContrastCheckResult[];
 }
 
@@ -139,6 +223,7 @@ export interface DispatchResult {
   history: HistorySummary;
   preview_delta: PreviewDelta;
   diagnostics: CompilerDiagnostic[];
+  plugin_diagnostics?: PluginDiagnostic[];
   contrast: ContrastCheckResult[];
 }
 
@@ -149,6 +234,7 @@ export interface StepResult {
   history: HistorySummary;
   preview_delta: PreviewDelta | null;
   diagnostics: CompilerDiagnostic[];
+  plugin_diagnostics?: PluginDiagnostic[];
   contrast: ContrastCheckResult[];
 }
 
@@ -187,6 +273,8 @@ export interface WasmEditingSessionHandle {
   clear_selection(): string;
   get_tokens(): string;
   get_diagnostics(): string;
+  get_pack_descriptors?(): string;
+  get_data?(): string;
   render_preview_page(page_id?: string | null): string;
   dispatch_batch(batch_json: string): string;
   undo(): string;
@@ -239,6 +327,9 @@ export declare class StudioEngine {
   clearSelection(): SelectionProjection;
   getTokens(): TokensProjection;
   getDiagnostics(): DiagnosticsProjection;
+  getPackDescriptors(): PackDescriptor[];
+  getData(): Record<string, unknown>;
+  applyQuickFix(quickFix: PackQuickFix): DispatchResult;
   renderPreviewPage(pageId?: string | null): PreviewPageSnapshot;
   dispatchBatch(batch: CommandBatch): DispatchResult;
   queueCommand(command: Command, options?: QueueCommandOptions): Promise<DispatchResult>;
@@ -265,6 +356,9 @@ export interface PortStudioEngine {
   clearSelection(): Promise<SelectionProjection>;
   getTokens(): Promise<TokensProjection>;
   getDiagnostics(): Promise<DiagnosticsProjection>;
+  getPackDescriptors(): Promise<PackDescriptor[]>;
+  getData(): Promise<Record<string, unknown>>;
+  applyQuickFix(quickFix: PackQuickFix): Promise<DispatchResult>;
   renderPreviewPage(pageId?: string | null): Promise<PreviewPageSnapshot>;
   dispatchBatch(batch: CommandBatch): Promise<DispatchResult>;
   queueCommand(command: Command, options?: QueueCommandOptions): Promise<DispatchResult>;
