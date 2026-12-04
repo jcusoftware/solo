@@ -5,14 +5,16 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::process::Command;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+use sws_assets::hash::sha256_hex;
 use sws_compiler::{
     CompileOptions, CompiledSite, DiagnosticLevel, check_site_diagnostics, compile_from_json,
     compile_site_with_raw,
 };
-use sws_ir::SiteDocument;
+use sws_ir::{Node, SiteDocument};
 #[cfg(feature = "pack-hospitality")]
 use sws_pack_hospitality::abc::{CITATIONS as ABC_CITATIONS, lint_json_value};
 #[cfg(feature = "pack-hospitality")]
@@ -24,7 +26,9 @@ use sws_security::headers::{SECURITY_HEADERS, parse_headers_block};
 use crate::templates::starter_hospitality_venue;
 use crate::templates::{
     EXPORT_DEV_VARS_EXAMPLE, MIGRATION_0001_INIT_SQL, render_export_cargo_toml,
-    render_export_readme, render_export_worker_lib, render_export_wrangler_jsonc, starter_readme,
+    render_export_readme, render_export_static_readme, render_export_static_wrangler_jsonc,
+    render_export_worker_lib, render_export_wrangler_jsonc, render_scaffold_github_deploy_workflow,
+    render_scaffold_gitignore, render_scaffold_pre_commit_hook, starter_readme,
     starter_site_document,
 };
 
@@ -119,8 +123,29 @@ pub struct CheckReport {
     pub summary: CheckSummary,
 }
 
+/// Options controlling standalone `solo export`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExportOptions {
+    pub verify: bool,
+    pub static_only: bool,
+    pub hooks: bool,
+    pub ci: Option<String>,
+}
+
 /// Initialize a starter project directory (`solo init`).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn cmd_init(dir: &Path, pack: Option<&str>) -> Result<(), String> {
+    cmd_init_with_options(dir, pack, false, None)
+}
+
+/// Initialize a starter project directory with optional Git hooks & GitHub Actions workflow (`#191`).
+pub fn cmd_init_with_options(
+    dir: &Path,
+    pack: Option<&str>,
+    hooks: bool,
+    ci: Option<&str>,
+) -> Result<(), String> {
+    let static_only = false;
     let (manifest_name, manifest_json) = match pack {
         #[cfg(feature = "pack-hospitality")]
         Some("hospitality") => {
@@ -159,6 +184,8 @@ pub fn cmd_init(dir: &Path, pack: Option<&str>) -> Result<(), String> {
     let readme_path = dir.join("README.md");
     fs::write(&readme_path, starter_readme(manifest_name))
         .map_err(|e| format!("failed to write '{}': {e}", readme_path.display()))?;
+
+    write_scaffold_files(dir, manifest_name, static_only, hooks, ci)?;
 
     println!(
         "solo init: created {} and {}",
@@ -232,70 +259,511 @@ pub fn cmd_check(
 }
 
 /// Export a deployable Cloudflare Workers + Static Assets + D1 bundle (`solo export`).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn cmd_export(input: &Path, outdir: &Path) -> Result<(), String> {
+    cmd_export_with_options(input, outdir, &ExportOptions::default())
+}
+
+/// Export a verified standalone bundle with optional static-only mode, `--verify`,
+/// and opt-in Git hooks / GitHub Actions workflow scaffolding (`#79`, `#191`).
+pub fn cmd_export_with_options(
+    input: &Path,
+    outdir: &Path,
+    opts: &ExportOptions,
+) -> Result<(), String> {
     let input_json = fs::read_to_string(input)
         .map_err(|e| format!("failed to read input '{}': {e}", input.display()))?;
     let raw: Value = serde_json::from_str(&input_json)
         .map_err(|e| format!("invalid JSON in '{}': {e}", input.display()))?;
 
     let registry = default_registry();
-    let (doc, _kind) = parse_value_to_ir(&raw, &registry)?;
+    // Keep canonical re-importable IR clean (before merging plugin forms into saved site.ir.json),
+    // and resolve merged doc only for compiling + static-vs-worker detection.
+    let (canonical_doc, _kind) = parse_value_to_ir_unmerged(&raw, &registry)?;
+    let mut compiled_doc = canonical_doc.clone();
+    registry
+        .apply_to_document(&mut compiled_doc)
+        .map_err(|e| format!("plugin IR transform failed: {e}"))?;
+
     let mut options = default_compile_options();
     options.extra_files = pack_extra_files(&raw)?;
-    let compiled = compile_site_with_raw(&doc, Some(&raw), Some(&registry), &options)
+    let compiled = compile_site_with_raw(&compiled_doc, Some(&raw), Some(&registry), &options)
         .map_err(|e| format!("compilation failed for '{}': {e}", input.display()))?;
 
     report_compiler_diagnostics(&compiled)?;
 
+    let auto_static = !site_requires_worker(&compiled_doc);
+    let static_only = opts.static_only || auto_static;
+
     let public_dir = outdir.join("public");
     write_compiled_files(&public_dir, &compiled.files)?;
 
-    let src_dir = outdir.join("src");
-    fs::create_dir_all(&src_dir).map_err(|e| {
-        format!(
-            "failed to create src directory '{}': {e}",
-            src_dir.display()
+    // Emit canonical, re-importable SiteDocument IR alongside version lock (#79).
+    let ir_pretty = serde_json::to_string_pretty(&canonical_doc)
+        .map_err(|e| format!("failed to serialize canonical IR: {e}"))?;
+    let ir_text = format!("{ir_pretty}\n");
+    let ir_path = outdir.join("site.ir.json");
+    fs::write(&ir_path, ir_text.as_bytes())
+        .map_err(|e| format!("failed to write '{}': {e}", ir_path.display()))?;
+
+    if static_only {
+        let wrangler_path = outdir.join("wrangler.jsonc");
+        fs::write(&wrangler_path, render_export_static_wrangler_jsonc(&compiled_doc.slug))
+            .map_err(|e| format!("failed to write '{}': {e}", wrangler_path.display()))?;
+
+        let readme_path = outdir.join("README.md");
+        fs::write(&readme_path, render_export_static_readme(&compiled_doc.slug))
+            .map_err(|e| format!("failed to write '{}': {e}", readme_path.display()))?;
+    } else {
+        let src_dir = outdir.join("src");
+        fs::create_dir_all(&src_dir).map_err(|e| {
+            format!(
+                "failed to create src directory '{}': {e}",
+                src_dir.display()
+            )
+        })?;
+        let worker_lib_path = src_dir.join("lib.rs");
+        fs::write(&worker_lib_path, render_export_worker_lib())
+            .map_err(|e| format!("failed to write '{}': {e}", worker_lib_path.display()))?;
+
+        let cargo_toml_path = outdir.join("Cargo.toml");
+        fs::write(&cargo_toml_path, render_export_cargo_toml(&compiled_doc.slug))
+            .map_err(|e| format!("failed to write '{}': {e}", cargo_toml_path.display()))?;
+
+        let migrations_dir = outdir.join("migrations");
+        fs::create_dir_all(&migrations_dir).map_err(|e| {
+            format!(
+                "failed to create migrations directory '{}': {e}",
+                migrations_dir.display()
+            )
+        })?;
+        let migration_path = migrations_dir.join("0001_init.sql");
+        fs::write(&migration_path, MIGRATION_0001_INIT_SQL)
+            .map_err(|e| format!("failed to write '{}': {e}", migration_path.display()))?;
+
+        let wrangler_path = outdir.join("wrangler.jsonc");
+        fs::write(
+            &wrangler_path,
+            render_export_wrangler_jsonc(&compiled_doc.slug, &compiled_doc.base_url),
         )
-    })?;
-    let worker_lib_path = src_dir.join("lib.rs");
-    fs::write(&worker_lib_path, render_export_worker_lib())
-        .map_err(|e| format!("failed to write '{}': {e}", worker_lib_path.display()))?;
-
-    let cargo_toml_path = outdir.join("Cargo.toml");
-    fs::write(&cargo_toml_path, render_export_cargo_toml(&doc.slug))
-        .map_err(|e| format!("failed to write '{}': {e}", cargo_toml_path.display()))?;
-
-    let migrations_dir = outdir.join("migrations");
-    fs::create_dir_all(&migrations_dir).map_err(|e| {
-        format!(
-            "failed to create migrations directory '{}': {e}",
-            migrations_dir.display()
-        )
-    })?;
-    let migration_path = migrations_dir.join("0001_init.sql");
-    fs::write(&migration_path, MIGRATION_0001_INIT_SQL)
-        .map_err(|e| format!("failed to write '{}': {e}", migration_path.display()))?;
-
-    let wrangler_path = outdir.join("wrangler.jsonc");
-    let wrangler_content = render_export_wrangler_jsonc(&doc.slug, &doc.base_url);
-    fs::write(&wrangler_path, wrangler_content)
         .map_err(|e| format!("failed to write '{}': {e}", wrangler_path.display()))?;
 
-    let dev_vars_path = outdir.join(".dev.vars.example");
-    fs::write(&dev_vars_path, EXPORT_DEV_VARS_EXAMPLE)
-        .map_err(|e| format!("failed to write '{}': {e}", dev_vars_path.display()))?;
+        let dev_vars_path = outdir.join(".dev.vars.example");
+        fs::write(&dev_vars_path, EXPORT_DEV_VARS_EXAMPLE)
+            .map_err(|e| format!("failed to write '{}': {e}", dev_vars_path.display()))?;
 
-    let readme_path = outdir.join("README.md");
-    fs::write(&readme_path, render_export_readme(&doc.slug))
-        .map_err(|e| format!("failed to write '{}': {e}", readme_path.display()))?;
+        let readme_path = outdir.join("README.md");
+        fs::write(&readme_path, render_export_readme(&compiled_doc.slug))
+            .map_err(|e| format!("failed to write '{}': {e}", readme_path.display()))?;
+    }
+
+    write_scaffold_files(outdir, "site.ir.json", static_only, opts.hooks, opts.ci.as_deref())?;
+
+    // Write deterministic version + SHA-256 lockfile covering emitted files (#79).
+    let lock_json = build_export_lockfile(
+        &compiled_doc,
+        &ir_text,
+        static_only,
+        &compiled.files,
+    );
+    let lock_path = outdir.join("solo-export.lock.json");
+    fs::write(&lock_path, lock_json.as_bytes())
+        .map_err(|e| format!("failed to write '{}': {e}", lock_path.display()))?;
+
+    if static_only {
+        println!(
+            "solo export: wrote {} public file(s), static wrangler.jsonc, site.ir.json, and solo-export.lock.json",
+            compiled.files.len(),
+        );
+    } else {
+        println!(
+            "solo export: wrote {} public file(s), standalone Rust Worker, site.ir.json, and solo-export.lock.json",
+            compiled.files.len(),
+        );
+    }
+
+    if opts.verify {
+        verify_export_dir(outdir, static_only, &compiled.files)?;
+    }
+
+    Ok(())
+}
+
+/// Unpack and verify a downloaded `SWSBNDL1` publish archive into a standalone directory (`#80`).
+pub fn cmd_export_from_bundle(
+    bundle_path: &Path,
+    outdir: &Path,
+    verify: bool,
+) -> Result<(), String> {
+    let raw = fs::read(bundle_path)
+        .map_err(|e| format!("failed to read bundle '{}': {e}", bundle_path.display()))?;
+    if raw.len() < 12 || &raw[..8] != b"SWSBNDL1" {
+        return Err("invalid bundle: missing SWSBNDL1 magic header".to_string());
+    }
+    let header_len = u32::from_be_bytes([raw[8], raw[9], raw[10], raw[11]]) as usize;
+    if header_len > 512 * 1024 || 12 + header_len > raw.len() {
+        return Err("invalid bundle: malformed header length".to_string());
+    }
+    let header: Value = serde_json::from_slice(&raw[12..12 + header_len])
+        .map_err(|e| format!("invalid bundle header JSON: {e}"))?;
+
+    let mut cursor = 12 + header_len;
+    let worker_dir = outdir.join("worker");
+    fs::create_dir_all(&worker_dir)
+        .map_err(|e| format!("failed to create '{}': {e}", worker_dir.display()))?;
+    if let Some(modules) = header
+        .get("worker")
+        .and_then(|w| w.get("modules"))
+        .and_then(Value::as_array)
+    {
+        for module in modules {
+            let name = module
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "invalid bundle module entry".to_string())?;
+            let size = module
+                .get("size")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "invalid bundle module size".to_string())? as usize;
+            let end = cursor
+                .checked_add(size)
+                .filter(|e| *e <= raw.len())
+                .ok_or_else(|| format!("truncated bundle module '{name}'"))?;
+            let safe_rel = safe_relative_path(name)?;
+            let target = worker_dir.join(safe_rel);
+            if let Some(p) = target.parent() {
+                fs::create_dir_all(p).map_err(|e| format!("mkdir failed: {e}"))?;
+            }
+            fs::write(&target, &raw[cursor..end])
+                .map_err(|e| format!("failed to write '{}': {e}", target.display()))?;
+            cursor = end;
+        }
+    }
+
+    let public_dir = outdir.join("public");
+    fs::create_dir_all(&public_dir)
+        .map_err(|e| format!("failed to create '{}': {e}", public_dir.display()))?;
+    let mut file_hashes = BTreeMap::new();
+    let files = header
+        .get("files")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "invalid bundle: missing files array".to_string())?;
+    for f in files {
+        let rel = f
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "invalid bundle file path".to_string())?;
+        let size = f
+            .get("size")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| "invalid bundle file size".to_string())? as usize;
+        let end = cursor
+            .checked_add(size)
+            .filter(|e| *e <= raw.len())
+            .ok_or_else(|| format!("truncated bundle file '{rel}'"))?;
+        let bytes = &raw[cursor..end];
+        let safe_rel = safe_relative_path(rel)?;
+        let target = public_dir.join(&safe_rel);
+        if let Some(p) = target.parent() {
+            fs::create_dir_all(p).map_err(|e| format!("mkdir failed: {e}"))?;
+        }
+        fs::write(&target, bytes)
+            .map_err(|e| format!("failed to write '{}': {e}", target.display()))?;
+        file_hashes.insert(
+            rel.to_string(),
+            json!({ "bytes": bytes.len(), "sha256": sha256_hex(bytes) }),
+        );
+        cursor = end;
+    }
+
+    if cursor != raw.len() {
+        return Err("invalid bundle: trailing bytes after declared payload".to_string());
+    }
+
+    // Ensure Cloudflare static `_headers` exists matching SECURITY_HEADERS cleanly.
+    let headers_path = public_dir.join("_headers");
+    if !headers_path.exists() {
+        let mut hdr_txt = String::from("/*\n");
+        for (name, val) in SECURITY_HEADERS {
+            hdr_txt.push_str(&format!("  {name}: {val}\n"));
+        }
+        fs::write(&headers_path, hdr_txt.as_bytes())
+            .map_err(|e| format!("failed to write '{}': {e}", headers_path.display()))?;
+    }
+
+    let lock = json!({
+        "format": "sws-bundle-unpack-v1",
+        "solo_version": env!("CARGO_PKG_VERSION"),
+        "revision_id": header.get("revision_id").cloned().unwrap_or(Value::Null),
+        "revision_sha256": header.get("revision_sha256").cloned().unwrap_or(Value::Null),
+        "files": file_hashes,
+    });
+    fs::write(
+        outdir.join("solo-export.lock.json"),
+        serde_json::to_string_pretty(&lock).unwrap_or_default() + "\n",
+    )
+    .map_err(|e| format!("failed to write solo-export.lock.json: {e}"))?;
+
+    if verify {
+        let h_issues = check_headers_parity(&headers_path);
+        if !h_issues.is_empty() {
+            return Err(format!(
+                "bundle verify header parity failed: {}",
+                h_issues
+                    .into_iter()
+                    .map(|i| i.message)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ));
+        }
+        verify_public_html_dir(&public_dir)?;
+    }
 
     println!(
-        "solo export: wrote {} public file(s), standalone Rust Worker ({}, {}), {}, and {}",
-        compiled.files.len(),
-        cargo_toml_path.display(),
-        worker_lib_path.display(),
-        wrangler_path.display(),
-        migration_path.display()
+        "solo export --from-bundle: extracted {} public file(s) to {}",
+        files.len(),
+        outdir.display()
+    );
+    Ok(())
+}
+
+fn node_contains_form_or_api(nodes: &[Node]) -> bool {
+    for node in nodes {
+        if let Node::Element { tag, attrs, .. } = node
+            && (tag == "form" || attrs.values().any(|v| v.contains("/api/")))
+        {
+            return true;
+        }
+        for (_, list) in sws_ir::edit::ids::child_lists(node) {
+            if node_contains_form_or_api(list) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Detect whether a compiled IR requires the stateful Rust Worker (`/api/*` or forms).
+#[must_use]
+pub fn site_requires_worker(doc: &SiteDocument) -> bool {
+    if !doc.forms.is_empty() {
+        return true;
+    }
+    if doc.scripts.iter().any(|s| s.src.contains("forms.js") || s.src.contains("turnstile")) {
+        return true;
+    }
+    doc.pages.iter().any(|p| {
+        p.scripts
+            .iter()
+            .any(|s| s.src.contains("forms.js") || s.src.contains("turnstile"))
+            || node_contains_form_or_api(&p.body)
+    })
+}
+
+fn write_scaffold_files(
+    dir: &Path,
+    manifest_file: &str,
+    static_only: bool,
+    hooks: bool,
+    ci: Option<&str>,
+) -> Result<(), String> {
+    if hooks {
+        let gitignore_path = dir.join(".gitignore");
+        fs::write(&gitignore_path, render_scaffold_gitignore())
+            .map_err(|e| format!("failed to write '{}': {e}", gitignore_path.display()))?;
+
+        let hooks_dir = dir.join(".githooks");
+        fs::create_dir_all(&hooks_dir)
+            .map_err(|e| format!("failed to create '{}': {e}", hooks_dir.display()))?;
+        let hook_path = hooks_dir.join("pre-commit");
+        fs::write(&hook_path, render_scaffold_pre_commit_hook(manifest_file))
+            .map_err(|e| format!("failed to write '{}': {e}", hook_path.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = fs::metadata(&hook_path)
+                .map_err(|e| format!("metadata failed: {e}"))?
+                .permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(&hook_path, perms)
+                .map_err(|e| format!("chmod failed: {e}"))?;
+        }
+    }
+
+    if let Some(provider) = ci {
+        if provider != "github" {
+            return Err(format!(
+                "unsupported --ci provider '{provider}'; supported: github"
+            ));
+        }
+        let wf_dir = dir.join(".github").join("workflows");
+        fs::create_dir_all(&wf_dir)
+            .map_err(|e| format!("failed to create '{}': {e}", wf_dir.display()))?;
+        let wf_path = wf_dir.join("deploy.yml");
+        fs::write(
+            &wf_path,
+            render_scaffold_github_deploy_workflow(
+                manifest_file,
+                env!("CARGO_PKG_VERSION"),
+                static_only,
+            ),
+        )
+        .map_err(|e| format!("failed to write '{}': {e}", wf_path.display()))?;
+    }
+
+    Ok(())
+}
+
+fn build_export_lockfile(
+    doc: &SiteDocument,
+    ir_text: &str,
+    static_only: bool,
+    public_files: &BTreeMap<String, String>,
+) -> String {
+    let mut files_map = BTreeMap::new();
+    for (rel, body) in public_files {
+        files_map.insert(
+            format!("public/{rel}"),
+            json!({
+                "bytes": body.len(),
+                "sha256": sha256_hex(body.as_bytes()),
+            }),
+        );
+    }
+    let lock = json!({
+        "format": "sws-export-lock-v1",
+        "solo_version": env!("CARGO_PKG_VERSION"),
+        "schema_version": doc.schema_version,
+        "slug": doc.slug,
+        "mode": if static_only { "static" } else { "worker" },
+        "license": "MIT OR Apache-2.0",
+        "rust_toolchain": "1.100.0",
+        "worker_build": "0.9.0",
+        "ir_sha256": sha256_hex(ir_text.as_bytes()),
+        "files": files_map,
+    });
+    serde_json::to_string_pretty(&lock).unwrap_or_else(|_| "{}".to_string()) + "\n"
+}
+
+fn verify_public_html_dir(public_dir: &Path) -> Result<(), String> {
+    let mut stack = vec![public_dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let entries = fs::read_dir(&dir)
+            .map_err(|e| format!("failed to inspect '{}': {e}", dir.display()))?;
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().and_then(|e| e.to_str()) == Some("html") {
+                let html = fs::read_to_string(&p)
+                    .map_err(|e| format!("failed to read '{}': {e}", p.display()))?;
+                if html.contains("data-sws-uid") || html.contains("data-sws-section") {
+                    return Err(format!(
+                        "preview instrumentation leaked into exported HTML '{}'",
+                        p.display()
+                    ));
+                }
+                let lower = html.to_ascii_lowercase();
+                if !lower.contains("<!doctype html>")
+                    || !lower.contains("<html lang=")
+                    || !lower.contains("<main")
+                {
+                    return Err(format!(
+                        "exported HTML '{}' failed baseline accessibility structure check",
+                        p.display()
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn verify_export_dir(
+    outdir: &Path,
+    static_only: bool,
+    expected_public: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    // 1. Header parity on public/_headers and embedded SECURITY_HEADERS in Worker lib.rs.
+    let headers_path = outdir.join("public").join("_headers");
+    let header_issues = check_headers_parity(&headers_path);
+    if !header_issues.is_empty() {
+        return Err(format!(
+            "export --verify header parity failed: {}",
+            header_issues
+                .into_iter()
+                .map(|i| i.message)
+                .collect::<Vec<_>>()
+                .join("; ")
+        ));
+    }
+
+    // 2. Verify zero preview instrumentation + accessible HTML landmark structure.
+    verify_public_html_dir(&outdir.join("public"))?;
+
+    // 3. Re-import site.ir.json and verify lossless round-trip + checks pass.
+    let ir_path = outdir.join("site.ir.json");
+    let ir_raw_text = fs::read_to_string(&ir_path)
+        .map_err(|e| format!("failed to read exported '{}': {e}", ir_path.display()))?;
+    let ir_val: Value = serde_json::from_str(&ir_raw_text)
+        .map_err(|e| format!("exported site.ir.json invalid JSON: {e}"))?;
+    let registry = default_registry();
+    let report = run_checks_on_value(&ir_val, "site.ir.json", Some(&headers_path), &registry);
+    if !report.errors.is_empty() {
+        return Err(format!(
+            "export --verify IR/a11y check failed with {} error(s): {}",
+            report.errors.len(),
+            report.errors[0].message
+        ));
+    }
+    let diffs = check_compiled_files(&outdir.join("public"), expected_public)?;
+    if !diffs.is_empty() {
+        return Err(format!("export --verify public file drift: {}", diffs.join("; ")));
+    }
+
+    if !static_only {
+        // 4. Verify Cargo.toml licensing and permissive dependencies.
+        let cargo_toml_path = outdir.join("Cargo.toml");
+        let cargo_toml = fs::read_to_string(&cargo_toml_path)
+            .map_err(|e| format!("missing '{}' in Worker export: {e}", cargo_toml_path.display()))?;
+        if !cargo_toml.contains("license = \"MIT OR Apache-2.0\"") {
+            return Err("export --verify: Cargo.toml missing MIT OR Apache-2.0 license".to_string());
+        }
+        let worker_lib = fs::read_to_string(outdir.join("src").join("lib.rs"))
+            .map_err(|e| format!("missing exported src/lib.rs: {e}"))?;
+        for (name, value) in SECURITY_HEADERS {
+            if !worker_lib.contains(name) || !worker_lib.contains(value) {
+                return Err(format!(
+                    "export --verify: src/lib.rs missing security header '{name}'"
+                ));
+            }
+        }
+
+        // 5. Verify wasm32 compilation (offline cache first; fall back to normal cargo check).
+        let offline = Command::new("cargo")
+            .args(["check", "--target", "wasm32-unknown-unknown", "--offline", "--manifest-path"])
+            .arg(&cargo_toml_path)
+            .output()
+            .map_err(|e| format!("export --verify failed to run cargo: {e}"))?;
+        if !offline.status.success() {
+            let online = Command::new("cargo")
+                .args(["check", "--target", "wasm32-unknown-unknown", "--manifest-path"])
+                .arg(&cargo_toml_path)
+                .output()
+                .map_err(|e| format!("export --verify failed to run cargo: {e}"))?;
+            if !online.status.success() {
+                return Err(format!(
+                    "export --verify wasm32 check failed:\n{}",
+                    String::from_utf8_lossy(&online.stderr)
+                ));
+            }
+        }
+    }
+
+    println!(
+        "solo export --verify: PASS (mode={}, headers parity, a11y, IR round-trip{})",
+        if static_only { "static" } else { "worker" },
+        if static_only { "" } else { ", license, wasm32 check" }
     );
     Ok(())
 }

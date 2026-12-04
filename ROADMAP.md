@@ -6,7 +6,7 @@ This document outlines the planned milestones for Solo Website System (SWS). Pri
 
 Tracked on GitHub Project #3 (`Solo Initial Launch`, `jcusoftware` organization): **37 of 138 issues closed (`Done`)**, **101 open (`Backlog`)**; **4 of 31 milestones closed**, **27 open**.
 
-Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v0.2.0` (`pack-hospitality-v0.2.0`), `v0.2.1`, and `v0.2.2`.
+Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v0.2.0` (`pack-hospitality-v0.2.0`), `v0.2.1`, `v0.2.2`, and `v0.3.0` (`pack-hospitality-v0.3.0`).
 
 | Milestone | GitHub State | Issues Done | Notes |
 | --- | --- | --- | --- |
@@ -16,7 +16,9 @@ Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v
 | `v0.2.0-beta.1 — Studio Control Plane Core` | Open | 3/6 | Code landed in `v0.2.0`; `#59`, `#60`, `#64` await live Workers Free evidence |
 | `v0.2.0 — Publish Bridge, Auth & CLI Sync` | Open | 4/7 | Code shipped in `v0.2.0`; `#66`, `#69`, `#179` await live Free-account / pre-release tag evidence |
 | `v0.3.0-alpha.1 — Opaque Wasm Session & Isolated Canvas` | Closed | 3/3 | Shipped on `main` (`#70`, `#71`, `#72`) |
-| `v0.3.0-beta.1` through `v1.0.0` (25 milestones) | Open (Backlog) | 0/94 | Planned milestones |
+| `v0.3.0-beta.1 — Builder, Inspector & Pack Hooks` | Closed | 5/5 | Shipped on `main` (`#74`, `#75`, `#76`, `#77`, `#78`) |
+| `v0.3.0 — Standalone Export & Release Hardening` | Closed | 5/5 | Shipped in `v0.3.0` (`#79`, `#80`, `#191`, `#81`, `#82`) |
+| `v0.3.1` through `v1.0.0` (23 milestones) | Open (Backlog) | 0/84 | Planned milestones |
 | Unmilestoned (`#73`, post-launch) | Open (Backlog) | 0/1 | Post-launch evaluation |
 
 ---
@@ -141,15 +143,15 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 ### `v0.3.0` — Standalone Export & Release Hardening (Phase 5)
 
-**Status:** Open (0/5 issues closed — Backlog).
+**Status:** Closed (5/5 issues done — shipped in `v0.3.0`).
 
 **Exit:** downloadable verified standalone Rust Worker export, independent Builder, canvas and export checks, Wasm and licensing budgets, and signed tag-only releases from verified squash commits on `main`. No automated GitHub PR or dispatch publishing.
 
-- [ ] #79 hardened `solo export` with `--verify` (header parity, static accessibility, wasm32 build, dependency licensing). The export runs with no Studio account or runtime dependency.
-- [ ] #80 verified, downloadable export artifact for user-controlled GitOps.
-- [ ] #191 opt-in standalone CLI scaffolding for local Git hooks (`.githooks/pre-commit`), a pinned-binary GitHub Actions verification/deploy workflow, and a static-assets-only Wrangler config for form-free sites (local files only; no GitHub API credentials or automated PR/dispatch).
-- [ ] #81 Wasm, frontend, startup and licensing budgets and gates.
-- [ ] #82 exported and published site verification, versioned npm packages alongside signed-tag CLI artifacts, and the squash-only `main` workflow (see CONTRIBUTING §6 and §7).
+- [x] #79 hardened `solo export` with `--verify` (header parity, static accessibility, wasm32 build, dependency licensing, canonical `site.ir.json`, and `--static` auto-detection). The export runs with no Studio account or runtime dependency.
+- [x] #80 verified, downloadable export artifact (`GET /api/sites/{ws}/{site}/publish/{job_id}/artifact`, `downloadPublishArtifact()`, `docs/GITOPS_EXPORT.md`) for user-controlled GitOps.
+- [x] #191 opt-in standalone CLI scaffolding for local Git hooks (`.githooks/pre-commit`), a pinned-binary GitHub Actions verification/deploy workflow (`.github/workflows/deploy.yml`), and a static-assets-only Wrangler config for form-free sites (local files only; no GitHub API credentials or automated PR/dispatch).
+- [x] #81 Wasm, frontend, startup and licensing budgets and gates (`npm run check:budgets`, `npm run check:licenses`, `cargo deny check`).
+- [x] #82 exported and published site verification (`npm run test:export:verify`), versioned `@solo-website-system/*` npm packages alongside signed-tag CLI artifacts, and the squash-only `main` workflow (see CONTRIBUTING §6 and §7).
 
 ---
 

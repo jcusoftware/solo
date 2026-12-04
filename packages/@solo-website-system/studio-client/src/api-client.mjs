@@ -139,4 +139,24 @@ export class StudioApiClient {
       `/api/sites/${encodeURIComponent(workspace)}/${encodeURIComponent(site)}/publish/${encodeURIComponent(jobId)}`,
     );
   }
+
+  /**
+   * Download a verified revision-pinned `SWSBNDL1` export artifact (#80).
+   */
+  async downloadPublishArtifact(workspace, site, jobId, { signal = undefined } = {}) {
+    const res = await this.#request(
+      `/api/sites/${encodeURIComponent(workspace)}/${encodeURIComponent(site)}/publish/${encodeURIComponent(jobId)}/artifact`,
+      { method: 'GET', signal },
+    );
+    if (!res.ok) {
+      throw new Error(`artifact_download_error: HTTP ${res.status}`);
+    }
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return {
+      response: res,
+      bytes,
+      revisionId: res.headers.get('X-SWS-Revision-Id'),
+      manifestSha256: res.headers.get('X-SWS-Manifest-Sha256'),
+    };
+  }
 }

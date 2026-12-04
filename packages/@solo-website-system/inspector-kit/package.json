@@ -1,6 +1,6 @@
 {
   "name": "@solo-website-system/inspector-kit",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "type": "module",
   "description": "Accessible Preact + Signals schema-driven inspector, token, layer tree, and Rust diagnostics widgets for Solo Website System.",
   "license": "MIT OR Apache-2.0",

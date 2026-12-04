@@ -204,4 +204,23 @@ test('StudioApiClient streams R2 assets and polls publish job status', async () 
 
   const pub = await client.getPublishStatus('ws-a', 'hearth', 'job-9');
   assert.equal(pub.status, 'ready');
+
+  const artClient = new StudioApiClient({
+    baseUrl: 'https://studio.example',
+    async fetchImpl(url) {
+      assert.ok(url.endsWith('/publish/job-9/artifact'));
+      return new Response(new Uint8Array([83, 87, 83, 66, 78, 68, 76, 49]), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-SWS-Revision-Id': 'rev-42',
+          'X-SWS-Manifest-Sha256': 'abcd1234',
+        },
+      });
+    },
+  });
+  const dl = await artClient.downloadPublishArtifact('ws-a', 'hearth', 'job-9');
+  assert.equal(dl.revisionId, 'rev-42');
+  assert.equal(dl.manifestSha256, 'abcd1234');
+  assert.equal(dl.bytes.length, 8);
 });

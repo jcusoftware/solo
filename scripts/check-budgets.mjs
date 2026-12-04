@@ -1,0 +1,128 @@
+#!/usr/bin/env node
+// Enforce Wasm size/startup budgets, frontend bundle budgets, and permissive licenses (#81).
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { execFileSync } from 'node:child_process';
+import { performance } from 'node:perf_hooks';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { checkLicenses } from './check-licenses.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '..');
+
+export const BUDGETS = Object.freeze({
+  BROWSER_WASM_GZIP_BYTES: 600 * 1024,
+  WORKER_WASM_GZIP_BYTES: Math.floor(2.5 * 1024 * 1024),
+  CANVAS_BRIDGE_GZIP_BYTES: 10 * 1024,
+  BUILDER_JS_GZIP_BYTES: 60 * 1024,
+  WASM_COMPILE_MAX_MS: 500,
+});
+
+function gzipSize(buf) {
+  return zlib.gzipSync(buf, { level: 9 }).byteLength;
+}
+
+async function measureWasmCompile(name, wasmPath, maxGzipBytes) {
+  assert.ok(fs.existsSync(wasmPath), `missing Wasm artifact: ${wasmPath}`);
+  const bytes = fs.readFileSync(wasmPath);
+  const gz = gzipSize(bytes);
+  assert.ok(
+    gz <= maxGzipBytes,
+    `${name} gzipped size ${gz} B exceeds budget ${maxGzipBytes} B`,
+  );
+  const t0 = performance.now();
+  await WebAssembly.compile(bytes);
+  const elapsedMs = performance.now() - t0;
+  assert.ok(
+    elapsedMs < BUDGETS.WASM_COMPILE_MAX_MS,
+    `${name} WebAssembly.compile took ${elapsedMs.toFixed(1)} ms (limit ${BUDGETS.WASM_COMPILE_MAX_MS} ms)`,
+  );
+  console.log(
+    `budget OK [${name}]: ${bytes.byteLength} B raw / ${gz} B gzip (limit ${maxGzipBytes} B), compile ${elapsedMs.toFixed(1)} ms`,
+  );
+}
+
+async function main() {
+  // 1. Permissive licenses across workspace packages & bundled runtime deps.
+  const lic = checkLicenses(repoRoot);
+  if (!lic.ok) {
+    throw new Error(`License check failed:\n${lic.problems.join('\n')}`);
+  }
+  console.log(`budget OK [licenses]: ${lic.checked.length} packages/deps verified`);
+
+  // 2. Frontend bundle budgets (< 10 KiB canvas-bridge, < 60 KiB builder.js).
+  const bridgePath = path.join(repoRoot, 'packages/@solo-website-system/canvas-bridge/dist/canvas-bridge.js');
+  const bridgeBytes = fs.readFileSync(bridgePath);
+  const bridgeGz = gzipSize(bridgeBytes);
+  assert.ok(
+    bridgeGz < BUDGETS.CANVAS_BRIDGE_GZIP_BYTES,
+    `canvas-bridge.js gzipped ${bridgeGz} B >= ${BUDGETS.CANVAS_BRIDGE_GZIP_BYTES} B`,
+  );
+  console.log(`budget OK [canvas-bridge.js]: ${bridgeBytes.byteLength} B raw / ${bridgeGz} B gzip`);
+
+  const builderPath = path.join(repoRoot, 'apps/builder/dist/builder.js');
+  const builderBytes = fs.readFileSync(builderPath);
+  const builderGz = gzipSize(builderBytes);
+  assert.ok(
+    builderGz < BUDGETS.BUILDER_JS_GZIP_BYTES,
+    `builder.js gzipped ${builderGz} B >= ${BUDGETS.BUILDER_JS_GZIP_BYTES} B`,
+  );
+  console.log(`budget OK [builder.js]: ${builderBytes.byteLength} B raw / ${builderGz} B gzip`);
+
+  // 3. Build release browser Wasm (default + pack-hospitality) and check <= 600 KiB gzipped.
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sws-budgets-'));
+  try {
+    execFileSync('cargo', ['build', '--target', 'wasm32-unknown-unknown', '--release', '-p', 'sws-wasm'], {
+      cwd: repoRoot,
+      stdio: 'inherit',
+    });
+    const coreOut = path.join(tmpDir, 'core');
+    execFileSync(
+      'wasm-bindgen',
+      ['--target', 'web', '--out-dir', coreOut, path.join(repoRoot, 'target/wasm32-unknown-unknown/release/sws_wasm.wasm')],
+      { cwd: repoRoot, stdio: 'inherit' },
+    );
+    await measureWasmCompile('sws-wasm (default)', path.join(coreOut, 'sws_wasm_bg.wasm'), BUDGETS.BROWSER_WASM_GZIP_BYTES);
+
+    execFileSync(
+      'cargo',
+      ['build', '--target', 'wasm32-unknown-unknown', '--release', '-p', 'sws-wasm', '--features', 'pack-hospitality'],
+      { cwd: repoRoot, stdio: 'inherit' },
+    );
+    const packOut = path.join(tmpDir, 'pack');
+    execFileSync(
+      'wasm-bindgen',
+      ['--target', 'web', '--out-dir', packOut, path.join(repoRoot, 'target/wasm32-unknown-unknown/release/sws_wasm.wasm')],
+      { cwd: repoRoot, stdio: 'inherit' },
+    );
+    await measureWasmCompile('sws-wasm (pack-hospitality)', path.join(packOut, 'sws_wasm_bg.wasm'), BUDGETS.BROWSER_WASM_GZIP_BYTES);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 4. Worker Wasm release builds (<= 2.5 MiB gzipped + startup compile check).
+  const siteWasm = path.join(repoRoot, 'crates/sws-worker-site/build/index_bg.wasm');
+  const studioWasm = path.join(repoRoot, 'crates/sws-worker-studio/build/index_bg.wasm');
+  if (!fs.existsSync(siteWasm)) {
+    execFileSync(process.execPath, [path.join(repoRoot, 'scripts/build-wasm.mjs'), '--profile', 'release'], {
+      cwd: repoRoot,
+      stdio: 'inherit',
+    });
+  }
+  if (!fs.existsSync(studioWasm)) {
+    execFileSync(
+      process.execPath,
+      [path.join(repoRoot, 'scripts/build-wasm.mjs'), '--profile', 'release', '--crate', 'crates/sws-worker-studio'],
+      { cwd: repoRoot, stdio: 'inherit' },
+    );
+  }
+  await measureWasmCompile('sws-worker-site', siteWasm, BUDGETS.WORKER_WASM_GZIP_BYTES);
+  await measureWasmCompile('sws-worker-studio', studioWasm, BUDGETS.WORKER_WASM_GZIP_BYTES);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  await main();
+}

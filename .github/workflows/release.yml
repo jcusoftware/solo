@@ -183,8 +183,26 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Pack versioned @solo-website-system/* npm release tarballs
+        run: |
+          set -eu
+          mkdir -p dist npm-dist
+          expected="${GITHUB_REF_NAME#v}"
+          for pkg in ir-types studio-engine canvas-bridge studio-client inspector-kit; do
+            dir="packages/@solo-website-system/$pkg"
+            pkg_ver=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$dir/package.json','utf8')).version)")
+            if [ "$pkg_ver" != "$expected" ]; then
+              echo "::error::$dir/package.json version '$pkg_ver' != tag version '$expected'"
+              exit 1
+            fi
+            npm pack "./$dir" --pack-destination npm-dist
+          done
+          cp npm-dist/*.tgz dist/
       - name: Generate SHA256SUMS
-        if: needs.verify.outputs.has_cli == 'true'
         run: |
           cd dist
           sha256sum * > SHA256SUMS.txt
@@ -204,19 +222,27 @@ jobs:
           if [ "${{ steps.channel.outputs.prerelease }}" = "true" ]; then
             flags+=(--prerelease)
           fi
-          if [ "${{ needs.verify.outputs.has_cli }}" = "true" ]; then
-            gh release create "${{ github.ref_name }}" dist/* \
-              --title "Solo ${{ github.ref_name }}" \
-              --generate-notes \
-              --verify-tag \
-              "${flags[@]}"
-          else
-            gh release create "${{ github.ref_name }}" \
-              --title "Solo ${{ github.ref_name }}" \
-              --generate-notes \
-              --verify-tag \
-              "${flags[@]}"
+          gh release create "${{ github.ref_name }}" dist/* \
+            --title "Solo ${{ github.ref_name }}" \
+            --generate-notes \
+            --verify-tag \
+            "${flags[@]}"
+      - name: Publish @solo-website-system/* packages to npm (when NPM_TOKEN is set)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "Skipping npm publish (NPM_TOKEN secret not set)."
+            exit 0
           fi
+          tag_flag=""
+          if [ "${{ steps.channel.outputs.prerelease }}" = "true" ]; then
+            tag_flag="--tag next"
+          fi
+          for tgz in npm-dist/*.tgz; do
+            npm publish "$tgz" --access public $tag_flag
+          done
       - name: Check Cloudflare deploy configuration
         id: cf_deploy
         env:

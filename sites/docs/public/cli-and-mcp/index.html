@@ -90,8 +90,8 @@
               <td>Validate IR/pack schemas, run compiler WCAG 2.2 AA and plugin lint passes, and optionally check <code>_headers</code> parity against Rust <code>SECURITY_HEADERS</code>.</td>
             </tr>
             <tr>
-              <td><code>solo export &lt;input&gt; &lt;outdir&gt;</code></td>
-              <td>Export a deployable Cloudflare Workers + Static Assets + D1 bundle (<code>public/</code>, <code>wrangler.jsonc</code>, and D1 SQL migrations).</td>
+              <td><code>solo export &lt;input&gt; &lt;outdir&gt; [--verify] [--static] [--hooks] [--ci github]</code></td>
+              <td>Export a deployable Cloudflare Workers + Static Assets + D1 bundle (or static-only bundle via <code>--static</code>) with canonical <code>site.ir.json</code>, <code>solo-export.lock.json</code>, optional Git hooks / GitHub Actions workflow, and offline verification.</td>
             </tr>
             <tr>
               <td><code>solo mcp</code></td>
@@ -111,8 +111,8 @@ solo check ./my-site/site.json --headers-file ./my-site/public/_headers --json
 # Compile deterministic static output
 solo build ./my-site/site.json ./my-site/public
 
-# Export a Cloudflare-ready bundle
-solo export ./my-site/site.json ./dist-bundle</code></pre>
+# Export a verified Cloudflare-ready bundle (zero Studio runtime dependency)
+solo export ./my-site/site.json ./dist-bundle --verify --hooks --ci github</code></pre>
 
       <h2>Stdio MCP Server (<code>solo mcp</code>)</h2>
       <p>The built-in MCP server communicates over standard input/output using JSON-RPC 2.0 so coding agents can inspect and patch site IR deterministically without hand-editing rendered HTML.</p>

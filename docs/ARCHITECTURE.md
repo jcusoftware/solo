@@ -12,7 +12,7 @@ Domain verticals are isolated in pluggable packs (`packs/*`). The first open-sou
 ====================================================================================================
  PLANE 1: BUILD / AUTHORING PLANE (Browser Wasm + Local CLI / MCP)
 ====================================================================================================
-  Planned (v0.3.0): thin TypeScript Builder shell + script-free sandboxed canvas
+  Shipped (v0.3.0): thin TypeScript Builder shell + script-free sandboxed canvas
        │  edits go through an opaque Rust/Wasm session (sws-wasm); no canonical IR in JS
        ▼
   Core Rust Engine (crates/, MIT OR Apache-2.0)
@@ -397,7 +397,7 @@ Implemented in `crates/sws-worker-studio/src/publish/` (pure: `job.rs` state mac
 ### Saves, sync and export
 
 - File saves are explicit. `Saved to file` appears only after a successful write, `Synced to Studio` only after the revision is acknowledged, and queued edits are neither (#75, #77). Automatic browser draft recovery is deferred until tested.
-- Local IR open and edit work without a Studio account (#75). `solo export` output runs with no Studio dependency (#79). GitOps uses a verified downloadable export (#80). GitHub PR creation, `repository_dispatch` and automated production deployment are out of scope for v0.3.
+- Local IR open and edit work without a Studio account (#75). `solo export` output runs with no Studio dependency (#79, #82: verified via `solo export --verify` and `npm run test:export:verify`), supports opt-in `.githooks/pre-commit`, `.github/workflows/deploy.yml`, and `--static` Wrangler config (#191), and enforces Wasm, frontend bundle, startup, and permissive license budgets (`npm run check:budgets`, `npm run check:licenses`, #81). GitOps uses a verified downloadable export (`docs/GITOPS_EXPORT.md`, #80). GitHub PR creation, `repository_dispatch` and automated production deployment are out of scope for v0.3.
 - Third-party runtime pack loading is deferred (#73). Statically linked Rust packs, including `packs/hospitality`, cover launch (#74, #78).
 
 ### Phase exits
