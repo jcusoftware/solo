@@ -191,3 +191,14 @@ test('deploy-demo builds temporary wrangler.demo.json, migrates D1, deploys, cle
     'node core/tools/check-headers.mjs --url https://solo-demo.jcusoftware.com',
   ]);
 });
+
+test('release-publish packs @solo-website-system/* tarballs and gates npm publish on NPM_TOKEN', () => {
+  const publish = job(release, 'release-publish');
+  for (const pkg of ['ir-types', 'studio-engine', 'canvas-bridge', 'studio-client', 'inspector-kit']) {
+    assert.ok(publish.includes(pkg), `release-publish missing package ${pkg}`);
+  }
+  assert.ok(publish.includes('npm pack'));
+  assert.ok(publish.includes('SHA256SUMS.txt'));
+  assert.ok(publish.includes('NPM_TOKEN'));
+  assert.ok(publish.includes('npm publish "$tgz" --access public'));
+});
