@@ -109,11 +109,35 @@ struct PageDomStats {
     valid_main_count: usize,
     has_skip_link: bool,
     label_for_ids: BTreeSet<String>,
+    id_attrs: BTreeSet<String>,
+    links: Vec<(String, String)>,
     controls: Vec<ControlRecord>,
     images_missing_alt: Vec<String>,
     overlay_hits: Vec<(String, &'static str)>,
     unsafe_elements: Vec<(String, String)>,
     unsafe_attributes: Vec<(String, String, &'static str)>,
+}
+
+fn norm_route_path(raw: &str) -> String {
+    let base = raw.split(['#', '?']).next().unwrap_or(raw);
+    let trimmed = base.trim_end_matches('/');
+    if trimmed.is_empty() {
+        "/".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn is_non_page_asset_route(path: &str) -> bool {
+    path == "/api"
+        || path.starts_with("/api/")
+        || path.starts_with("/assets/")
+        || path.starts_with("/fonts/")
+        || path.starts_with("/js/")
+        || matches!(
+            path,
+            "/styles.css" | "/robots.txt" | "/sitemap.xml" | "/favicon.ico"
+        )
 }
 
 fn is_large_or_ui_usage(usage: Option<&str>) -> bool {
@@ -208,6 +232,12 @@ fn collect_dom_stats(
             stats.headings.push((level, path.clone()));
         }
 
+        if let Some(id_val) = attrs.get("id")
+            && !id_val.trim().is_empty()
+        {
+            stats.id_attrs.insert(id_val.clone());
+        }
+
         match tag_lower.as_str() {
             "header" => stats.header_count += 1,
             "footer" => stats.footer_count += 1,
@@ -221,9 +251,11 @@ fn collect_dom_stats(
             }
             "a" => {
                 let is_skip_class = classes.iter().any(|c| c == "skip-link");
-                let points_to_main = attrs.get("href").is_some_and(|h| h == "#main");
-                if is_skip_class && points_to_main {
-                    stats.has_skip_link = true;
+                if let Some(href) = attrs.get("href") {
+                    if is_skip_class && href == "#main" {
+                        stats.has_skip_link = true;
+                    }
+                    stats.links.push((path.clone(), href.clone()));
                 }
             }
             "label" => {
@@ -488,9 +520,91 @@ pub(crate) fn run_diagnostics_with_expanded(
         }
     }
 
-    // 5. Per-page semantic HTML, WCAG 2.2 AA, and overlay checks
+    // Known static page routes, redirect sources, and dynamic route prefixes for link checking (#100).
+    let mut known_static_routes = BTreeSet::new();
+    let mut dynamic_prefixes = Vec::new();
+    for page in &doc.pages {
+        match &page.route {
+            RoutePattern::Static { path } => {
+                known_static_routes.insert(norm_route_path(path));
+            }
+            RoutePattern::Dynamic { pattern, .. } => {
+                if let Some(prefix) = pattern.split('{').next() {
+                    dynamic_prefixes.push(norm_route_path(prefix));
+                }
+            }
+        }
+    }
+    for rule in &doc.seo.redirects {
+        known_static_routes.insert(norm_route_path(&rule.from));
+    }
+
+    // 5. Per-page semantic HTML, WCAG 2.2 AA, links, SEO, and overlay checks
     for (p_idx, page) in doc.pages.iter().enumerate() {
         let page_path = format!("pages[{p_idx}]");
+
+        // SEO diagnostics (#101): error on blank title; length guidance on indexable pages.
+        if page.title.trim().is_empty() {
+            diags.push(CompilerDiagnostic::error(
+                "seo_missing_title",
+                format!("{page_path}.title"),
+                format!("page '{}' must have a non-empty <title>", page.id),
+            ));
+        } else if !page.is_not_found && !page.noindex {
+            let effective_title = match &doc.seo.title_template {
+                Some(tmpl) if tmpl.contains("%s") => tmpl.replace("%s", &page.title),
+                _ => page.title.clone(),
+            };
+            let t_len = effective_title.trim().chars().count();
+            if !(5..=70).contains(&t_len) {
+                diags.push(CompilerDiagnostic::warning(
+                    "seo_title_length",
+                    format!("{page_path}.title"),
+                    format!(
+                        "rendered <title> for '{}' is {t_len} characters (recommended 5–70)",
+                        page.id
+                    ),
+                ));
+            }
+            let effective_desc = page
+                .description
+                .as_deref()
+                .or(doc.seo.default_description.as_deref())
+                .map(str::trim)
+                .unwrap_or("");
+            if effective_desc.is_empty() {
+                diags.push(CompilerDiagnostic::warning(
+                    "seo_missing_description",
+                    format!("{page_path}.description"),
+                    format!("page '{}' has no meta description", page.id),
+                ));
+            } else {
+                let d_len = effective_desc.chars().count();
+                if !(20..=160).contains(&d_len) {
+                    diags.push(CompilerDiagnostic::warning(
+                        "seo_description_length",
+                        format!("{page_path}.description"),
+                        format!(
+                            "meta description for '{}' is {d_len} characters (recommended 20–160)",
+                            page.id
+                        ),
+                    ));
+                }
+            }
+            if let Some(og) = &page.open_graph
+                && og.image.as_deref().is_some_and(|img| !img.trim().is_empty())
+                && og
+                    .image_alt
+                    .as_deref()
+                    .is_none_or(|alt| alt.trim().is_empty())
+            {
+                diags.push(CompilerDiagnostic::warning(
+                    "seo_og_image_missing_alt",
+                    format!("{page_path}.open_graph.image_alt"),
+                    format!("Open Graph image on page '{}' should include descriptive og:image:alt text", page.id),
+                ));
+            }
+        }
 
         for (s_idx, script) in page.scripts.iter().enumerate() {
             if let Some(pat) = contains_banned_overlay(&script.src) {
@@ -682,6 +796,38 @@ pub(crate) fn run_diagnostics_with_expanded(
                 img_path,
                 "visible <img> must include an alt attribute (use alt=\"\" for decorative images)",
             ));
+        }
+
+        // Broken internal routes & same-page fragment links (#100).
+        for (link_path, href) in stats.links {
+            let trimmed = href.trim();
+            if let Some(fragment) = trimmed.strip_prefix('#') {
+                if !fragment.is_empty() && !stats.id_attrs.contains(fragment) {
+                    diags.push(CompilerDiagnostic::warning(
+                        "broken_fragment_link",
+                        link_path,
+                        format!("link '#{fragment}' does not match any element id on page '{}'", page.id),
+                    ));
+                }
+                continue;
+            }
+            if trimmed.starts_with('/') && !trimmed.starts_with("//") {
+                let norm = norm_route_path(trimmed);
+                if is_non_page_asset_route(&norm) {
+                    continue;
+                }
+                let matches_static = known_static_routes.contains(&norm);
+                let matches_dynamic = dynamic_prefixes
+                    .iter()
+                    .any(|p| p != "/" && (norm == *p || norm.starts_with(&format!("{p}/"))));
+                if !matches_static && !matches_dynamic {
+                    diags.push(CompilerDiagnostic::warning(
+                        "broken_internal_link",
+                        link_path,
+                        format!("internal link '{trimmed}' does not match any page route or redirect"),
+                    ));
+                }
+            }
         }
     }
 

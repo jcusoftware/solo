@@ -441,7 +441,15 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
             robots_allow: vec!["/".to_string()],
             robots_disallow: vec!["/api/".to_string()],
             sitemap_routes,
-            redirects: Vec::new(),
+            redirects: if !v.menu.sections.is_empty() {
+                vec![sws_ir::RedirectRule {
+                    from: "/menu".to_string(),
+                    to: "/#menu".to_string(),
+                    status: 301,
+                }]
+            } else {
+                Vec::new()
+            },
         },
         media: BTreeMap::new(),
         scripts: Vec::new(),
