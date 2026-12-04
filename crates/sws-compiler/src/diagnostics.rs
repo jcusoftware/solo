@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sws_ir::{RoutePattern, SiteDocument, validate_ir};
+use sws_ir::{DesignTokens, RoutePattern, SiteDocument, validate_ir};
 use sws_plugin::{DiagnosticSeverity, PluginRegistry};
 
 use crate::expand::{
@@ -40,6 +40,19 @@ pub struct CompilerDiagnostic {
     pub code: String,
     pub path: String,
     pub message: String,
+}
+
+/// Evaluated WCAG 2.2 AA contrast ratio for one declared `contrast_pairs` entry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ContrastCheckResult {
+    pub foreground: String,
+    pub background: String,
+    pub foreground_hex: Option<String>,
+    pub background_hex: Option<String>,
+    pub ratio: Option<f64>,
+    pub required_ratio: f64,
+    pub passes: bool,
+    pub usage: Option<String>,
 }
 
 impl CompilerDiagnostic {
@@ -139,6 +152,7 @@ fn collect_dom_stats(
             attrs,
             classes,
             children,
+            ..
         } = node
         else {
             continue;
@@ -279,34 +293,61 @@ pub fn run_diagnostics(
     run_diagnostics_with_expanded(doc, raw_input, registry, &expanded_bodies)
 }
 
-/// Like [`run_diagnostics`], but reuses per-page expansions produced by the
-/// caller so each page body is expanded only once per compile.
-pub(crate) fn run_diagnostics_with_expanded(
-    doc: &SiteDocument,
-    raw_input: Option<&Value>,
-    registry: Option<&PluginRegistry>,
-    expanded_bodies: &[ExpandedBody],
-) -> Vec<CompilerDiagnostic> {
+/// Evaluate all declared `tokens.contrast_pairs` against `tokens.colors`.
+#[must_use]
+pub fn evaluate_contrast_pairs(tokens: &DesignTokens) -> Vec<ContrastCheckResult> {
+    tokens
+        .contrast_pairs
+        .iter()
+        .map(|pair| {
+            let floor = if is_large_or_ui_usage(pair.usage.as_deref()) {
+                3.0
+            } else {
+                4.5
+            };
+            let required_ratio = if pair.min_ratio.is_finite() {
+                pair.min_ratio.max(floor)
+            } else {
+                floor
+            };
+            let foreground_hex = tokens.colors.get(&pair.foreground).cloned();
+            let background_hex = tokens.colors.get(&pair.background).cloned();
+            let ratio = match (foreground_hex.as_deref(), background_hex.as_deref()) {
+                (Some(fg), Some(bg)) => sws_css::contrast_ratio(fg, bg),
+                _ => None,
+            };
+            let passes = pair.min_ratio.is_finite()
+                && pair.min_ratio >= 3.0
+                && ratio.is_some_and(|r| r >= required_ratio);
+            ContrastCheckResult {
+                foreground: pair.foreground.clone(),
+                background: pair.background.clone(),
+                foreground_hex,
+                background_hex,
+                ratio,
+                required_ratio,
+                passes,
+                usage: pair.usage.clone(),
+            }
+        })
+        .collect()
+}
+
+/// Run token-only font-stack, hex-color, contrast-pair, and contrast-coverage
+/// diagnostics without expanding or compiling any HTML.
+#[must_use]
+pub fn check_token_diagnostics(tokens: &DesignTokens) -> Vec<CompilerDiagnostic> {
     let mut diags = Vec::new();
 
-    // 1. Structural IR validation
-    for err in validate_ir(doc) {
-        diags.push(CompilerDiagnostic::error(
-            "ir_invalid",
-            err.path,
-            err.message,
-        ));
-    }
-
-    // 2. Font stack safety
-    if !sws_css::is_safe_font_stack(&doc.tokens.fonts.body) {
+    // Font stack safety
+    if !sws_css::is_safe_font_stack(&tokens.fonts.body) {
         diags.push(CompilerDiagnostic::error(
             "unsafe_font_stack",
             "tokens.fonts.body",
             "body font stack is empty or contains unsafe CSS tokens",
         ));
     }
-    if let Some(heading) = &doc.tokens.fonts.heading
+    if let Some(heading) = &tokens.fonts.heading
         && !sws_css::is_safe_font_stack(heading)
     {
         diags.push(CompilerDiagnostic::error(
@@ -315,7 +356,7 @@ pub(crate) fn run_diagnostics_with_expanded(
             "heading font stack is empty or contains unsafe CSS tokens",
         ));
     }
-    if let Some(mono) = &doc.tokens.fonts.mono
+    if let Some(mono) = &tokens.fonts.mono
         && !sws_css::is_safe_font_stack(mono)
     {
         diags.push(CompilerDiagnostic::error(
@@ -325,8 +366,8 @@ pub(crate) fn run_diagnostics_with_expanded(
         ));
     }
 
-    // 3. Color hex + WCAG AA contrast ratio (>= 4.5:1)
-    for (key, hex) in &doc.tokens.colors {
+    // Color hex + WCAG AA contrast ratio (>= 4.5:1)
+    for (key, hex) in &tokens.colors {
         if !sws_css::is_valid_hex_color(hex) {
             diags.push(CompilerDiagnostic::error(
                 "invalid_hex_color",
@@ -336,7 +377,7 @@ pub(crate) fn run_diagnostics_with_expanded(
         }
     }
 
-    for (idx, pair) in doc.tokens.contrast_pairs.iter().enumerate() {
+    for (idx, pair) in tokens.contrast_pairs.iter().enumerate() {
         if !pair.min_ratio.is_finite() || pair.min_ratio < 3.0 {
             diags.push(CompilerDiagnostic::error(
                 "contrast_ratio_too_low",
@@ -348,10 +389,10 @@ pub(crate) fn run_diagnostics_with_expanded(
             ));
             continue;
         }
-        let Some(fg_hex) = doc.tokens.colors.get(&pair.foreground) else {
+        let Some(fg_hex) = tokens.colors.get(&pair.foreground) else {
             continue;
         };
-        let Some(bg_hex) = doc.tokens.colors.get(&pair.background) else {
+        let Some(bg_hex) = tokens.colors.get(&pair.background) else {
             continue;
         };
         if let Some(ratio) = sws_css::contrast_ratio(fg_hex, bg_hex) {
@@ -384,13 +425,10 @@ pub(crate) fn run_diagnostics_with_expanded(
     const BG_ROLE_TOKENS: [&str; 2] = ["bg", "background"];
     for text_token in TEXT_ROLE_TOKENS {
         for bg_token in BG_ROLE_TOKENS {
-            if !doc.tokens.colors.contains_key(text_token)
-                || !doc.tokens.colors.contains_key(bg_token)
-            {
+            if !tokens.colors.contains_key(text_token) || !tokens.colors.contains_key(bg_token) {
                 continue;
             }
-            let covered = doc
-                .tokens
+            let covered = tokens
                 .contrast_pairs
                 .iter()
                 .any(|pair| pair.foreground == text_token && pair.background == bg_token);
@@ -406,6 +444,31 @@ pub(crate) fn run_diagnostics_with_expanded(
             }
         }
     }
+
+    diags
+}
+
+/// Like [`run_diagnostics`], but reuses per-page expansions produced by the
+/// caller so each page body is expanded only once per compile.
+pub(crate) fn run_diagnostics_with_expanded(
+    doc: &SiteDocument,
+    raw_input: Option<&Value>,
+    registry: Option<&PluginRegistry>,
+    expanded_bodies: &[ExpandedBody],
+) -> Vec<CompilerDiagnostic> {
+    let mut diags = Vec::new();
+
+    // 1. Structural IR validation
+    for err in validate_ir(doc) {
+        diags.push(CompilerDiagnostic::error(
+            "ir_invalid",
+            err.path,
+            err.message,
+        ));
+    }
+
+    // 2 & 3. Token-level font safety, hex colors, and WCAG AA contrast checks
+    diags.extend(check_token_diagnostics(&doc.tokens));
 
     // 4. Global script overlay & URL safety check
     for (idx, script) in doc.scripts.iter().enumerate() {

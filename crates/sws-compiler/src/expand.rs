@@ -1,6 +1,6 @@
 //! Deterministic IR node expansion and HTML5 element serialization.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use serde_json::Value;
@@ -32,6 +32,7 @@ pub(crate) struct EvalWarning {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ExpandedNode {
     Element {
+        uid: Option<String>,
         tag: String,
         attrs: BTreeMap<String, String>,
         classes: Vec<String>,
@@ -64,10 +65,11 @@ struct EvalContext<'a> {
     text_bytes: usize,
     limit_exceeded: bool,
     warnings: Vec<EvalWarning>,
+    capture_uids: bool,
 }
 
 impl<'a> EvalContext<'a> {
-    fn new(doc: &'a SiteDocument) -> Self {
+    fn new(doc: &'a SiteDocument, capture_uids: bool) -> Self {
         Self {
             doc,
             scopes: vec![doc
@@ -82,6 +84,7 @@ impl<'a> EvalContext<'a> {
             text_bytes: 0,
             limit_exceeded: false,
             warnings: Vec::new(),
+            capture_uids,
         }
     }
 
@@ -264,6 +267,7 @@ fn count_expanded_tree(nodes: &[ExpandedNode]) -> (usize, usize) {
                 bytes = bytes.saturating_add(t.len());
             }
             ExpandedNode::Element {
+                uid: _,
                 tag,
                 attrs,
                 classes,
@@ -299,7 +303,17 @@ fn value_to_string(val: &Value) -> String {
 }
 
 pub(crate) fn expand_page_body(doc: &SiteDocument, nodes: &[Node]) -> ExpandedBody {
-    let mut ctx = EvalContext::new(doc);
+    let mut ctx = EvalContext::new(doc, false);
+    let expanded = expand_nodes(&mut ctx, nodes);
+    ExpandedBody {
+        nodes: expanded,
+        limit_exceeded: ctx.limit_exceeded,
+        warnings: ctx.warnings,
+    }
+}
+
+pub(crate) fn expand_nodes_for_preview(doc: &SiteDocument, nodes: &[Node]) -> ExpandedBody {
+    let mut ctx = EvalContext::new(doc, true);
     let expanded = expand_nodes(&mut ctx, nodes);
     ExpandedBody {
         nodes: expanded,
@@ -334,13 +348,13 @@ fn expand_single(ctx: &mut EvalContext<'_>, node: &Node, out: &mut Vec<ExpandedN
             out.push(ExpandedNode::Text(ctx.interpolate(value)));
         }
         Node::Element {
+            uid,
             id,
             tag,
             attrs,
             classes,
             style_refs: _,
             children,
-            ..
         } => {
             let mut merged_attrs = BTreeMap::new();
             let mut merged_classes: Vec<String> = Vec::new();
@@ -379,6 +393,7 @@ fn expand_single(ctx: &mut EvalContext<'_>, node: &Node, out: &mut Vec<ExpandedN
 
             let expanded_children = expand_nodes(ctx, children);
             out.push(ExpandedNode::Element {
+                uid: if ctx.capture_uids { uid.clone() } else { None },
                 tag: tag.clone(),
                 attrs: merged_attrs,
                 classes: merged_classes,
@@ -731,15 +746,31 @@ pub(crate) fn is_safe_script_src(src: &str) -> bool {
 pub(crate) fn render_expanded_html(nodes: &[ExpandedNode]) -> String {
     let mut out = String::new();
     for node in nodes {
-        write_expanded_node(node, &mut out);
+        write_expanded_node(node, &mut out, None);
     }
     out
 }
 
-fn write_expanded_node(node: &ExpandedNode, out: &mut String) {
+pub(crate) fn render_preview_html(
+    nodes: &[ExpandedNode],
+    section_uids: &BTreeSet<String>,
+) -> String {
+    let mut out = String::new();
+    for node in nodes {
+        write_expanded_node(node, &mut out, Some(section_uids));
+    }
+    out
+}
+
+fn write_expanded_node(
+    node: &ExpandedNode,
+    out: &mut String,
+    preview_sections: Option<&BTreeSet<String>>,
+) {
     match node {
         ExpandedNode::Text(text) => out.push_str(&esc_html(text)),
         ExpandedNode::Element {
+            uid,
             tag,
             attrs,
             classes,
@@ -760,6 +791,18 @@ fn write_expanded_node(node: &ExpandedNode, out: &mut String) {
                 out.push_str(" class=\"");
                 out.push_str(&esc_html(&classes.join(" ")));
                 out.push('"');
+            }
+            if let Some(sections) = preview_sections
+                && let Some(uid_val) = uid
+            {
+                out.push_str(" data-sws-uid=\"");
+                out.push_str(&esc_html(uid_val));
+                out.push('"');
+                if sections.contains(uid_val) {
+                    out.push_str(" data-sws-section=\"");
+                    out.push_str(&esc_html(uid_val));
+                    out.push('"');
+                }
             }
             for (k, v) in attrs {
                 if k == "id"
@@ -796,7 +839,7 @@ fn write_expanded_node(node: &ExpandedNode, out: &mut String) {
                 return;
             }
             for child in children {
-                write_expanded_node(child, out);
+                write_expanded_node(child, out, preview_sections);
             }
             out.push_str("</");
             out.push_str(tag);

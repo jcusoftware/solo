@@ -16,7 +16,7 @@ mod tests;
 
 pub use api::{
     EditOptions, EditOutput, UpgradeOutput, apply_batch_json, apply_undo_json, canonical_json,
-    parse_batch, parse_transaction, upgrade_json,
+    checked_output, parse_and_validate_lossless, parse_batch, parse_transaction, upgrade_json,
 };
 pub use command::{
     COMMAND_BATCH_VERSION, Command, CommandBatch, CommandError, ContainerRef, ErrorCode,

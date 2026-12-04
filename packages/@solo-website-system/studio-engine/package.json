@@ -1,0 +1,32 @@
+{
+  "name": "@solo-website-system/studio-engine",
+  "version": "0.2.2",
+  "type": "module",
+  "description": "Typed TypeScript/ESM wrapper and MessagePort adapter over the opaque Rust/Wasm Solo Website System editing session.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jcusoftware/solo.git",
+    "directory": "packages/@solo-website-system/studio-engine"
+  },
+  "main": "./src/index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./src/index.mjs"
+    },
+    "./worker": {
+      "types": "./index.d.ts",
+      "import": "./src/worker-adapter.mjs"
+    }
+  },
+  "files": [
+    "src/*.mjs",
+    "index.d.ts",
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
+  "sideEffects": false
+}

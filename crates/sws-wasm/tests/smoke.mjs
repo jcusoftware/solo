@@ -180,4 +180,52 @@ assert.throws(
 );
 console.log('check_contrast: AA evaluation + string JsValue error exercised');
 
+// -- WasmEditingSession: opaque session lifecycle + projections -------------
+
+const upgraded = JSON.parse(wasm.upgrade_stable_ids(validIr));
+const session = new wasm.WasmEditingSession(upgraded.document);
+assert.equal(session.is_closed(), false);
+
+const summary = JSON.parse(session.get_state_summary());
+assert.equal(summary.revision, 0);
+assert.equal(summary.active_page_id, 'home');
+assert.equal(summary.history.undo_depth, 0);
+
+const outline = JSON.parse(session.get_outline(null));
+const mainNode = outline.nodes.find((n) => n.tag === 'main');
+assert.ok(mainNode && mainNode.uid, 'outline includes main uid');
+
+const sel = JSON.parse(session.get_selection(mainNode.uid));
+assert.equal(sel.selected_uid, mainNode.uid);
+assert.equal(sel.node.tag, 'main');
+
+const previewSnap = JSON.parse(session.render_preview_page(null));
+assert.ok(previewSnap.body_html.includes(`data-sws-uid="${mainNode.uid}"`));
+
+const scrub = JSON.parse(session.preview_tokens(JSON.stringify({ colors: { ink: '#000000' } })));
+assert.equal(scrub.undo_depth, 0);
+assert.ok(scrub.token_css.includes('--ink: #000000;'));
+
+const committed = JSON.parse(session.commit_token_preview(JSON.stringify({ label: 'Darken ink' })));
+assert.equal(committed.changed, true);
+assert.equal(committed.history.undo_depth, 1);
+assert.equal(committed.preview_delta.kind, 'tokens_only');
+
+const undone = JSON.parse(session.undo());
+assert.equal(undone.changed, true);
+assert.equal(session.export_ir(), upgraded.document);
+
+const redone = JSON.parse(session.redo());
+assert.equal(redone.changed, true);
+assert.ok(JSON.parse(session.compile_production()).files['index.html'].length > 0);
+
+session.close();
+assert.equal(session.is_closed(), true);
+assert.throws(
+  () => session.get_state_summary(),
+  (err) => typeof err === 'string' && err.includes('session_closed'),
+  'closed session throws session_closed',
+);
+console.log('WasmEditingSession: lifecycle, scrub, commit, undo/redo, close exercised');
+
 console.log('smoke.mjs: all wasm exports executed and asserted');

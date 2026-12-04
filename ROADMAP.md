@@ -4,9 +4,9 @@ This document outlines the planned milestones for Solo Website System (SWS). Pri
 
 ## Current status
 
-Tracked on GitHub Project #3 (`Solo Initial Launch`, `jcusoftware` organization): **34 of 138 issues closed (`Done`)**, **104 open (`Backlog`)**; **3 of 31 milestones closed**, **28 open**.
+Tracked on GitHub Project #3 (`Solo Initial Launch`, `jcusoftware` organization): **37 of 138 issues closed (`Done`)**, **101 open (`Backlog`)**; **4 of 31 milestones closed**, **27 open**.
 
-Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), and `v0.2.0` (`pack-hospitality-v0.2.0`).
+Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v0.2.0` (`pack-hospitality-v0.2.0`), `v0.2.1`, and `v0.2.2`.
 
 | Milestone | GitHub State | Issues Done | Notes |
 | --- | --- | --- | --- |
@@ -15,7 +15,8 @@ Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), an
 | `v0.2.0-alpha.1 — IR Command & Schema Foundation` | Closed | 5/5 | Shipped in `v0.2.0` |
 | `v0.2.0-beta.1 — Studio Control Plane Core` | Open | 3/6 | Code landed in `v0.2.0`; `#59`, `#60`, `#64` await live Workers Free evidence |
 | `v0.2.0 — Publish Bridge, Auth & CLI Sync` | Open | 4/7 | Code shipped in `v0.2.0`; `#66`, `#69`, `#179` await live Free-account / pre-release tag evidence |
-| `v0.3.0-alpha.1` through `v1.0.0` (26 milestones) | Open (Backlog) | 0/97 | Planned milestones |
+| `v0.3.0-alpha.1 — Opaque Wasm Session & Isolated Canvas` | Closed | 3/3 | Shipped on `main` (`#70`, `#71`, `#72`) |
+| `v0.3.0-beta.1` through `v1.0.0` (25 milestones) | Open (Backlog) | 0/94 | Planned milestones |
 | Unmilestoned (`#73`, post-launch) | Open (Backlog) | 0/1 | Post-launch evaluation |
 
 ---
@@ -118,13 +119,13 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 ### `v0.3.0-alpha.1` — Opaque Wasm Session & Isolated Canvas (Phase 3)
 
-**Status:** Open (0/3 issues closed — Backlog).
+**Status:** Closed (3/3 issues done — shipped on `main`).
 
-**Exit:** script-free sandboxed canvas (trusted bridge only), p95 input-to-preview under 16 ms in a controlled token scrub, and verified focus, scroll, preview instrumentation and origin isolation.
+**Exit:** script-free sandboxed canvas (trusted bridge only), p95 input-to-preview under 16 ms in a controlled token scrub (`p95 = 1.50 ms` on release Wasm in Chromium), and verified focus, scroll, preview instrumentation and origin isolation.
 
-- [ ] #70 opaque Wasm editing session and typed `StudioEngine` wrapper.
-- [ ] #71 incremental token CSS and keyed section HTML deltas. Preview IDs and hooks never reach production or export output.
-- [ ] #72 isolated canvas bridge (opaque sandbox iframe, validated `MessageChannel` handshake, Idiomorph section morphing).
+- [x] #70 opaque Wasm editing session (`crates/sws-wasm::WasmEditingSession`) and typed `@solo-website-system/studio-engine` wrapper (including `MessagePort`/Worker adapter and batch coalescing).
+- [x] #71 incremental token CSS (`emit_token_css`, `check_token_diagnostics`) and keyed section HTML deltas (`crates/sws-compiler/src/preview.rs`). Preview IDs and hooks never reach production or export output.
+- [x] #72 isolated canvas bridge (`packages/@solo-website-system/canvas-bridge`, `5,930 B` gzipped with `idiomorph`, opaque `sandbox="allow-scripts"` iframe, `CANVAS_HEADERS`, Constructable Stylesheets, validated `MessageChannel` handshake, Idiomorph section morphing, Playwright isolation/XSS/focus/scroll suite).
 
 ### `v0.3.0-beta.1` — Builder, Inspector & Pack Hooks (Phase 4)
 

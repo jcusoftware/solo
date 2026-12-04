@@ -135,10 +135,23 @@ pub fn parse_transaction(transaction_json: &str) -> Result<Transaction, CommandE
     .with_paths(paths))
 }
 
+/// Parse a `SiteDocument` from IR JSON and enforce the lossless gate.
+///
+/// Reused by both the string-in/string-out entry points and the stateful
+/// browser Wasm editing session.
+pub fn parse_and_validate_lossless(
+    ir_json: &str,
+    options: EditOptions,
+) -> Result<(SiteDocument, Vec<String>), CommandError> {
+    let (raw, doc) = parse_source(ir_json)?;
+    let dropped_paths = lossless_gate(ir_json, &raw, &doc, options)?;
+    Ok((doc, dropped_paths))
+}
+
 /// Serialize `doc` canonically and prove the text parses again as a
 /// `SiteDocument` (the `serde_json` recursion limit is the usual reason it
 /// would not). Never returns text that cannot be reopened.
-fn checked_output(doc: &SiteDocument) -> Result<String, CommandError> {
+pub fn checked_output(doc: &SiteDocument) -> Result<String, CommandError> {
     let text = canonical_json(doc);
     match serde_json::from_str::<SiteDocument>(&text) {
         Ok(back) if back == *doc => Ok(text),

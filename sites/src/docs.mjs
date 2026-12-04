@@ -834,17 +834,16 @@ npm run verify</code></pre>
         <li><code>packs/hospitality</code>: First vertical pack cleanly isolated from open-source core crates.</li>
       </ul>
 
-      <h3><code>v0.2.0</code> — Cloudflare Control Plane &amp; Real-Time Sync</h3>
+      <h3><code>v0.2.0</code> — Cloudflare Control Plane &amp; CLI Sync</h3>
       <ul>
-        <li><code>sws-worker-studio</code>: Multi-tenant Cloudflare Workers control plane with dual security-header parity and Turnstile protection.</li>
-        <li><strong>D1 + R2 + Queues:</strong> Relational project/session metadata, immutable build &amp; media storage, and async publish pipelines.</li>
-        <li><strong>SQLite Durable Objects:</strong> <code>ProjectRoom</code> for collaborative real-time editing and <code>RateLimiter</code> for edge rate limiting.</li>
+        <li><code>sws-worker-studio</code>: Optional Cloudflare Workers control plane with D1 workspace registry, cardless GitHub OAuth, bounded D1/opt-in R2 asset stores, and Direct Upload publish jobs.</li>
+        <li><strong>SQLite Durable Objects:</strong> <code>SiteSession</code> per-site command log and checkpoints (no CRDT) alongside <code>solo studio</code> CLI/MCP sync.</li>
       </ul>
 
-      <h3><code>v0.3.0</code> — Pure-Rust Visual Builder &amp; Standalone Rust App Export</h3>
+      <h3><code>v0.3.0</code> — Thin TypeScript Builder Shell &amp; Standalone Export</h3>
       <ul>
-        <li><strong>Pure-Rust Studio Frontend:</strong> Browser-based Rust/Wasm visual builder shell, live canvas, and workspace console compiling directly against <code>sws-ir</code>, <code>sws-css</code>, and <code>sws-compiler</code>.</li>
-        <li><strong>Standalone Rust App Export (<code>solo export</code>):</strong> Emits self-contained Rust Cloudflare Worker applications (<code>Cargo.toml</code>, typed handlers, D1 migrations, static assets, and <code>wrangler.jsonc</code>).</li>
+        <li><strong>Opaque Wasm Editing Session &amp; Isolated Canvas (<code>v0.3.0-alpha.1</code>):</strong> Rust-owned <code>WasmEditingSession</code> (<code>@solo-website-system/studio-engine</code>), incremental token CSS and keyed section deltas, and the script-free sandboxed canvas bridge (<code>@solo-website-system/canvas-bridge</code> with Constructable Stylesheets and Idiomorph).</li>
+        <li><strong>Builder Shell &amp; Standalone Export (<code>solo export --verify</code>):</strong> Thin Preact + Signals inspector shell, statically linked Rust pack hooks, and self-contained Rust Cloudflare Worker exports with zero Studio runtime dependency.</li>
       </ul>
 
       <h2>Licensing</h2>

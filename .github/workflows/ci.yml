@@ -77,6 +77,8 @@ jobs:
         run: crates/sws-wasm/run-smoke.sh
       - name: Editing gate (edit/undo/redo/save/reopen, native vs Wasm bytes)
         run: npm run gate:editing
+      - name: StudioEngine wrapper & MessagePort integration tests
+        run: npm run test:studio-engine
 
   verify:
     name: verify (npm fast gate)
@@ -157,6 +159,12 @@ jobs:
         run: npm run check:headers && npm run sites:check:headers
       - name: Node unit tests
         run: npm run test:unit
+      - name: Canvas bridge bundle & budget check (< 10 KB gzipped)
+        run: npm run check:canvas-bridge
+      - name: Install wasm-bindgen-cli (matches Cargo.lock)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.130
       - name: Install worker-build (exact pin from wasm-toolchain.json)
         run: cargo install worker-build@0.9.0 --locked
       - name: Cache worker-build downloads (Binaryen wasm-opt, wasm-bindgen, esbuild)
@@ -242,6 +250,8 @@ jobs:
         # Real auth only (no dev-auth build). Needs Chromium (installed above). Starts wrangler dev
         # in its own process group and stops it itself.
         run: npm run test:studio:previews
+      - name: Release-Wasm Chromium token-scrub benchmark (p95 < 16 ms)
+        run: npm run bench:token-scrub
       - name: Accessibility + header gates (axe, WCAG 2.2 AA)
         run: npm run test:a11y
         env:
