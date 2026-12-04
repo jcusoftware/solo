@@ -134,6 +134,20 @@ try {
     });
     console.log('test-export-verify: live security header parity PASSED');
 
+    // 1b. Live sitemap, robots, _redirects, and /api/* run_worker_first checks (#102).
+    const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
+    assert.equal(sitemapRes.status, 200, 'exported /sitemap.xml must return 200');
+    const sitemapText = await sitemapRes.text();
+    assert.ok(sitemapText.includes('<urlset') && !sitemapText.includes('/404'));
+    const robotsRes = await fetch(`${baseUrl}/robots.txt`);
+    assert.equal(robotsRes.status, 200, 'exported /robots.txt must return 200');
+    const redirRes = await fetch(`${baseUrl}/menu`, { redirect: 'manual' });
+    assert.equal(redirRes.status, 301, 'exported /menu redirect must return 301');
+    assert.equal(redirRes.headers.get('location'), '/#menu');
+    const apiHealth = await fetch(`${baseUrl}/api/health`);
+    assert.equal(apiHealth.status, 200, '/api/health must still hit Worker');
+    console.log('test-export-verify: live sitemap, robots, _redirects, and /api/health PASSED');
+
     // 2. WCAG 2.2 AA axe-core checks on exported HTML routes.
     const browser = await chromium.launch({ headless: true });
     try {

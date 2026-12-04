@@ -17,11 +17,13 @@ pub use schema::site_document_json_schema;
 pub use types::{
     Breakpoint, ComponentDef, ContrastPair, CropRect, DesignTokens, FocalPoint, FontTokens,
     FormFieldKind, FormFieldOption, FormFieldSchema, FormSchema, IrStyleRule, JsonLdBlock,
-    MediaAsset, Node, Page, PropKind, PropSpec, RoutePattern, ScriptRef, SeoMeta, SiteDocument,
+    MediaAsset, Node, Page, PageOpenGraph, PropKind, PropSpec, RedirectRule, RoutePattern,
+    ScriptRef, SeoMeta, SiteDocument,
 };
 pub use validate::{
-    IrValidationError, is_valid_dynamic_route, is_valid_hex_color, is_valid_https_url,
-    is_valid_slug, is_valid_static_route, validate_ir, validate_media_asset,
+    IrValidationError, MAX_REDIRECT_RULES, is_valid_dynamic_route, is_valid_hex_color,
+    is_valid_https_url, is_valid_slug, is_valid_static_route, validate_ir, validate_media_asset,
+    validate_page_open_graph, validate_redirects,
 };
 
 #[cfg(test)]
@@ -203,6 +205,7 @@ mod tests {
                     canonical: Some("https://acme.example/".to_string()),
                     noindex: false,
                     is_not_found: false,
+                    open_graph: None,
                     json_ld: vec![JsonLdBlock {
                         id: Some("org".to_string()),
                         data: json!({"@context": "https://schema.org", "@type": "Organization"}),
@@ -276,6 +279,7 @@ mod tests {
                     canonical: None,
                     noindex: false,
                     is_not_found: false,
+                    open_graph: None,
                     json_ld: Vec::new(),
                     scripts: Vec::new(),
                     body: Vec::new(),
@@ -290,6 +294,7 @@ mod tests {
                     canonical: None,
                     noindex: true,
                     is_not_found: true,
+                    open_graph: None,
                     json_ld: Vec::new(),
                     scripts: Vec::new(),
                     body: Vec::new(),
@@ -301,6 +306,7 @@ mod tests {
                 robots_allow: vec!["/".to_string()],
                 robots_disallow: vec!["/api/".to_string()],
                 sitemap_routes: vec!["/".to_string()],
+                redirects: Vec::new(),
             },
             media: BTreeMap::new(),
             scripts: vec![ScriptRef {
@@ -440,6 +446,7 @@ mod tests {
             canonical: None,
             noindex: false,
             is_not_found: false,
+            open_graph: None,
             json_ld: Vec::new(),
             scripts: Vec::new(),
             body: Vec::new(),
@@ -672,6 +679,7 @@ mod tests {
             canonical: None,
             noindex: false,
             is_not_found: false,
+            open_graph: None,
             json_ld: Vec::new(),
             scripts: Vec::new(),
             body: vec![Node::ComponentInstance {
@@ -692,6 +700,7 @@ mod tests {
             canonical: None,
             noindex: false,
             is_not_found: false,
+            open_graph: None,
             json_ld: Vec::new(),
             scripts: Vec::new(),
             body: Vec::new(),
@@ -874,5 +883,95 @@ mod tests {
         assert!(paths.contains(&"seo.robots_allow[0]"), "{paths:?}");
         assert!(paths.contains(&"seo.robots_disallow[0]"), "{paths:?}");
         assert!(paths.contains(&"seo.sitemap_routes[0]"), "{paths:?}");
+    }
+
+    #[test]
+    fn open_graph_and_redirect_rules_validate_strictly() {
+        let mut doc = sample_doc();
+        doc.pages[0].open_graph = Some(PageOpenGraph {
+            title: Some("Acme Home".to_string()),
+            description: Some("Short description".to_string()),
+            image: Some("/assets/og.png".to_string()),
+            image_alt: Some("Acme storefront".to_string()),
+            og_type: Some("website".to_string()),
+            twitter_card: Some("summary_large_image".to_string()),
+        });
+        doc.seo.redirects = vec![RedirectRule {
+            from: "/old-home".to_string(),
+            to: "/#top".to_string(),
+            status: 301,
+        }];
+        assert!(validate_ir(&doc).is_empty());
+
+        // Reject invalid OG fields, open redirects, /api/* shadowing, duplicates, and loops
+        doc.pages[0].open_graph = Some(PageOpenGraph {
+            title: Some("bad\nline".to_string()),
+            description: None,
+            image: Some("media:missing-id".to_string()),
+            image_alt: None,
+            og_type: Some("video".to_string()),
+            twitter_card: Some("player".to_string()),
+        });
+        doc.seo.redirects = vec![
+            RedirectRule {
+                from: "/open".to_string(),
+                to: "//evil.example/phish".to_string(),
+                status: 301,
+            },
+            RedirectRule {
+                from: "/api/custom".to_string(),
+                to: "/".to_string(),
+                status: 302,
+            },
+            RedirectRule {
+                from: "/self".to_string(),
+                to: "/self/".to_string(),
+                status: 301,
+            },
+            RedirectRule {
+                from: "/hop-a".to_string(),
+                to: "/hop-b".to_string(),
+                status: 301,
+            },
+            RedirectRule {
+                from: "/hop-b".to_string(),
+                to: "/hop-a".to_string(),
+                status: 301,
+            },
+            RedirectRule {
+                from: "/hop-a/".to_string(),
+                to: "/somewhere".to_string(),
+                status: 399,
+            },
+        ];
+        let errs = validate_ir(&doc);
+        let paths: Vec<&str> = errs.iter().map(|e| e.path.as_str()).collect();
+        assert!(paths.contains(&"pages[0].open_graph.title"), "{paths:?}");
+        assert!(paths.contains(&"pages[0].open_graph.image"), "{paths:?}");
+        assert!(paths.contains(&"pages[0].open_graph.og_type"), "{paths:?}");
+        assert!(paths.contains(&"pages[0].open_graph.twitter_card"), "{paths:?}");
+        assert!(paths.contains(&"seo.redirects[0].to"), "{paths:?}");
+        assert!(paths.contains(&"seo.redirects[1].from"), "{paths:?}");
+        assert!(paths.contains(&"seo.redirects[2].to"), "{paths:?}");
+        assert!(paths.contains(&"seo.redirects[3].to"), "{paths:?}");
+        assert!(paths.contains(&"seo.redirects[5].from"), "{paths:?}");
+        assert!(paths.contains(&"seo.redirects[5].status"), "{paths:?}");
+
+        // Reject > MAX_REDIRECT_RULES
+        doc.pages[0].open_graph = None;
+        doc.seo.redirects = (0..=MAX_REDIRECT_RULES)
+            .map(|i| RedirectRule {
+                from: format!("/old-{i}"),
+                to: "/".to_string(),
+                status: 301,
+            })
+            .collect();
+        let cap_errs = validate_ir(&doc);
+        assert!(
+            cap_errs
+                .iter()
+                .any(|e| e.path == "seo.redirects" && e.message.contains("exceeds")),
+            "{cap_errs:?}"
+        );
     }
 }

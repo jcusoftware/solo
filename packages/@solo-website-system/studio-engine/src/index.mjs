@@ -107,6 +107,23 @@ export class StudioEngine {
     return JSON.parse(this.#handle.get_media());
   }
 
+  getSeo() {
+    if (typeof this.#handle.get_seo !== 'function') {
+      return {
+        seo: {
+          title_template: null,
+          default_description: null,
+          robots_allow: [],
+          robots_disallow: [],
+          sitemap_routes: [],
+          redirects: [],
+        },
+        pages: [],
+      };
+    }
+    return JSON.parse(this.#handle.get_seo());
+  }
+
   listStarters() {
     if (typeof this.#handle.get_starters !== 'function') {
       return [];

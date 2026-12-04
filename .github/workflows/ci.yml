@@ -151,6 +151,8 @@ jobs:
       - run: npm ci
       - name: Rendered HTML is up to date with venue.json
         run: npm run render:check
+      - name: Generated sitemap, robots, _redirects, and Open Graph parity
+        run: npm run check:demo:seo
       - name: Starter template fixtures are up to date
         run: npm run starters:check
       - name: Static landing & docs sites are up to date

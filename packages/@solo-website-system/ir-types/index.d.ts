@@ -92,6 +92,26 @@ export type Command =
     op: "move_page";
   }
   | {
+    id: string;
+    new_id: string;
+    op: "rename_page";
+    route: RoutePattern;
+    title: string;
+  }
+  | {
+    canonical?: string | null;
+    description?: string | null;
+    id: string;
+    noindex: boolean;
+    op: "set_page_seo";
+    open_graph?: PageOpenGraph | null;
+    title: string;
+  }
+  | {
+    op: "set_site_seo";
+    seo: SeoMeta;
+  }
+  | {
     container: ContainerRef;
     index?: number | null;
     /**
@@ -469,9 +489,22 @@ export interface Page {
   is_not_found?: boolean;
   json_ld?: JsonLdBlock[];
   noindex?: boolean;
+  open_graph?: PageOpenGraph | null;
   route: RoutePattern;
   scripts?: ScriptRef[];
   title: string;
+}
+
+/**
+ * Page-level Open Graph and Twitter Card metadata (`#101`).
+ */
+export interface PageOpenGraph {
+  description?: string | null;
+  image?: string | null;
+  image_alt?: string | null;
+  og_type?: string | null;
+  title?: string | null;
+  twitter_card?: string | null;
 }
 
 /**
@@ -487,6 +520,15 @@ export interface PropSpec {
   description?: string | null;
   kind?: PropKind;
   required?: boolean;
+}
+
+/**
+ * HTTP redirect rule validated at compile time and emitted as `_redirects` (`#102`).
+ */
+export interface RedirectRule {
+  from: string;
+  status?: number;
+  to: string;
 }
 
 /**
@@ -517,6 +559,7 @@ export interface ScriptRef {
  */
 export interface SeoMeta {
   default_description?: string | null;
+  redirects?: RedirectRule[];
   robots_allow?: string[];
   robots_disallow?: string[];
   sitemap_routes?: string[];

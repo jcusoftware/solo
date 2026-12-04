@@ -775,6 +775,16 @@
           "default": false,
           "type": "boolean"
         },
+        "open_graph": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PageOpenGraph"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "route": {
           "$ref": "#/$defs/RoutePattern"
         },
@@ -794,6 +804,49 @@
         "route",
         "title"
       ],
+      "type": "object"
+    },
+    "PageOpenGraph": {
+      "additionalProperties": false,
+      "description": "Page-level Open Graph and Twitter Card metadata (`#101`).",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "image_alt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "og_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "twitter_card": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "PropKind": {
@@ -831,6 +884,31 @@
           "type": "boolean"
         }
       },
+      "type": "object"
+    },
+    "RedirectRule": {
+      "additionalProperties": false,
+      "description": "HTTP redirect rule validated at compile time and emitted as `_redirects` (`#102`).",
+      "properties": {
+        "from": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "status": {
+          "default": 301,
+          "maximum": 308,
+          "minimum": 301,
+          "type": "integer"
+        },
+        "to": {
+          "pattern": "^/",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
       "type": "object"
     },
     "RoutePattern": {
@@ -916,6 +994,12 @@
             "string",
             "null"
           ]
+        },
+        "redirects": {
+          "items": {
+            "$ref": "#/$defs/RedirectRule"
+          },
+          "type": "array"
         },
         "robots_allow": {
           "default": [],

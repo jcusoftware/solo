@@ -1,6 +1,6 @@
 {
   "name": "solo-website-system",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "type": "module",
   "license": "MIT OR Apache-2.0",
@@ -11,6 +11,7 @@
   "scripts": {
     "render": "cargo run -q -p sws-cli --features pack-hospitality -- build packs/hospitality/demo/venue.json core/public",
     "render:check": "cargo run -q -p sws-cli --features pack-hospitality -- build packs/hospitality/demo/venue.json core/public --check",
+    "check:demo:seo": "node scripts/check-demo-seo.mjs",
     "codegen": "cargo run -q --locked -p sws-cli --features pack-hospitality,codegen --bin sws-codegen",
     "codegen:check": "cargo run -q --locked -p sws-cli --features pack-hospitality,codegen --bin sws-codegen -- --check && cargo test -q -p sws-pack-hospitality --features jsonschema --locked --test venue_schema && cargo clippy --locked -p sws-cli --features pack-hospitality,codegen --all-targets -- -D warnings && cargo clippy --locked -p sws-pack-hospitality --features jsonschema --all-targets -- -D warnings",
     "sites:build": "node sites/build.mjs",
@@ -69,7 +70,7 @@
     "test:a11y": "playwright test",
     "test:checkout": "npm run build && playwright test --config playwright.checkout.config.mjs",
     "lhci": "lhci autorun",
-    "verify": "npm run render:check && npm run starters:check && npm run codegen:check && npm run sites:check && npm run lint:abc && npm run lint:abc:fixture-negative && npm run check:headers && npm run sites:check:headers && npm run check:toolchain && npm run check:studio:release && npm run check:canvas-bridge && npm run check:builder && npm run check:licenses && npm run test:unit && cargo test --workspace --locked && cargo test -p sws-cli --features pack-hospitality --locked && cargo test -p sws-wasm --features pack-hospitality --locked && npm run lint:clippy && cargo deny check",
+    "verify": "npm run render:check && npm run check:demo:seo && npm run starters:check && npm run codegen:check && npm run sites:check && npm run lint:abc && npm run lint:abc:fixture-negative && npm run check:headers && npm run sites:check:headers && npm run check:toolchain && npm run check:studio:release && npm run check:canvas-bridge && npm run check:builder && npm run check:licenses && npm run test:unit && cargo test --workspace --locked && cargo test -p sws-cli --features pack-hospitality --locked && cargo test -p sws-wasm --features pack-hospitality --locked && npm run lint:clippy && cargo deny check",
     "verify:full": "npm run render:check && npm run starters:check && npm run codegen:check && npm run sites:check && npm run lint:abc && npm run check:headers && npm run sites:check:headers && npm run check:toolchain && npm run check:studio:release && npm run check:canvas-bridge && npm run check:builder && npm run check:licenses && npm run test:unit && npm run test:agents && npm run bootstrap:devvit && npm run test:devvit && cargo test --workspace --locked && cargo test -p sws-cli --features pack-hospitality --locked && cargo test -p sws-wasm --features pack-hospitality --locked && npm run lint:clippy && cargo deny check"
   },
   "devDependencies": {

@@ -4,7 +4,9 @@ import type {
   ContainerRef,
   DesignTokens,
   MediaAsset,
+  PageOpenGraph,
   RoutePattern,
+  SeoMeta,
   Transaction,
   UpgradeReport,
 } from '@solo-website-system/ir-types';
@@ -127,6 +129,33 @@ export interface MediaProjection {
   total_bytes: number;
   max_asset_bytes: number;
   max_site_bytes: number;
+}
+
+export interface NavLinkSummary {
+  uid: string;
+  text_uid?: string | null;
+  label: string;
+  href: string;
+  container_uid: string;
+}
+
+export interface PageSeoSummary {
+  id: string;
+  title: string;
+  route: RoutePattern;
+  description?: string | null;
+  canonical?: string | null;
+  noindex: boolean;
+  is_not_found: boolean;
+  open_graph?: PageOpenGraph | null;
+  header_uid?: string | null;
+  nav_uid?: string | null;
+  nav_links: NavLinkSummary[];
+}
+
+export interface SeoProjection {
+  seo: SeoMeta;
+  pages: PageSeoSummary[];
 }
 
 export interface TokensProjection {
@@ -310,6 +339,7 @@ export interface WasmEditingSessionHandle {
   get_tokens(): string;
   get_bundled_fonts?(): string;
   get_media?(): string;
+  get_seo?(): string;
   get_starters?(): string;
   get_starter_ir?(id: string): string;
   get_diagnostics(): string;
@@ -368,6 +398,7 @@ export declare class StudioEngine {
   getTokens(): TokensProjection;
   getBundledFonts(): BundledFontFamily[];
   getMedia(): MediaProjection;
+  getSeo(): SeoProjection;
   listStarters(): StarterMeta[];
   getStarterIr(id: string): string;
   getDiagnostics(): DiagnosticsProjection;
@@ -401,6 +432,7 @@ export interface PortStudioEngine {
   getTokens(): Promise<TokensProjection>;
   getBundledFonts(): Promise<BundledFontFamily[]>;
   getMedia(): Promise<MediaProjection>;
+  getSeo(): Promise<SeoProjection>;
   listStarters(): Promise<StarterMeta[]>;
   getStarterIr(id: string): Promise<string>;
   getDiagnostics(): Promise<DiagnosticsProjection>;

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-03
+
+### Added
+
+- Page and navigation management with script-free breakpoint preview (`Desktop (100%)`, `Laptop (1024px)`, `Tablet (768px)`, `Mobile (375px)`) across `sws-ir` (`RenamePage` preserving body node UIDs), `sws-wasm` (`get_seo()`), `sws-compiler` (`broken_internal_link` / `broken_fragment_link` diagnostics), `inspector-kit` (`PagesNavPanel`), and `apps/builder` (`#100`).
+- Per-page SEO & Open Graph / Twitter Card panel (`PageOpenGraph` IR validation, `seo_missing_title` error, title/description/image-alt guidance warnings, `og:*` + `twitter:*` emission keeping valid JSON-LD, and `SeoPanel` UI, `#101`).
+- Validated `_redirects` rule generation (`RedirectRule` with 200 cap, 301–308 status allowlist, open-redirect/loop/`/api/*` rejection), strict `noindex`/draft exclusion from `sitemap.xml`, `check:demo:seo` CI gate preserving `run_worker_first: ["/api/*"]`, and live redirect/sitemap checks in `test:export:verify` (`#102`).
+
 ## [0.3.1] - 2026-12-03
 
 ### Added

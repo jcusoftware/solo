@@ -437,6 +437,27 @@ fn added_by_generated() -> Vec<String> {
         "/$defs/MediaAsset/required=[\"bytes\",\"content_type\",\"height\",\"id\",\"src\",\"width\"]"
             .to_string(),
         "/$defs/MediaAsset/type=\"object\"".to_string(),
+        "/$defs/Page/properties/open_graph/anyOf/1/type=\"null\"".to_string(),
+        "/$defs/Page/properties/open_graph/anyOf[2 branches]".to_string(),
+        "/$defs/PageOpenGraph/additionalProperties=false".to_string(),
+        "/$defs/PageOpenGraph/properties/description/type=[\"null\",\"string\"]".to_string(),
+        "/$defs/PageOpenGraph/properties/image/type=[\"null\",\"string\"]".to_string(),
+        "/$defs/PageOpenGraph/properties/image_alt/type=[\"null\",\"string\"]".to_string(),
+        "/$defs/PageOpenGraph/properties/og_type/type=[\"null\",\"string\"]".to_string(),
+        "/$defs/PageOpenGraph/properties/title/type=[\"null\",\"string\"]".to_string(),
+        "/$defs/PageOpenGraph/properties/twitter_card/type=[\"null\",\"string\"]".to_string(),
+        "/$defs/PageOpenGraph/type=\"object\"".to_string(),
+        "/$defs/RedirectRule/additionalProperties=false".to_string(),
+        "/$defs/RedirectRule/properties/from/pattern=\"^/\"".to_string(),
+        "/$defs/RedirectRule/properties/from/type=\"string\"".to_string(),
+        "/$defs/RedirectRule/properties/status/maximum=308".to_string(),
+        "/$defs/RedirectRule/properties/status/minimum=301".to_string(),
+        "/$defs/RedirectRule/properties/status/type=\"integer\"".to_string(),
+        "/$defs/RedirectRule/properties/to/pattern=\"^/\"".to_string(),
+        "/$defs/RedirectRule/properties/to/type=\"string\"".to_string(),
+        "/$defs/RedirectRule/required=[\"from\",\"to\"]".to_string(),
+        "/$defs/RedirectRule/type=\"object\"".to_string(),
+        "/$defs/SeoMeta/properties/redirects/type=\"array\"".to_string(),
     ];
     for i in 0..6 {
         let node = format!("/$defs/Node/oneOf/{i}/properties");

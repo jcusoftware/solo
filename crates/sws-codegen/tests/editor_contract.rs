@@ -178,6 +178,44 @@ fn batches(doc: &Value) -> Vec<Value> {
             } },
             { "op": "remove_media_asset", "id": "hero" }
         ] }),
+        json!({ "version": 1, "commands": [
+            {
+                "op": "rename_page",
+                "id": "index",
+                "new_id": "landing",
+                "title": "Landing",
+                "route": { "kind": "static", "path": "/" }
+            },
+            {
+                "op": "set_page_seo",
+                "id": "landing",
+                "title": "Landing SEO",
+                "description": "Updated landing page description.",
+                "canonical": "https://example.test/",
+                "noindex": false,
+                "open_graph": {
+                    "title": "Landing OG",
+                    "description": "OG description",
+                    "image": "/assets/og.png",
+                    "image_alt": "OG preview",
+                    "og_type": "website",
+                    "twitter_card": "summary_large_image"
+                }
+            },
+            {
+                "op": "set_site_seo",
+                "seo": {
+                    "title_template": "%s | Example",
+                    "default_description": "Default site description",
+                    "robots_allow": ["/"],
+                    "robots_disallow": ["/api/"],
+                    "sitemap_routes": ["/"],
+                    "redirects": [
+                        { "from": "/old", "to": "/", "status": 301 }
+                    ]
+                }
+            }
+        ] }),
     ]
 }
 
@@ -221,7 +259,7 @@ fn batches_transactions_and_inverses_from_the_reducer_validate() {
         })
         .collect();
     assert_eq!(ops, schema_ops, "ops exercised vs ops in the schema");
-    assert_eq!(schema_ops.len(), 24);
+    assert_eq!(schema_ops.len(), 27);
 }
 
 #[test]

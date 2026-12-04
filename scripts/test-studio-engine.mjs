@@ -176,6 +176,13 @@ try {
     }
   }
 
+  const seoProj = engine.getSeo();
+  assert.ok(seoProj.pages.length >= 4, 'seo projection includes demo pages');
+  assert.ok(
+    seoProj.seo.redirects.some((r) => r.from === '/menu' && r.to === '/#menu' && r.status === 301),
+    'demo seo projection includes /menu -> /#menu redirect',
+  );
+
   engine.close();
   assert.equal(engine.isClosed, true);
   assert.throws(() => engine.getStateSummary(), /session_closed/);
@@ -196,6 +203,9 @@ try {
   });
   assert.equal(portBatch.preview_delta.kind, 'sections');
   assert.equal(portBatch.preview_delta.recompiled_section_count, 1);
+
+  const portSeo = await portClient.getSeo();
+  assert.equal(portSeo.pages.length, seoProj.pages.length);
 
   await assert.rejects(
     () => portClient.dispatchBatch({ version: 1, commands: [] }),

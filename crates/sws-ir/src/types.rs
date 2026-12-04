@@ -300,6 +300,8 @@ pub struct Page {
     pub noindex: bool,
     #[serde(default)]
     pub is_not_found: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_graph: Option<PageOpenGraph>,
     #[serde(default)]
     pub json_ld: Vec<JsonLdBlock>,
     #[serde(default)]
@@ -336,6 +338,41 @@ pub struct JsonLdBlock {
     pub data: Value,
 }
 
+fn default_redirect_status() -> u16 {
+    301
+}
+
+/// Page-level Open Graph and Twitter Card metadata (`#101`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct PageOpenGraph {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_alt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub og_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub twitter_card: Option<String>,
+}
+
+/// HTTP redirect rule validated at compile time and emitted as `_redirects` (`#102`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct RedirectRule {
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^/")))]
+    pub from: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^/")))]
+    pub to: String,
+    #[serde(default = "default_redirect_status")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minimum" = 301, "maximum" = 308)))]
+    pub status: u16,
+}
+
 /// Site-wide SEO, robots.txt, and sitemap configuration.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
@@ -350,6 +387,8 @@ pub struct SeoMeta {
     pub robots_disallow: Vec<String>,
     #[serde(default)]
     pub sitemap_routes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub redirects: Vec<RedirectRule>,
 }
 
 /// External or bundled script reference.

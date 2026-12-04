@@ -694,11 +694,12 @@ mod tests {
                 route: RoutePattern::Static {
                     path: "/".to_string(),
                 },
-                title: "Home".to_string(),
-                description: None,
+                title: "Home Page".to_string(),
+                description: Some("Preview multi-section test fixture page.".to_string()),
                 canonical: None,
                 noindex: false,
                 is_not_found: false,
+                open_graph: None,
                 json_ld: Vec::new(),
                 scripts: Vec::new(),
                 body: vec![

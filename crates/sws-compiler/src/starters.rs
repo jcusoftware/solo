@@ -579,6 +579,7 @@ fn build_starter_doc(spec: &StarterSpec) -> SiteDocument {
         canonical: Some(format!("{}/", spec.base_url)),
         noindex: false,
         is_not_found: false,
+        open_graph: None,
         json_ld: Vec::new(),
         scripts: Vec::new(),
         body: vec![
@@ -647,6 +648,7 @@ fn build_starter_doc(spec: &StarterSpec) -> SiteDocument {
         canonical: None,
         noindex: true,
         is_not_found: true,
+        open_graph: None,
         json_ld: Vec::new(),
         scripts: Vec::new(),
         body: vec![
@@ -734,6 +736,7 @@ fn build_starter_doc(spec: &StarterSpec) -> SiteDocument {
             robots_allow: vec!["/".to_string()],
             robots_disallow: vec!["/api/".to_string()],
             sitemap_routes: vec!["/".to_string()],
+            redirects: Vec::new(),
         },
         media: BTreeMap::new(),
         scripts,

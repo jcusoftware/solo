@@ -412,7 +412,7 @@ Implemented in `crates/sws-worker-studio/src/publish/` (pure: `job.rs` state mac
 | `v0.3.0-beta.1` Builder, Inspector & Pack Hooks | Accessible editing of fictional demo menus, hours and tokens with the existing Rust pack, explicit file saves, distinct sync status, live diagnostics, lossless CLI/MCP round-trips |
 | `v0.3.0` Standalone Export & Release Hardening | Verified downloadable standalone export, independent Builder/canvas/export checks, Wasm and licensing budgets, signed tag-only releases from verified squash commits |
 | `v0.3.1` Templates, Fonts & Media Library | Starter template exports pass the WCAG 2.2 AA gates; images resized at build time with no third-party font or image CDN |
-| `v0.3.2` Pages, Navigation & SEO | Sitemap and redirects verified in CI; Lighthouse SEO score does not regress |
+| `v0.3.2` Pages, Navigation & SEO | Sitemap and redirects verified in CI (`check:demo:seo`, `test:export:verify`); Lighthouse SEO score does not regress |
 | `v0.3.3` Visual Form Builder | Generated forms pass the WCAG 2.2 AA gates, keep native semantics and fail closed without Turnstile |
 | `v0.4.0` Import Static Sites | Two-page static fixture imports, edits, saves, reopens and exports deterministically with an inert preview |
 | `v0.5.0-alpha.1` Collections & Content Model | Collections round-trip losslessly, native and Wasm output stay byte-identical, legacy files build without writes |

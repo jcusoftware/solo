@@ -11,9 +11,11 @@ use super::ids::{
     check_editable, child_lists, child_lists_mut, for_each_node, is_valid_uid, subtree_uids,
 };
 use crate::patch::{IrError, IrPatch, apply_patch};
-use crate::types::{Node, SiteDocument};
+use crate::types::{Node, RoutePattern, SiteDocument};
 use crate::validate::{
-    CARDLESS_MAX_SITE_MEDIA_BYTES, R2_MAX_SITE_MEDIA_BYTES, validate_media_asset,
+    CARDLESS_MAX_SITE_MEDIA_BYTES, R2_MAX_SITE_MEDIA_BYTES, is_valid_dynamic_route,
+    is_valid_https_url, is_valid_static_route, validate_media_asset, validate_page_open_graph,
+    validate_redirects,
 };
 
 type Applied = (Command, Vec<String>);
@@ -515,6 +517,159 @@ fn apply_command(
                     index: pos,
                 },
                 vec!["pages".to_string()],
+            ))
+        }
+        Command::RenamePage {
+            id,
+            new_id,
+            title,
+            route,
+        } => {
+            let Some(pos) = doc.pages.iter().position(|p| p.id == *id) else {
+                return Err(not_found("page", id));
+            };
+            if mode == Mode::Strict {
+                let trimmed = new_id.trim();
+                if trimmed.is_empty() || new_id.contains('/') || new_id != trimmed {
+                    return Err(err(
+                        ErrorCode::InvalidValue,
+                        format!("invalid page id '{new_id}'"),
+                    )
+                    .with_paths(vec![format!("pages[{pos}].id")]));
+                }
+                if doc.pages.iter().enumerate().any(|(i, p)| i != pos && p.id == *new_id) {
+                    return Err(err(
+                        ErrorCode::AlreadyExists,
+                        format!("page '{new_id}' already exists"),
+                    )
+                    .with_paths(vec![new_id.clone()]));
+                }
+                let route_ok = match route {
+                    RoutePattern::Static { path } => is_valid_static_route(path),
+                    RoutePattern::Dynamic { pattern, params } => {
+                        is_valid_dynamic_route(pattern)
+                            && !params.is_empty()
+                            && params.iter().all(|p| !p.trim().is_empty())
+                    }
+                };
+                if !route_ok {
+                    return Err(err(
+                        ErrorCode::InvalidValue,
+                        "invalid page route pattern",
+                    )
+                    .with_paths(vec![format!("pages[{pos}].route")]));
+                }
+                let norm = |r: &RoutePattern| match r {
+                    RoutePattern::Static { path } => path.trim_end_matches('/').to_string(),
+                    RoutePattern::Dynamic { pattern, .. } => {
+                        pattern.trim_end_matches('/').to_string()
+                    }
+                };
+                let target_norm = norm(route);
+                if doc
+                    .pages
+                    .iter()
+                    .enumerate()
+                    .any(|(i, p)| i != pos && norm(&p.route) == target_norm)
+                {
+                    return Err(err(
+                        ErrorCode::AlreadyExists,
+                        "duplicate page route",
+                    )
+                    .with_paths(vec![format!("pages[{pos}].route")]));
+                }
+            }
+            let page = &mut doc.pages[pos];
+            let prev_id = std::mem::replace(&mut page.id, new_id.clone());
+            let prev_title = std::mem::replace(&mut page.title, title.clone());
+            let prev_route = std::mem::replace(&mut page.route, route.clone());
+            let mut touched = vec![format!("page:{id}"), "pages".to_string()];
+            if prev_id != *new_id {
+                touched.push(format!("page:{new_id}"));
+            }
+            Ok((
+                Command::RenamePage {
+                    id: new_id.clone(),
+                    new_id: prev_id,
+                    title: prev_title,
+                    route: prev_route,
+                },
+                touched,
+            ))
+        }
+        Command::SetPageSeo {
+            id,
+            title,
+            description,
+            canonical,
+            noindex,
+            open_graph,
+        } => {
+            let Some(pos) = doc.pages.iter().position(|p| p.id == *id) else {
+                return Err(not_found("page", id));
+            };
+            if mode == Mode::Strict {
+                if let Some(canon) = canonical
+                    && !canon.trim().is_empty()
+                    && !is_valid_https_url(canon)
+                {
+                    return Err(err(
+                        ErrorCode::InvalidValue,
+                        format!("canonical URL '{canon}' must be a valid https:// URL"),
+                    )
+                    .with_paths(vec![format!("pages[{pos}].canonical")]));
+                }
+                if let Some(og) = open_graph {
+                    let og_errs = validate_page_open_graph(
+                        &format!("pages[{pos}].open_graph"),
+                        og,
+                        &doc.media,
+                    );
+                    if let Some(first) = og_errs.first() {
+                        return Err(err(ErrorCode::InvalidValue, first.message.clone())
+                            .with_paths(vec![first.path.clone()]));
+                    }
+                }
+            }
+            let page = &mut doc.pages[pos];
+            let prev_title = std::mem::replace(&mut page.title, title.clone());
+            let prev_desc = std::mem::replace(&mut page.description, description.clone());
+            let prev_canonical = std::mem::replace(&mut page.canonical, canonical.clone());
+            let prev_noindex = std::mem::replace(&mut page.noindex, *noindex);
+            let prev_og = std::mem::replace(&mut page.open_graph, open_graph.clone());
+            Ok((
+                Command::SetPageSeo {
+                    id: id.clone(),
+                    title: prev_title,
+                    description: prev_desc,
+                    canonical: prev_canonical,
+                    noindex: prev_noindex,
+                    open_graph: prev_og,
+                },
+                vec![format!("page:{id}/seo")],
+            ))
+        }
+        Command::SetSiteSeo { seo } => {
+            if mode == Mode::Strict {
+                let redir_errs = validate_redirects(&seo.redirects);
+                if let Some(first) = redir_errs.first() {
+                    return Err(err(ErrorCode::InvalidValue, first.message.clone())
+                        .with_paths(vec![first.path.clone()]));
+                }
+                for (i, r) in seo.sitemap_routes.iter().enumerate() {
+                    if !is_valid_static_route(r) {
+                        return Err(err(
+                            ErrorCode::InvalidValue,
+                            format!("sitemap route '{r}' must be a safe static route starting with '/'"),
+                        )
+                        .with_paths(vec![format!("seo.sitemap_routes[{i}]")]));
+                    }
+                }
+            }
+            let prev_seo = std::mem::replace(&mut doc.seo, seo.clone());
+            Ok((
+                Command::SetSiteSeo { seo: prev_seo },
+                vec!["seo".to_string()],
             ))
         }
         Command::InsertNode {

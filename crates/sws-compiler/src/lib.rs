@@ -262,6 +262,9 @@ fn compile_site_internal(
         ("robots.txt", render_robots_txt(doc)),
         ("sitemap.xml", render_sitemap_xml(doc)),
     ];
+    if let Some(redirects_txt) = render_redirects_file(doc) {
+        reserved_files.push(("_redirects", redirects_txt));
+    }
     if needs_forms_js {
         let js = options
             .forms_js_source
@@ -434,6 +437,129 @@ fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::Expanded
             esc_html(canonical)
         );
     }
+
+    // Open Graph & Twitter Card metadata (#101)
+    if !page.is_not_found || page.open_graph.is_some() {
+        let og = page.open_graph.as_ref();
+        let og_title = og
+            .and_then(|o| o.title.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&effective_title);
+        let og_desc = og
+            .and_then(|o| o.description.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or(description);
+        let og_type = og
+            .and_then(|o| o.og_type.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("website");
+        let base_trimmed = doc.base_url.trim_end_matches('/');
+        let fallback_url = match &page.route {
+            RoutePattern::Static { path } => format!("{base_trimmed}{path}"),
+            RoutePattern::Dynamic { pattern, .. } => format!("{base_trimmed}{pattern}"),
+        };
+        let og_url = page
+            .canonical
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && sws_ir::is_valid_https_url(s))
+            .unwrap_or(&fallback_url);
+        let og_image_raw = og
+            .and_then(|o| o.image.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let resolved_og_image = og_image_raw.and_then(|raw| {
+            if let Some(media_id) = raw.strip_prefix("media:") {
+                doc.media.get(media_id).map(|asset| {
+                    let (eff_w, _) = media::effective_dimensions(asset);
+                    let widths = media::planned_variant_widths(eff_w);
+                    let default_w = widths.last().copied().unwrap_or(eff_w);
+                    format!("{base_trimmed}{}", media::variant_path(asset, default_w))
+                })
+            } else if raw.starts_with('/') {
+                Some(format!("{base_trimmed}{raw}"))
+            } else if sws_ir::is_valid_https_url(raw) {
+                Some(raw.to_string())
+            } else {
+                None
+            }
+        });
+        let og_image_alt = og
+            .and_then(|o| o.image_alt.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                og_image_raw
+                    .and_then(|r| r.strip_prefix("media:"))
+                    .and_then(|id| doc.media.get(id))
+                    .map(|a| a.alt.trim())
+                    .filter(|s| !s.is_empty())
+            });
+        let twitter_card = og
+            .and_then(|o| o.twitter_card.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(if resolved_og_image.is_some() {
+                "summary_large_image"
+            } else {
+                "summary"
+            });
+
+        let _ = writeln!(
+            out,
+            "<meta property=\"og:title\" content=\"{}\">",
+            esc_html(og_title)
+        );
+        if let Some(od) = og_desc {
+            let _ = writeln!(
+                out,
+                "<meta property=\"og:description\" content=\"{}\">",
+                esc_html(od)
+            );
+        }
+        let _ = writeln!(
+            out,
+            "<meta property=\"og:type\" content=\"{}\">",
+            esc_html(og_type)
+        );
+        let _ = writeln!(
+            out,
+            "<meta property=\"og:url\" content=\"{}\">",
+            esc_html(og_url)
+        );
+        let _ = writeln!(
+            out,
+            "<meta property=\"og:site_name\" content=\"{}\">",
+            esc_html(&doc.name)
+        );
+        let _ = writeln!(
+            out,
+            "<meta name=\"twitter:card\" content=\"{}\">",
+            esc_html(twitter_card)
+        );
+        if let Some(img_url) = &resolved_og_image {
+            let _ = writeln!(
+                out,
+                "<meta property=\"og:image\" content=\"{}\">",
+                esc_html(img_url)
+            );
+            if let Some(alt) = og_image_alt {
+                let _ = writeln!(
+                    out,
+                    "<meta property=\"og:image:alt\" content=\"{}\">",
+                    esc_html(alt)
+                );
+            }
+            let _ = writeln!(
+                out,
+                "<meta name=\"twitter:image\" content=\"{}\">",
+                esc_html(img_url)
+            );
+        }
+    }
     let _ = writeln!(out, "<link rel=\"icon\" href=\"data:,\">");
     for (_, face) in fonts::resolve_used_font_faces(&doc.tokens.fonts) {
         let _ = writeln!(
@@ -497,26 +623,51 @@ fn render_robots_txt(doc: &SiteDocument) -> String {
     out
 }
 
+fn normalize_sitemap_route(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        "/".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 fn render_sitemap_xml(doc: &SiteDocument) -> String {
     let base = doc.base_url.trim_end_matches('/');
-    let routes: Vec<String> = if !doc.seo.sitemap_routes.is_empty() {
+    let mut excluded: BTreeSet<String> = ["/404", "/404.html"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    for page in &doc.pages {
+        if (page.noindex || page.is_not_found)
+            && let RoutePattern::Static { path } = &page.route
+        {
+            excluded.insert(normalize_sitemap_route(path));
+        }
+    }
+
+    let raw_routes: Vec<String> = if !doc.seo.sitemap_routes.is_empty() {
         doc.seo.sitemap_routes.clone()
     } else {
-        let collected: Vec<String> = doc
-            .pages
+        doc.pages
             .iter()
             .filter(|p| !p.is_not_found && !p.noindex)
             .filter_map(|p| match &p.route {
                 RoutePattern::Static { path } => Some(path.clone()),
                 RoutePattern::Dynamic { .. } => None,
             })
-            .collect();
-        if collected.is_empty() {
-            vec!["/".to_string()]
-        } else {
-            collected
-        }
+            .collect()
     };
+
+    let mut seen = BTreeSet::new();
+    let mut routes = Vec::new();
+    for route in raw_routes {
+        let norm = normalize_sitemap_route(&route);
+        if excluded.contains(&norm) || !seen.insert(norm) {
+            continue;
+        }
+        routes.push(route);
+    }
 
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     out.push_str("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
@@ -526,6 +677,17 @@ fn render_sitemap_xml(doc: &SiteDocument) -> String {
     }
     out.push_str("</urlset>\n");
     out
+}
+
+fn render_redirects_file(doc: &SiteDocument) -> Option<String> {
+    if doc.seo.redirects.is_empty() {
+        return None;
+    }
+    let mut out = String::from("# Managed by Solo Website System (sws-compiler)\n");
+    for rule in &doc.seo.redirects {
+        let _ = writeln!(out, "{} {} {}", rule.from, rule.to, rule.status);
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -572,6 +734,7 @@ mod tests {
             canonical: (!is_not_found).then(|| format!("https://acme.example{path}")),
             noindex: is_not_found,
             is_not_found,
+            open_graph: None,
             json_ld: Vec::new(),
             scripts: Vec::new(),
             body: vec![
@@ -650,6 +813,7 @@ mod tests {
                 robots_allow: vec!["/".to_string()],
                 robots_disallow: vec!["/api/".to_string()],
                 sitemap_routes: vec!["/".to_string()],
+                redirects: Vec::new(),
             },
             media: BTreeMap::new(),
             scripts: Vec::new(),
@@ -774,6 +938,7 @@ mod tests {
             canonical: None,
             noindex: false,
             is_not_found: false,
+            open_graph: None,
             json_ld: Vec::new(),
             scripts: Vec::new(),
             body: Vec::new(),
@@ -1897,5 +2062,85 @@ mod tests {
                 assert!(!text.contains(&assigned.uid), "uid {} leaked", assigned.uid);
             }
         }
+    }
+
+    #[test]
+    fn emits_open_graph_filters_noindex_sitemap_emits_redirects_and_checks_links() {
+        let mut doc = base_doc();
+        doc.pages[0].title = "Acme Cafe Homepage".to_string();
+        doc.pages[0].description = Some("A neighborhood cafe serving seasonal espresso and pastries daily.".to_string());
+        doc.pages[0].open_graph = Some(sws_ir::PageOpenGraph {
+            title: Some("Acme Cafe OG".to_string()),
+            description: Some("Open Graph social summary.".to_string()),
+            image: Some("/assets/social.png".to_string()),
+            image_alt: Some("Acme Cafe patio".to_string()),
+            og_type: Some("website".to_string()),
+            twitter_card: Some("summary_large_image".to_string()),
+        });
+        doc.pages[0].json_ld = vec![JsonLdBlock {
+            id: Some("org".to_string()),
+            data: json!({"@context": "https://schema.org", "@type": "Organization", "name": "Acme Cafe"}),
+        }];
+
+        let mut draft = valid_page(
+            "draft",
+            "/draft",
+            false,
+            vec![
+                elem("h1", BTreeMap::new(), vec![text("Draft Page")]),
+                elem(
+                    "a",
+                    BTreeMap::from([("href".to_string(), "/does-not-exist".to_string())]),
+                    vec![text("Broken route")],
+                ),
+                elem(
+                    "a",
+                    BTreeMap::from([("href".to_string(), "#missing-anchor".to_string())]),
+                    vec![text("Broken fragment")],
+                ),
+            ],
+        );
+        draft.title = "Draft Page".to_string();
+        draft.noindex = true;
+        doc.pages.push(draft);
+
+        doc.seo.sitemap_routes = vec!["/".to_string(), "/draft".to_string()];
+        doc.seo.redirects = vec![sws_ir::RedirectRule {
+            from: "/coffee".to_string(),
+            to: "/#menu".to_string(),
+            status: 301,
+        }];
+
+        let compiled = compile_site(&doc, None, &CompileOptions::default()).expect("compiles cleanly");
+        let index_html = compiled.files.get("index.html").expect("index.html");
+        assert!(index_html.contains("<meta property=\"og:title\" content=\"Acme Cafe OG\">"), "{index_html}");
+        assert!(index_html.contains("<meta property=\"og:description\" content=\"Open Graph social summary.\">"));
+        assert!(index_html.contains("<meta property=\"og:image\" content=\"https://acme.example/assets/social.png\">"));
+        assert!(index_html.contains("<meta property=\"og:image:alt\" content=\"Acme Cafe patio\">"));
+        assert!(index_html.contains("<meta name=\"twitter:card\" content=\"summary_large_image\">"));
+        assert!(index_html.contains("<meta name=\"twitter:image\" content=\"https://acme.example/assets/social.png\">"));
+        assert!(index_html.contains("<script type=\"application/ld+json\">{\"@context\":\"https://schema.org\""));
+
+        let sitemap = compiled.files.get("sitemap.xml").expect("sitemap.xml");
+        assert!(sitemap.contains("https://acme.example/</loc>"), "{sitemap}");
+        assert!(!sitemap.contains("/draft"), "noindex page leaked into sitemap: {sitemap}");
+
+        let redirects = compiled.files.get("_redirects").expect("_redirects");
+        assert!(redirects.contains("/coffee /#menu 301\n"), "{redirects}");
+
+        let diags = compiled.diagnostics;
+        assert!(diags.iter().any(|d| d.code == "broken_internal_link"), "{diags:?}");
+        assert!(diags.iter().any(|d| d.code == "broken_fragment_link"), "{diags:?}");
+
+        // Blank title is a compiler error; short description emits warning guidance.
+        let mut short_doc = doc.clone();
+        short_doc.pages[0].description = Some("Too short".to_string());
+        short_doc.seo.default_description = None;
+        let short_compiled = compile_site(&short_doc, None, &CompileOptions::default()).unwrap();
+        assert!(short_compiled.diagnostics.iter().any(|d| d.code == "seo_description_length"));
+
+        short_doc.pages[0].title = "   ".to_string();
+        let err = compile_site(&short_doc, None, &CompileOptions::default()).unwrap_err();
+        assert!(err.diagnostics.iter().any(|d| d.code == "seo_missing_title"));
     }
 }

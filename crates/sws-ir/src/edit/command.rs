@@ -6,7 +6,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::types::{IrStyleRule, MediaAsset, Node, Page};
+use crate::types::{IrStyleRule, MediaAsset, Node, Page, PageOpenGraph, RoutePattern, SeoMeta};
 
 /// Current (and only) command batch format version. Independent of
 /// `SiteDocument::schema_version`.
@@ -208,6 +208,30 @@ pub enum Command {
         id: String,
         index: usize,
     },
+    /// Rename a page's `id`, `title`, and `route` in place while keeping every body node `uid` unchanged (`#100`).
+    RenamePage {
+        id: String,
+        #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+        new_id: String,
+        title: String,
+        route: RoutePattern,
+    },
+    /// Update per-page SEO, canonical, noindex, and Open Graph metadata (`#101`).
+    SetPageSeo {
+        id: String,
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        canonical: Option<String>,
+        noindex: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        open_graph: Option<PageOpenGraph>,
+    },
+    /// Update site-wide SEO settings, robots rules, sitemap routes, and redirects (`#101`, `#102`).
+    SetSiteSeo {
+        seo: SeoMeta,
+    },
     InsertNode {
         container: ContainerRef,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -284,6 +308,8 @@ impl Command {
                 | Self::SetTag { .. }
                 | Self::SetClasses { .. }
                 | Self::SetStyleRefs { .. }
+                | Self::SetPageSeo { .. }
+                | Self::SetSiteSeo { .. }
                 | Self::UpsertMediaAsset { .. }
         )
     }

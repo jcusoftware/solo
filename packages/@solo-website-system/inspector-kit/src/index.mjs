@@ -12,3 +12,5 @@ export { TokenEditor } from './TokenEditor.mjs';
 export { LayerTree } from './LayerTree.mjs';
 export { DiagnosticsPanel } from './DiagnosticsPanel.mjs';
 export { MediaLibraryPanel } from './MediaLibraryPanel.mjs';
+export { PagesNavPanel } from './PagesNavPanel.mjs';
+export { SeoPanel } from './SeoPanel.mjs';

@@ -1,14 +1,16 @@
 //! Deterministic structural and semantic validation for [`SiteDocument`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::types::{MediaAsset, Node, RoutePattern, SiteDocument};
+use crate::types::{MediaAsset, Node, PageOpenGraph, RedirectRule, RoutePattern, SiteDocument};
 
 /// Default cardless per-asset byte limit (`#63`: 1 MiB) and site total (`50 MiB`).
 pub const CARDLESS_MAX_MEDIA_BYTES: u64 = 1_048_576;
 pub const CARDLESS_MAX_SITE_MEDIA_BYTES: u64 = 50 * 1_048_576;
 pub const R2_MAX_MEDIA_BYTES: u64 = 5 * 1_048_576;
 pub const R2_MAX_SITE_MEDIA_BYTES: u64 = 500 * 1_048_576;
+/// Upper bound on `_redirects` rules allowed per site (`#102`).
+pub const MAX_REDIRECT_RULES: usize = 200;
 
 /// Single validation error with a JSON-pointer-like path and human-readable message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -350,6 +352,14 @@ pub fn validate_ir(doc: &SiteDocument) -> Vec<IrValidationError> {
             ));
         }
 
+        if let Some(og) = &page.open_graph {
+            errors.extend(validate_page_open_graph(
+                &format!("pages[{idx}].open_graph"),
+                og,
+                &doc.media,
+            ));
+        }
+
         validate_nodes(
             doc,
             &page.body,
@@ -383,6 +393,7 @@ pub fn validate_ir(doc: &SiteDocument) -> Vec<IrValidationError> {
             ));
         }
     }
+    errors.extend(validate_redirects(&doc.seo.redirects));
 
     for (comp_name, comp_def) in &doc.components {
         validate_nodes(
@@ -525,6 +536,200 @@ pub fn validate_media_asset(
             ));
         }
     }
+    errors
+}
+
+fn has_line_break_or_nul(s: &str) -> bool {
+    s.bytes().any(|b| matches!(b, b'\r' | b'\n' | 0))
+}
+
+/// Validate page Open Graph & Twitter Card metadata (`#101`).
+#[must_use]
+pub fn validate_page_open_graph(
+    base: &str,
+    og: &PageOpenGraph,
+    media: &BTreeMap<String, MediaAsset>,
+) -> Vec<IrValidationError> {
+    let mut errors = Vec::new();
+    for (field, val) in [
+        ("title", og.title.as_deref()),
+        ("description", og.description.as_deref()),
+        ("image_alt", og.image_alt.as_deref()),
+    ] {
+        if let Some(text) = val
+            && has_line_break_or_nul(text)
+        {
+            errors.push(IrValidationError::new(
+                format!("{base}.{field}"),
+                format!("open_graph.{field} must not contain line breaks or NUL bytes"),
+            ));
+        }
+    }
+    if let Some(og_type) = &og.og_type
+        && !og_type.trim().is_empty()
+        && !matches!(og_type.as_str(), "website" | "article" | "profile")
+    {
+        errors.push(IrValidationError::new(
+            format!("{base}.og_type"),
+            format!("unsupported og_type '{og_type}'; expected website, article, or profile"),
+        ));
+    }
+    if let Some(card) = &og.twitter_card
+        && !card.trim().is_empty()
+        && !matches!(card.as_str(), "summary" | "summary_large_image")
+    {
+        errors.push(IrValidationError::new(
+            format!("{base}.twitter_card"),
+            format!("unsupported twitter_card '{card}'; expected summary or summary_large_image"),
+        ));
+    }
+    if let Some(image) = &og.image
+        && !image.trim().is_empty()
+    {
+        let valid = if let Some(media_id) = image.strip_prefix("media:") {
+            media.contains_key(media_id)
+        } else if image.starts_with('/') {
+            !image.starts_with("//")
+                && !image.contains("..")
+                && !image
+                    .bytes()
+                    .any(|b| b <= 0x20 || b == 0x7f || b == b'\\')
+        } else {
+            is_valid_https_url(image)
+        };
+        if !valid {
+            errors.push(IrValidationError::new(
+                format!("{base}.image"),
+                format!("open_graph.image '{image}' must be an https:// URL, safe local /... path, or valid media:<id>"),
+            ));
+        }
+    }
+    errors
+}
+
+fn normalize_redirect_key(raw: &str) -> String {
+    let base = raw.split(['#', '?']).next().unwrap_or(raw);
+    canonical_route_key(base)
+}
+
+/// Validate compile-time `_redirects` rules for count cap, status allowlist,
+/// no open redirects, no reserved/API collisions, and no redirect loops (`#102`).
+#[must_use]
+pub fn validate_redirects(redirects: &[RedirectRule]) -> Vec<IrValidationError> {
+    let mut errors = Vec::new();
+    if redirects.len() > MAX_REDIRECT_RULES {
+        errors.push(IrValidationError::new(
+            "seo.redirects",
+            format!(
+                "redirect rule count {} exceeds maximum ({MAX_REDIRECT_RULES})",
+                redirects.len()
+            ),
+        ));
+    }
+
+    let mut seen_from = BTreeSet::new();
+    let mut edges: BTreeMap<String, String> = BTreeMap::new();
+    let mut rule_keys: Vec<(usize, String, String)> = Vec::new();
+
+    for (idx, rule) in redirects.iter().enumerate() {
+        if !matches!(rule.status, 301 | 302 | 303 | 307 | 308) {
+            errors.push(IrValidationError::new(
+                format!("seo.redirects[{idx}].status"),
+                format!("redirect status {} must be one of 301, 302, 303, 307, 308", rule.status),
+            ));
+        }
+
+        let from_ok = rule.from.starts_with('/')
+            && rule.from.len() <= 200
+            && !rule.from.contains("//")
+            && !rule.from.contains("..")
+            && !rule
+                .from
+                .bytes()
+                .any(|b| b <= 0x20 || b == 0x7f || matches!(b, b'\\' | b'?' | b'#'));
+        let norm_from = normalize_redirect_key(&rule.from);
+        if !from_ok {
+            errors.push(IrValidationError::new(
+                format!("seo.redirects[{idx}].from"),
+                format!("redirect source '{}' must be a safe local path starting with '/'", rule.from),
+            ));
+        } else if norm_from == "/api" || norm_from.starts_with("/api/") {
+            errors.push(IrValidationError::new(
+                format!("seo.redirects[{idx}].from"),
+                "redirect source cannot shadow Worker /api/* routes",
+            ));
+        } else if matches!(
+            norm_from.as_str(),
+            "/_headers" | "/_redirects" | "/_routes.json" | "/_worker.js"
+        ) || norm_from.starts_with("/_worker.js/")
+        {
+            errors.push(IrValidationError::new(
+                format!("seo.redirects[{idx}].from"),
+                format!("redirect source '{}' collides with reserved platform path", rule.from),
+            ));
+        } else if !seen_from.insert(norm_from.clone()) {
+            errors.push(IrValidationError::new(
+                format!("seo.redirects[{idx}].from"),
+                format!("duplicate redirect source '{}'", rule.from),
+            ));
+        }
+
+        let to_ok = rule.to.starts_with('/')
+            && !rule.to.starts_with("//")
+            && !rule.to.starts_with("/\\")
+            && rule.to.len() <= 300
+            && !rule.to.contains("..")
+            && !rule
+                .to
+                .bytes()
+                .any(|b| b <= 0x20 || b == 0x7f || b == b'\\');
+        if !to_ok {
+            errors.push(IrValidationError::new(
+                format!("seo.redirects[{idx}].to"),
+                format!("redirect target '{}' must be a relative '/...' path (no open redirects)", rule.to),
+            ));
+        }
+
+        if from_ok && to_ok {
+            let norm_to = normalize_redirect_key(&rule.to);
+            edges.entry(norm_from.clone()).or_insert_with(|| norm_to.clone());
+            rule_keys.push((idx, norm_from, norm_to));
+        }
+    }
+
+    for (idx, start, first_target) in rule_keys {
+        if start == first_target {
+            errors.push(IrValidationError::new(
+                format!("seo.redirects[{idx}].to"),
+                format!("redirect '{start}' -> '{first_target}' forms a self-loop"),
+            ));
+            continue;
+        }
+        let mut visited = BTreeSet::new();
+        visited.insert(start.as_str());
+        let mut cur = first_target.as_str();
+        while let Some(next) = edges.get(cur) {
+            if !visited.insert(cur) {
+                errors.push(IrValidationError::new(
+                    format!("seo.redirects[{idx}].to"),
+                    format!("redirect chain from '{start}' creates a loop via '{cur}'"),
+                ));
+                break;
+            }
+            cur = next.as_str();
+        }
+        if !errors
+            .iter()
+            .any(|e| e.path == format!("seo.redirects[{idx}].to"))
+            && cur == start
+        {
+            errors.push(IrValidationError::new(
+                format!("seo.redirects[{idx}].to"),
+                format!("redirect chain from '{start}' loops back to '{start}'"),
+            ));
+        }
+    }
+
     errors
 }
 

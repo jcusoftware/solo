@@ -6,7 +6,7 @@ This document outlines the planned milestones for Solo Website System (SWS). Pri
 
 Tracked on GitHub Project #3 (`Solo Initial Launch`, `jcusoftware` organization): **37 of 138 issues closed (`Done`)**, **101 open (`Backlog`)**; **4 of 31 milestones closed**, **27 open**.
 
-Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v0.2.0` (`pack-hospitality-v0.2.0`), `v0.2.1`, `v0.2.2`, `v0.3.0` (`pack-hospitality-v0.3.0`), and `v0.3.1`.
+Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v0.2.0` (`pack-hospitality-v0.2.0`), `v0.2.1`, `v0.2.2`, `v0.3.0` (`pack-hospitality-v0.3.0`), `v0.3.1`, and `v0.3.2`.
 
 | Milestone | GitHub State | Issues Done | Notes |
 | --- | --- | --- | --- |
@@ -19,7 +19,8 @@ Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v
 | `v0.3.0-beta.1 — Builder, Inspector & Pack Hooks` | Closed | 5/5 | Shipped on `main` (`#74`, `#75`, `#76`, `#77`, `#78`) |
 | `v0.3.0 — Standalone Export & Release Hardening` | Closed | 5/5 | Shipped in `v0.3.0` (`#79`, `#80`, `#191`, `#81`, `#82`) |
 | `v0.3.1 — Templates, Fonts & Media Library` | Closed | 3/3 | Shipped in `v0.3.1` (`#97`, `#98`, `#99`) |
-| `v0.3.2` through `v1.0.0` (22 milestones) | Open (Backlog) | 0/81 | Planned milestones |
+| `v0.3.2 — Pages, Navigation & SEO` | Closed | 3/3 | Shipped in `v0.3.2` (`#100`, `#101`, `#102`) |
+| `v0.3.3` through `v1.0.0` (21 milestones) | Open (Backlog) | 0/78 | Planned milestones |
 | Unmilestoned (`#73`, post-launch) | Open (Backlog) | 0/1 | Post-launch evaluation |
 
 ---
@@ -172,13 +173,13 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 ### `v0.3.2` — Pages, Navigation & SEO
 
-**Status:** Open (0/3 issues closed — Backlog).
+**Status:** Closed (3/3 issues done — shipped in `v0.3.2`).
 
 **Exit:** sitemap and redirects are verified in CI and the Lighthouse SEO score does not regress.
 
-- [ ] #100 page and navigation management with breakpoint preview.
-- [ ] #101 SEO panel (title, description, Open Graph).
-- [ ] #102 sitemap, robots and `_redirects` generation (redirect manager).
+- [x] #100 page and navigation management with breakpoint preview (`RenamePage` preserving body node UIDs, `PagesNavPanel`, broken internal/fragment link warnings, CSS-class breakpoint toolbar at `100%`/`1024px`/`768px`/`375px`).
+- [x] #101 SEO panel (title, description, canonical, `noindex`, `PageOpenGraph` & Twitter Card metadata with Rust validation and JSON-LD preservation).
+- [x] #102 sitemap, robots and `_redirects` generation (`RedirectRule` loop/open-redirect/`/api/*` validation, `noindex` exclusion from `sitemap.xml`, `check:demo:seo`, `run_worker_first` unaffected).
 
 ### `v0.3.3` — Visual Form Builder
 

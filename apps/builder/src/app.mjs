@@ -14,7 +14,9 @@ import {
   DiagnosticsPanel,
   LayerTree,
   MediaLibraryPanel,
+  PagesNavPanel,
   SchemaForm,
+  SeoPanel,
   TokenEditor,
 } from '../../../packages/@solo-website-system/inspector-kit/src/index.mjs';
 import { SelectionOverlay } from './selection-overlay.mjs';
@@ -126,6 +128,18 @@ export function createBuilderStore({
   const bundledFonts = signal([]);
   const starters = signal([]);
   const mediaState = signal({ media: {}, total_bytes: 0, max_asset_bytes: 1048576, max_site_bytes: 52428800 });
+  const seoState = signal({
+    seo: {
+      title_template: null,
+      default_description: null,
+      robots_allow: [],
+      robots_disallow: [],
+      sitemap_routes: [],
+      redirects: [],
+    },
+    pages: [],
+  });
+  const viewportPreset = signal('desktop');
   const data = signal({});
   const persistence = signal(persistenceMachine.snapshot());
   const activeTab = signal('content');
@@ -178,6 +192,7 @@ export function createBuilderStore({
     bundledFonts.value = typeof engine.getBundledFonts === 'function' ? engine.getBundledFonts() : [];
     starters.value = typeof engine.listStarters === 'function' ? engine.listStarters() : [];
     mediaState.value = typeof engine.getMedia === 'function' ? engine.getMedia() : mediaState.value;
+    seoState.value = typeof engine.getSeo === 'function' ? engine.getSeo() : seoState.value;
     data.value = engine.getData();
   }
 
@@ -452,6 +467,271 @@ export function createBuilderStore({
     return applyPostMutation(res, `Updated ${slot} font stack`);
   }
 
+  async function setViewportPreset(preset) {
+    viewportPreset.value = preset;
+    announcement.value = `Preview viewport set to ${preset}`;
+    if (canvasHost?.isConnected && activeMeasureUid) {
+      setTimeout(() => {
+        canvasHost
+          .requestGeometry(activeMeasureUid)
+          .then((g) => {
+            selectionGeometry.value = g;
+          })
+          .catch(() => {});
+      }, 30);
+    }
+  }
+
+  function makePageSkeleton(id, title, path) {
+    const safePrefix = id.toLowerCase().replace(/[^a-z0-9._-]/g, '-').replace(/^[^a-z0-9]+/, '') || 'page';
+    const uid = (suffix) => `${safePrefix}.${suffix}`.slice(0, 64);
+    const siteName = stateSummary.value?.name || 'Site';
+    return {
+      id,
+      route: { kind: 'static', path },
+      title,
+      description: `${title} — ${siteName}.`,
+      canonical: null,
+      noindex: false,
+      is_not_found: false,
+      body: [
+        {
+          uid: uid('skip'),
+          type: 'element',
+          tag: 'a',
+          classes: ['skip-link'],
+          attrs: { href: '#main' },
+          children: [{ uid: uid('skip-t'), type: 'text', value: 'Skip to main content' }],
+        },
+        {
+          uid: uid('hdr'),
+          type: 'element',
+          tag: 'header',
+          children: [
+            {
+              uid: uid('brand'),
+              type: 'element',
+              tag: 'p',
+              children: [{ uid: uid('brand-t'), type: 'text', value: siteName }],
+            },
+            {
+              uid: uid('nav'),
+              type: 'element',
+              tag: 'nav',
+              attrs: { 'aria-label': 'Primary' },
+              children: [
+                {
+                  uid: uid('nav-home'),
+                  type: 'element',
+                  tag: 'a',
+                  attrs: { href: '/' },
+                  children: [{ uid: uid('nav-home-t'), type: 'text', value: 'Home' }],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          uid: uid('main'),
+          type: 'element',
+          tag: 'main',
+          attrs: { id: 'main', tabindex: '-1' },
+          children: [
+            {
+              uid: uid('sec'),
+              type: 'element',
+              tag: 'section',
+              children: [
+                {
+                  uid: uid('h1'),
+                  type: 'element',
+                  tag: 'h1',
+                  children: [{ uid: uid('h1-t'), type: 'text', value: title }],
+                },
+                {
+                  uid: uid('p'),
+                  type: 'element',
+                  tag: 'p',
+                  children: [{ uid: uid('p-t'), type: 'text', value: `Content for ${title}.` }],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          uid: uid('ftr'),
+          type: 'element',
+          tag: 'footer',
+          children: [{ uid: uid('ftr-t'), type: 'text', value: siteName }],
+        },
+      ],
+    };
+  }
+
+  async function createPage({ id, title, path }) {
+    if (!engine) return null;
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: `Create page ${id}`,
+      commands: [{ op: 'insert_page', page: makePageSkeleton(id, title, path) }],
+    });
+    await applyPostMutation(res, `Created page ${id}`);
+    return selectPage(id);
+  }
+
+  async function renamePage({ id, new_id, title, path }) {
+    if (!engine) return null;
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: `Rename page ${id}`,
+      commands: [
+        {
+          op: 'rename_page',
+          id,
+          new_id,
+          title,
+          route: { kind: 'static', path },
+        },
+      ],
+    });
+    return applyPostMutation(res, `Renamed page to ${new_id}`);
+  }
+
+  async function movePage(id, index) {
+    if (!engine) return null;
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: `Reorder page ${id}`,
+      commands: [{ op: 'move_page', id, index }],
+    });
+    return applyPostMutation(res, `Moved page ${id} to position ${index + 1}`);
+  }
+
+  async function removePage(id) {
+    if (!engine) return null;
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: `Delete page ${id}`,
+      commands: [{ op: 'remove_page', id }],
+    });
+    return applyPostMutation(res, `Removed page ${id}`);
+  }
+
+  async function addNavLink({ headerUid, navUid, label, href }) {
+    if (!engine) return null;
+    const linkUid = nextFreeUid('navlink');
+    const textUid = `${linkUid}-t`;
+    const linkNode = {
+      uid: linkUid,
+      type: 'element',
+      tag: 'a',
+      attrs: { href },
+      children: [{ uid: textUid, type: 'text', value: label }],
+    };
+    let cmd;
+    if (navUid) {
+      cmd = {
+        op: 'insert_node',
+        container: { kind: 'node', uid: navUid, slot: 'children' },
+        node: linkNode,
+      };
+    } else if (headerUid) {
+      cmd = {
+        op: 'insert_node',
+        container: { kind: 'node', uid: headerUid, slot: 'children' },
+        node: {
+          uid: nextFreeUid('primary-nav'),
+          type: 'element',
+          tag: 'nav',
+          attrs: { 'aria-label': 'Primary' },
+          children: [linkNode],
+        },
+      };
+    } else {
+      const pageId = stateSummary.value?.active_page_id || 'index';
+      cmd = {
+        op: 'insert_node',
+        container: { kind: 'page_body', page_id: pageId },
+        index: 0,
+        node: {
+          uid: nextFreeUid('primary-nav'),
+          type: 'element',
+          tag: 'nav',
+          attrs: { 'aria-label': 'Primary' },
+          children: [linkNode],
+        },
+      };
+    }
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: `Add nav link ${label}`,
+      commands: [cmd],
+    });
+    return applyPostMutation(res, `Added navigation link ${label}`);
+  }
+
+  async function updateNavLink({ link, label, href }) {
+    if (!engine || !link) return null;
+    const commands = [
+      { op: 'set_attr', uid: link.uid, attr: 'href', value: href },
+    ];
+    if (link.text_uid) {
+      commands.push({ op: 'set_text', uid: link.text_uid, value: label });
+    } else {
+      commands.push({
+        op: 'insert_node',
+        container: { kind: 'node', uid: link.uid, slot: 'children' },
+        node: { uid: nextFreeUid('navtxt'), type: 'text', value: label },
+      });
+    }
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: `Update nav link ${label}`,
+      commands,
+    });
+    return applyPostMutation(res, `Updated navigation link ${label}`);
+  }
+
+  async function removeNavLink(uid) {
+    if (!engine || !uid) return null;
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: 'Remove nav link',
+      commands: [{ op: 'remove_node', uid }],
+    });
+    return applyPostMutation(res, 'Removed navigation link');
+  }
+
+  async function setPageSeo({ id, title, description, canonical, noindex, open_graph }) {
+    if (!engine) return null;
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: `Update SEO for ${id}`,
+      commands: [
+        {
+          op: 'set_page_seo',
+          id,
+          title,
+          description,
+          canonical,
+          noindex,
+          open_graph,
+        },
+      ],
+    });
+    return applyPostMutation(res, `Saved SEO metadata for ${id}`);
+  }
+
+  async function setSiteSeo(seo) {
+    if (!engine) return null;
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: 'Update site SEO and redirects',
+      commands: [{ op: 'set_site_seo', seo }],
+    });
+    return applyPostMutation(res, 'Saved site SEO settings');
+  }
+
   async function moveNodeByOffset(uid, targetIndex) {
     if (!engine) return;
     const sel = engine.select(uid);
@@ -539,6 +819,8 @@ export function createBuilderStore({
     bundledFonts,
     starters,
     mediaState,
+    seoState,
+    viewportPreset,
     data,
     persistence,
     activeTab,
@@ -561,6 +843,16 @@ export function createBuilderStore({
     upsertMediaAsset,
     removeMediaAsset,
     insertMediaIntoPage,
+    setViewportPreset,
+    createPage,
+    renamePage,
+    movePage,
+    removePage,
+    addNavLink,
+    updateNavLink,
+    removeNavLink,
+    setPageSeo,
+    setSiteSeo,
     moveNodeByOffset,
     setSelectedText,
     setSelectedClasses,
@@ -745,7 +1037,30 @@ export function BuilderApp({ store }) {
           : null,
         h(
           'div',
-          { class: 'sws-canvas-stage' },
+          { class: 'sws-viewport-bar', role: 'toolbar', 'aria-label': 'Preview viewport width' },
+          [
+            { id: 'desktop', label: 'Desktop (100%)' },
+            { id: 'laptop', label: 'Laptop (1024px)' },
+            { id: 'tablet', label: 'Tablet (768px)' },
+            { id: 'mobile', label: 'Mobile (375px)' },
+          ].map((preset) =>
+            h(
+              'button',
+              {
+                key: preset.id,
+                type: 'button',
+                class:
+                  store.viewportPreset.value === preset.id ? 'sws-btn sws-btn-primary' : 'sws-btn',
+                'aria-pressed': store.viewportPreset.value === preset.id ? 'true' : 'false',
+                onClick: () => store.setViewportPreset(preset.id),
+              },
+              preset.label,
+            ),
+          ),
+        ),
+        h(
+          'div',
+          { class: `sws-canvas-stage sws-vp-${store.viewportPreset.value}` },
           h('iframe', {
             ref: iframeRef,
             id: 'sws-preview-frame',
@@ -771,6 +1086,8 @@ export function BuilderApp({ store }) {
           [
             { id: 'content', label: 'Content' },
             { id: 'design', label: 'Design' },
+            { id: 'pages', label: 'Pages' },
+            { id: 'seo', label: 'SEO' },
             { id: 'media', label: 'Media' },
             { id: 'node', label: 'Node' },
             { id: 'diagnostics', label: `Checks (${diagTotal})` },
@@ -822,7 +1139,35 @@ export function BuilderApp({ store }) {
                   onCancelTokens: () => store.cancelTokens(),
                   onSetFontToken: (slot, stack) => store.setFontToken(slot, stack),
                 })
-              : store.activeTab.value === 'media'
+                : store.activeTab.value === 'pages'
+                  ? h(PagesNavPanel, {
+                      pages: store.seoState.value?.pages || [],
+                      activePageId: summary?.active_page_id || '',
+                      diagnostics: store.compilerDiagnostics.value,
+                      onSelectPage: (pid) => store.selectPage(pid),
+                      onCreatePage: (payload) => store.createPage(payload),
+                      onRenamePage: (payload) => store.renamePage(payload),
+                      onMovePage: (id, idx) => store.movePage(id, idx),
+                      onRemovePage: (id) => store.removePage(id),
+                      onAddNavLink: (payload) => store.addNavLink(payload),
+                      onUpdateNavLink: (payload) => store.updateNavLink(payload),
+                      onRemoveNavLink: (uid) => store.removeNavLink(uid),
+                    })
+                  : store.activeTab.value === 'seo'
+                    ? h(SeoPanel, {
+                        page:
+                          (store.seoState.value?.pages || []).find(
+                            (p) => p.id === (summary?.active_page_id || ''),
+                          ) ||
+                          store.seoState.value?.pages?.[0] ||
+                          null,
+                        seo: store.seoState.value?.seo || null,
+                        media: store.mediaState.value?.media || {},
+                        diagnostics: store.compilerDiagnostics.value,
+                        onSetPageSeo: (payload) => store.setPageSeo(payload),
+                        onSetSiteSeo: (seo) => store.setSiteSeo(seo),
+                      })
+                    : store.activeTab.value === 'media'
                 ? h(MediaLibraryPanel, {
                     media: store.mediaState.value?.media || {},
                     totalBytes: store.mediaState.value?.total_bytes || 0,

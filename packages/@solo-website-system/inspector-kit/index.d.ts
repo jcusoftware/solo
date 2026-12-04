@@ -8,7 +8,10 @@ import type {
   OutlineProjection,
   PackDescriptor,
   PackQuickFix,
+  PageOpenGraph,
+  PageSeoSummary,
   PluginDiagnostic,
+  SeoMeta,
   TokenOverrides,
 } from '@solo-website-system/studio-engine';
 
@@ -93,4 +96,34 @@ export declare function MediaLibraryPanel(props: {
   onUpsertAsset?: (asset: MediaAsset) => void;
   onRemoveAsset?: (id: string) => void;
   onInsertAsset?: (asset: MediaAsset) => void;
+}): VNode;
+
+export declare function PagesNavPanel(props: {
+  pages?: PageSeoSummary[];
+  activePageId?: string;
+  diagnostics?: CompilerDiagnostic[];
+  onSelectPage?: (pageId: string) => void | Promise<void>;
+  onCreatePage?: (input: { id: string; title: string; path: string }) => void | Promise<void>;
+  onRenamePage?: (input: { id: string; new_id: string; title: string; path: string }) => void | Promise<void>;
+  onMovePage?: (id: string, toIndex: number) => void | Promise<void>;
+  onRemovePage?: (id: string) => void | Promise<void>;
+  onAddNavLink?: (input: { headerUid?: string | null; navUid?: string | null; label: string; href: string }) => void | Promise<void>;
+  onUpdateNavLink?: (input: { link: { uid: string; text_uid?: string | null }; label: string; href: string }) => void | Promise<void>;
+  onRemoveNavLink?: (uid: string) => void | Promise<void>;
+}): VNode;
+
+export declare function SeoPanel(props: {
+  page?: PageSeoSummary | null;
+  seo?: SeoMeta | null;
+  media?: Record<string, MediaAsset>;
+  diagnostics?: CompilerDiagnostic[];
+  onSetPageSeo?: (input: {
+    id: string;
+    title: string;
+    description: string | null;
+    canonical: string | null;
+    noindex: boolean;
+    open_graph: PageOpenGraph | null;
+  }) => void | Promise<void>;
+  onSetSiteSeo?: (seo: SeoMeta) => void | Promise<void>;
 }): VNode;

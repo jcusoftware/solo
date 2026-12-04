@@ -345,6 +345,16 @@
           "default": false,
           "type": "boolean"
         },
+        "open_graph": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PageOpenGraph"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "route": {
           "$ref": "#/$defs/RoutePattern"
         },
@@ -364,6 +374,49 @@
         "route",
         "title"
       ],
+      "type": "object"
+    },
+    "PageOpenGraph": {
+      "additionalProperties": false,
+      "description": "Page-level Open Graph and Twitter Card metadata (`#101`).",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "image_alt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "og_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "twitter_card": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "RoutePattern": {
