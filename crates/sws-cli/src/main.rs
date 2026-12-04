@@ -36,6 +36,12 @@ enum Command {
         /// Optional vertical pack starter (e.g. "hospitality").
         #[arg(long)]
         pack: Option<String>,
+        /// Scaffold .gitignore and opt-in .githooks/pre-commit validation hook.
+        #[arg(long)]
+        hooks: bool,
+        /// Scaffold opt-in CI/CD workflow (supported: "github").
+        #[arg(long, value_name = "PROVIDER")]
+        ci: Option<String>,
     },
     /// Compile a site IR or pack manifest into deterministic static assets.
     Build {
@@ -58,12 +64,27 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Export a deployable Cloudflare Workers + Static Assets + D1 bundle.
+    /// Export a deployable Cloudflare Workers + Static Assets (+ D1) bundle.
     Export {
-        /// Input JSON file (SiteDocument IR or pack manifest such as venue.json).
+        /// Input JSON file (SiteDocument IR, pack manifest, or SWSBNDL1 bundle with --from-bundle).
         input: PathBuf,
-        /// Output directory receiving public/, wrangler.jsonc, and migrations/0001_init.sql.
+        /// Output directory receiving public/, site.ir.json, lockfile, wrangler.jsonc, and optional Worker crate.
         outdir: PathBuf,
+        /// Verify exported header parity, static accessibility, lossless IR round-trip, licensing, and wasm32 build.
+        #[arg(long)]
+        verify: bool,
+        /// Emit a static-assets-only Wrangler config without Cargo.toml, src/lib.rs, or D1 migrations.
+        #[arg(long = "static")]
+        static_only: bool,
+        /// Scaffold .gitignore and opt-in .githooks/pre-commit validation hook.
+        #[arg(long)]
+        hooks: bool,
+        /// Scaffold opt-in CI/CD workflow (supported: "github").
+        #[arg(long, value_name = "PROVIDER")]
+        ci: Option<String>,
+        /// Unpack a downloaded SWSBNDL1 archive (input path) into a verifiable standalone export directory.
+        #[arg(long)]
+        from_bundle: bool,
     },
     /// Serve compiled site output over local HTTP on 127.0.0.1 (localhost only).
     Preview {
@@ -163,8 +184,13 @@ enum EditAction {
 fn run() -> Result<ExitCode, String> {
     let cli = Cli::parse();
     match cli.command {
-        Command::Init { dir, pack } => {
-            commands::cmd_init(&dir, pack.as_deref())?;
+        Command::Init {
+            dir,
+            pack,
+            hooks,
+            ci,
+        } => {
+            commands::cmd_init_with_options(&dir, pack.as_deref(), hooks, ci.as_deref())?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Build {
@@ -187,8 +213,29 @@ fn run() -> Result<ExitCode, String> {
                 ExitCode::FAILURE
             })
         }
-        Command::Export { input, outdir } => {
-            commands::cmd_export(&input, &outdir)?;
+        Command::Export {
+            input,
+            outdir,
+            verify,
+            static_only,
+            hooks,
+            ci,
+            from_bundle,
+        } => {
+            if from_bundle {
+                commands::cmd_export_from_bundle(&input, &outdir, verify)?;
+            } else {
+                commands::cmd_export_with_options(
+                    &input,
+                    &outdir,
+                    &commands::ExportOptions {
+                        verify,
+                        static_only,
+                        hooks,
+                        ci,
+                    },
+                )?;
+            }
             Ok(ExitCode::SUCCESS)
         }
         Command::Preview { outdir, port } => {

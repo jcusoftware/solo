@@ -884,3 +884,149 @@ fn mcp_apply_ir_patch_does_not_bake_pack_contributions() {
         doc.forms.keys().collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn export_emits_canonical_ir_lockfile_and_static_only_mode() {
+    let dir = TempDir::new("export-static");
+    let mut doc = starter_site_document();
+    doc.forms.clear();
+    doc.scripts.clear();
+    fn strip_forms(nodes: &mut Vec<sws_ir::Node>) {
+        nodes.retain(|n| {
+            !matches!(
+                n,
+                sws_ir::Node::Element { tag, .. } if tag == "form"
+            )
+        });
+        for node in nodes.iter_mut() {
+            if let sws_ir::Node::Element { children, .. } = node {
+                strip_forms(children);
+            }
+        }
+    }
+    for page in &mut doc.pages {
+        page.scripts.clear();
+        strip_forms(&mut page.body);
+    }
+    let ir_path = dir.path().join("static.ir.json");
+    fs::write(&ir_path, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+
+    // Auto-detects form-free site -> static-only export + --verify succeeds cleanly.
+    let out_auto = dir.path().join("out-auto");
+    crate::commands::cmd_export_with_options(
+        &ir_path,
+        &out_auto,
+        &crate::commands::ExportOptions {
+            verify: true,
+            static_only: false,
+            hooks: false,
+            ci: None,
+        },
+    )
+    .expect("auto static export --verify");
+
+    assert!(out_auto.join("public/index.html").exists());
+    assert!(out_auto.join("public/_headers").exists());
+    assert!(out_auto.join("site.ir.json").exists());
+    assert!(out_auto.join("solo-export.lock.json").exists());
+    assert!(!out_auto.join("Cargo.toml").exists());
+    assert!(!out_auto.join("migrations").exists());
+    let wrangler = fs::read_to_string(out_auto.join("wrangler.jsonc")).unwrap();
+    assert!(wrangler.contains("\"404-page\""));
+    assert!(wrangler.contains("\"auto-trailing-slash\""));
+    assert!(!wrangler.contains("d1_databases"));
+    let lock: Value = serde_json::from_str(&fs::read_to_string(out_auto.join("solo-export.lock.json")).unwrap()).unwrap();
+    assert_eq!(lock["mode"], json!("static"));
+    assert_eq!(lock["license"], json!("MIT OR Apache-2.0"));
+}
+
+#[test]
+fn init_and_export_scaffold_hooks_and_github_workflow() {
+    let dir = TempDir::new("scaffold-hooks-ci");
+    let proj = dir.path().join("site");
+    crate::commands::cmd_init_with_options(&proj, None, true, Some("github"))
+        .expect("init with --hooks --ci github");
+
+    let hook = proj.join(".githooks/pre-commit");
+    let wf = proj.join(".github/workflows/deploy.yml");
+    let gi = proj.join(".gitignore");
+    assert!(hook.exists());
+    assert!(wf.exists());
+    assert!(gi.exists());
+
+    // Pre-commit hook passes POSIX shell syntax validation.
+    let sh_check = std::process::Command::new("sh")
+        .arg("-n")
+        .arg(&hook)
+        .output()
+        .expect("run sh -n");
+    assert!(
+        sh_check.status.success(),
+        "sh -n failed: {}",
+        String::from_utf8_lossy(&sh_check.stderr)
+    );
+
+    let hook_txt = fs::read_to_string(&hook).unwrap();
+    assert!(hook_txt.contains("solo build"));
+    assert!(hook_txt.contains("--headers-file"));
+    assert!(hook_txt.contains("--check"));
+
+    let wf_txt = fs::read_to_string(&wf).unwrap();
+    assert!(wf_txt.contains("sha256sum --ignore-missing -c SHA256SUMS.txt"));
+    assert!(wf_txt.contains("CLOUDFLARE_API_TOKEN"));
+    assert!(wf_txt.contains("contents: read"));
+    assert!(!wf_txt.contains("repository_dispatch"));
+    assert!(!wf_txt.contains("pull-requests: write"));
+
+    // Static-only export also emits deterministic --hooks --ci github files.
+    let out_dir = dir.path().join("exported");
+    crate::commands::cmd_export_with_options(
+        &proj.join("site.ir.json"),
+        &out_dir,
+        &crate::commands::ExportOptions {
+            verify: true,
+            static_only: true,
+            hooks: true,
+            ci: Some("github".to_string()),
+        },
+    )
+    .expect("export --static --verify --hooks --ci github");
+    assert!(out_dir.join(".githooks/pre-commit").exists());
+    assert!(out_dir.join(".github/workflows/deploy.yml").exists());
+    assert!(!out_dir.join("Cargo.toml").exists());
+}
+
+#[test]
+fn export_from_bundle_unpacks_and_verifies_swsbndl1() {
+    let dir = TempDir::new("from-bundle");
+    let bundle_path = dir.path().join("site.swsbndl");
+    let index_html = b"<!doctype html><html lang=\"en\"><head><title>B</title></head><body><main><h1>Hello</h1></main></body></html>";
+    let worker_js = b"export default { fetch() { return new Response('ok'); } };";
+    let header_json = serde_json::json!({
+        "revision_id": "rev-1",
+        "revision_sha256": "0".repeat(64),
+        "compiler": { "name": "solo", "version": env!("CARGO_PKG_VERSION") },
+        "schema_level": 1,
+        "worker": {
+            "main_module": "index.js",
+            "modules": [{ "name": "index.js", "content_type": "application/javascript+module", "size": worker_js.len() }]
+        },
+        "files": [{ "path": "index.html", "size": index_html.len() }]
+    });
+    let hdr_bytes = serde_json::to_vec(&header_json).unwrap();
+    let mut raw = Vec::new();
+    raw.extend_from_slice(b"SWSBNDL1");
+    raw.extend_from_slice(&(hdr_bytes.len() as u32).to_be_bytes());
+    raw.extend_from_slice(&hdr_bytes);
+    raw.extend_from_slice(worker_js);
+    raw.extend_from_slice(index_html);
+    fs::write(&bundle_path, &raw).unwrap();
+
+    let out_dir = dir.path().join("unpacked");
+    crate::commands::cmd_export_from_bundle(&bundle_path, &out_dir, true)
+        .expect("export --from-bundle --verify");
+    assert!(out_dir.join("public/index.html").exists());
+    assert!(out_dir.join("public/_headers").exists());
+    assert!(out_dir.join("worker/index.js").exists());
+    assert!(out_dir.join("solo-export.lock.json").exists());
+}
