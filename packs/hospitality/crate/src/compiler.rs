@@ -10,7 +10,9 @@ use sws_ir::{
     RoutePattern, ScriptRef, SeoMeta, SiteDocument,
 };
 use sws_plugin::{
-    DiagnosticSeverity, PluginDiagnostic, PluginError, SwsPlugin,
+    DiagnosticSeverity, PackFieldWidget, PackMigrationDescriptor, PackQuickFix,
+    PackRouteDescriptor, PackSelectOption, PackUiFieldHint, PackUiSection, PluginDiagnostic,
+    PluginError, SwsPlugin,
 };
 
 use crate::abc::{CITATIONS, lint_json_value};
@@ -75,20 +77,78 @@ impl SwsPlugin for HospitalityPlugin {
         Ok(doc)
     }
 
+    fn transform_ir(&self, doc: &mut SiteDocument) -> Result<(), PluginError> {
+        let Some(venue) = merged_venue_from_doc(doc).map_err(|e| PluginError::new(self.id(), e))?
+        else {
+            return Ok(());
+        };
+        apply_venue_updates_to_doc(doc, &venue);
+        Ok(())
+    }
+
+    fn schema(&self) -> Option<Value> {
+        Some(hospitality_data_schema())
+    }
+
+    fn ui_sections(&self) -> Vec<PackUiSection> {
+        hospitality_ui_sections()
+    }
+
+    fn ui_hints(&self) -> Vec<PackUiFieldHint> {
+        hospitality_ui_hints()
+    }
+
+    fn routes(&self) -> Vec<PackRouteDescriptor> {
+        hospitality_routes()
+    }
+
+    fn migrations(&self) -> Vec<PackMigrationDescriptor> {
+        vec![PackMigrationDescriptor {
+            from_version: 0,
+            to_version: 1,
+            description: "Normalize legacy hospitality venue manifests to SWS IR schema v1."
+                .to_string(),
+            breaking: false,
+        }]
+    }
+
     fn lint(&self, doc: &SiteDocument, raw_input: Option<&Value>) -> Vec<PluginDiagnostic> {
-        let Some(target) = raw_input.or_else(|| doc.metadata.get("venue_manifest")) else {
+        let owned_target;
+        let from_data;
+        let target = if let Some(raw) = raw_input {
+            from_data = false;
+            raw
+        } else if let Some(merged) = merged_venue_json_from_doc(doc) {
+            from_data = true;
+            owned_target = merged;
+            &owned_target
+        } else {
             return Vec::new();
         };
 
+        let hh_data = doc.data.get("hospitality_happy_hour").cloned().or_else(|| {
+            target.get("happy_hour").cloned()
+        });
+
         lint_json_value(target)
             .into_iter()
-            .map(|jf| PluginDiagnostic {
-                plugin_id: self.id().to_string(),
-                rule: jf.finding.rule.to_string(),
-                severity: DiagnosticSeverity::Advisory,
-                path: jf.path,
-                message: jf.finding.message,
-                citation: Some(CITATIONS.to_string()),
+            .map(|jf| {
+                let path = if from_data {
+                    map_lint_path_to_data_path(&jf.path)
+                } else {
+                    jf.path
+                };
+                let quick_fixes =
+                    quick_fixes_for_diagnostic(jf.finding.rule, hh_data.as_ref());
+                PluginDiagnostic {
+                    plugin_id: self.id().to_string(),
+                    rule: jf.finding.rule.to_string(),
+                    severity: DiagnosticSeverity::Advisory,
+                    path,
+                    message: jf.finding.message,
+                    citation: Some(CITATIONS.to_string()),
+                    quick_fixes,
+                }
             })
             .collect()
     }
@@ -324,6 +384,42 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
         });
     }
 
+    let mut data = BTreeMap::new();
+    if let Ok(val) = serde_json::to_value(&v.hours) {
+        data.insert("hospitality_hours".to_string(), val);
+    }
+    if let Ok(val) = serde_json::to_value(&v.holiday_overrides) {
+        data.insert("hospitality_holiday_overrides".to_string(), val);
+    }
+    if let Ok(val) = serde_json::to_value(&v.happy_hour) {
+        data.insert("hospitality_happy_hour".to_string(), val);
+    }
+    if let Ok(val) = serde_json::to_value(&v.menu) {
+        data.insert("hospitality_menu".to_string(), val);
+    }
+    data.insert(
+        "hospitality_seating_policy".to_string(),
+        Value::String(v.integrations.seating_policy.clone()),
+    );
+    if let Ok(val) = serde_json::to_value(&v.booking_url) {
+        data.insert("hospitality_booking_url".to_string(), val);
+    }
+    if let Ok(val) = serde_json::to_value(&v.venue_accessibility) {
+        data.insert("hospitality_venue_accessibility".to_string(), val);
+    }
+    if let Ok(val) = serde_json::to_value(&v.tagline) {
+        data.insert("hospitality_tagline".to_string(), val);
+    }
+    if let Ok(val) = serde_json::to_value(&v.description) {
+        data.insert("hospitality_description".to_string(), val);
+    }
+    if let Ok(val) = serde_json::to_value(&v.category_label) {
+        data.insert("hospitality_category_label".to_string(), val);
+    }
+    if let Ok(val) = serde_json::to_value(&sitemap_routes) {
+        data.insert("hospitality_routes".to_string(), val);
+    }
+
     SiteDocument {
         schema_version: 1,
         slug: v.slug.clone(),
@@ -344,9 +440,668 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
             sitemap_routes,
         },
         scripts: Vec::new(),
-        data: BTreeMap::new(),
+        data,
         metadata: BTreeMap::new(),
     }
+}
+
+fn merged_venue_json_from_doc(doc: &SiteDocument) -> Option<Value> {
+    let mut base = doc.metadata.get("venue_manifest")?.clone();
+    let Some(obj) = base.as_object_mut() else {
+        return Some(base);
+    };
+
+    for (data_key, manifest_key) in [
+        ("hospitality_hours", "hours"),
+        ("hospitality_holiday_overrides", "holiday_overrides"),
+        ("hospitality_happy_hour", "happy_hour"),
+        ("hospitality_menu", "menu"),
+        ("hospitality_booking_url", "booking_url"),
+        ("hospitality_venue_accessibility", "venue_accessibility"),
+        ("hospitality_tagline", "tagline"),
+        ("hospitality_description", "description"),
+        ("hospitality_category_label", "category_label"),
+    ] {
+        if let Some(val) = doc.data.get(data_key) {
+            if val.is_null() {
+                obj.remove(manifest_key);
+            } else {
+                obj.insert(manifest_key.to_string(), val.clone());
+            }
+        }
+    }
+
+    if let Some(policy) = doc
+        .data
+        .get("hospitality_seating_policy")
+        .and_then(Value::as_str)
+        && let Some(integrations) = obj.get_mut("integrations").and_then(Value::as_object_mut)
+    {
+        integrations.insert(
+            "seating_policy".to_string(),
+            Value::String(policy.to_string()),
+        );
+    }
+
+    if let Some(routes) = doc.data.get("hospitality_routes") {
+        let seo = obj
+            .entry("seo".to_string())
+            .or_insert_with(|| serde_json::json!({}));
+        if let Some(seo_obj) = seo.as_object_mut() {
+            seo_obj.insert("routes".to_string(), routes.clone());
+        }
+    }
+
+    Some(base)
+}
+
+fn merged_venue_from_doc(doc: &SiteDocument) -> Result<Option<VenueManifest>, String> {
+    let Some(merged_json) = merged_venue_json_from_doc(doc) else {
+        return Ok(None);
+    };
+    let venue: VenueManifest = serde_json::from_value(merged_json)
+        .map_err(|e| format!("invalid hospitality data override: {e}"))?;
+    Ok(Some(venue))
+}
+
+fn build_intro_children(v: &VenueManifest) -> Vec<Node> {
+    let a = &v.nap.address;
+    let location_text = match &v.category_label {
+        Some(cat) if !cat.trim().is_empty() => {
+            format!("{cat} in {}, {}.", a.locality, a.region)
+        }
+        _ => format!("{}, {}.", a.locality, a.region),
+    };
+    let mut intro_children = vec![el("h1", &[], &[], vec![txt(&v.name)])];
+    if let Some(tagline) = &v.tagline
+        && !tagline.trim().is_empty()
+    {
+        intro_children.push(el("p", &["tagline"], &[], vec![txt(tagline)]));
+    }
+    if let Some(desc) = &v.description
+        && !desc.trim().is_empty()
+    {
+        intro_children.push(el("p", &[], &[], vec![txt(desc)]));
+    }
+    intro_children.push(el("p", &["small"], &[], vec![txt(location_text)]));
+    intro_children
+}
+
+fn build_visit_children(v: &VenueManifest) -> Vec<Node> {
+    let mut visit_children = vec![
+        el(
+            "h2",
+            &[],
+            &[("id", "visit-heading")],
+            vec![txt("Hours & location")],
+        ),
+        address_node(v),
+        hours_table_node(v),
+    ];
+    visit_children.extend(holiday_nodes(v));
+    visit_children.push(el("h3", &[], &[], vec![txt("Reservations")]));
+    visit_children.push(seating_paragraph(v));
+
+    if !v.venue_accessibility.is_empty() {
+        let access_items: Vec<Node> = v
+            .venue_accessibility
+            .iter()
+            .map(|x| el("li", &[], &[], vec![txt(x)]))
+            .collect();
+        visit_children.push(el("h3", &[], &[], vec![txt("Accessibility")]));
+        visit_children.push(el("ul", &[], &[], access_items));
+    }
+    visit_children
+}
+
+fn build_menu_children(v: &VenueManifest) -> Vec<Node> {
+    let mut menu_children = vec![el(
+        "h2",
+        &[],
+        &[("id", "menu-heading")],
+        vec![txt(&v.menu.name)],
+    )];
+    menu_children.extend(menu_section_nodes(v));
+    menu_children
+}
+
+fn node_html_id(node: &Node) -> Option<&str> {
+    let Node::Element { id, attrs, .. } = node else {
+        return None;
+    };
+    id.as_deref()
+        .or_else(|| attrs.get("id").map(String::as_str))
+}
+
+fn apply_venue_updates_to_doc(doc: &mut SiteDocument, v: &VenueManifest) {
+    if let Some(index_page) = doc.pages.iter_mut().find(|p| p.id == "index") {
+        // Update index page schema.org JSON-LD graph while preserving any extra blocks.
+        if let Some(ld_block) = index_page
+            .json_ld
+            .iter_mut()
+            .find(|b| b.id.as_deref() == Some("venue"))
+        {
+            ld_block.data = build_json_ld(v);
+        }
+
+        // Update index <main><div class="wrap"> sections cleanly while leaving
+        // any manual inline node text/token overrides outside those sections intact.
+        for node in &mut index_page.body {
+            if let Node::Element { tag, children, .. } = node
+                && tag == "main"
+            {
+                for main_child in children {
+                    if let Node::Element {
+                        tag: wrap_tag,
+                        classes,
+                        children: wrap_children,
+                        ..
+                    } = main_child
+                        && wrap_tag == "div"
+                        && classes.iter().any(|c| c == "wrap")
+                    {
+                        for child in wrap_children.iter_mut() {
+                            let child_id = node_html_id(child).map(str::to_string);
+                            if let Node::Element {
+                                classes: child_classes,
+                                children: sec_children,
+                                ..
+                            } = child
+                            {
+                                if child_classes.iter().any(|c| c == "intro") {
+                                    *sec_children = build_intro_children(v);
+                                } else if child_id.as_deref() == Some("visit") {
+                                    *sec_children = build_visit_children(v);
+                                } else if child_id.as_deref() == Some("menu") {
+                                    *sec_children = build_menu_children(v);
+                                }
+                            }
+                        }
+
+                        // Sync happy-hour section (insert before #menu, replace existing, or remove).
+                        let existing_hh = wrap_children
+                            .iter()
+                            .position(|n| node_html_id(n) == Some("happy-hour"));
+                        match (happy_hour_node(v), existing_hh) {
+                            (Some(mut hh), Some(pos)) => {
+                                if let Node::Element { uid: Some(old_uid), .. } = &wrap_children[pos]
+                                    && let Node::Element { uid, .. } = &mut hh
+                                {
+                                    *uid = Some(old_uid.clone());
+                                }
+                                wrap_children[pos] = hh;
+                            }
+                            (Some(hh), None) => {
+                                let menu_pos = wrap_children
+                                    .iter()
+                                    .position(|n| node_html_id(n) == Some("menu"))
+                                    .unwrap_or(wrap_children.len());
+                                wrap_children.insert(menu_pos, hh);
+                            }
+                            (None, Some(pos)) => {
+                                wrap_children.remove(pos);
+                            }
+                            (None, None) => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(routes_val) = doc.data.get("hospitality_routes")
+        && let Ok(routes) = serde_json::from_value::<Vec<String>>(routes_val.clone())
+    {
+        let cleaned: Vec<String> = routes
+            .into_iter()
+            .map(|r| r.trim().to_string())
+            .filter(|r| !r.is_empty())
+            .collect();
+        if !cleaned.is_empty() {
+            doc.seo.sitemap_routes = cleaned;
+        }
+    }
+}
+
+fn map_lint_path_to_data_path(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix("$.") {
+        if rest == "menu" || rest.starts_with("menu.") {
+            return format!("hospitality_{rest}");
+        }
+        if rest == "hours" || rest.starts_with("hours.") {
+            return format!("hospitality_{rest}");
+        }
+        if rest == "happy_hour" || rest.starts_with("happy_hour.") {
+            return format!("hospitality_{rest}");
+        }
+        if rest == "holiday_overrides" || rest.starts_with("holiday_overrides") {
+            return format!("hospitality_{rest}");
+        }
+        if matches!(rest, "tagline" | "description" | "category_label") {
+            return format!("hospitality_{rest}");
+        }
+    }
+    path.to_string()
+}
+
+fn quick_fixes_for_diagnostic(rule: &str, hh_value: Option<&Value>) -> Vec<PackQuickFix> {
+    let Some(hh_obj) = hh_value.and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    match rule {
+        "happy_hour_late_end" => {
+            let mut next = hh_obj.clone();
+            next.insert("end".to_string(), Value::String("20:59".to_string()));
+            vec![PackQuickFix {
+                id: "clamp-happy-hour-end".to_string(),
+                title: "Set happy hour end to 20:59 (before 21:00)".to_string(),
+                commands: sws_ir::edit::CommandBatch::new(vec![
+                    sws_ir::edit::Command::SetDataValue {
+                        key: "hospitality_happy_hour".to_string(),
+                        value: Value::Object(next),
+                    },
+                ]),
+            }]
+        }
+        "happy_hour_late_start" => {
+            let mut next = hh_obj.clone();
+            next.insert("start".to_string(), Value::String("16:00".to_string()));
+            vec![PackQuickFix {
+                id: "set-happy-hour-start-1600".to_string(),
+                title: "Set happy hour start to 16:00".to_string(),
+                commands: sws_ir::edit::CommandBatch::new(vec![
+                    sws_ir::edit::Command::SetDataValue {
+                        key: "hospitality_happy_hour".to_string(),
+                        value: Value::Object(next),
+                    },
+                ]),
+            }]
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn hospitality_menu_schema() -> Value {
+    serde_json::json!({
+        "type": "object",
+        "title": "Venue menu",
+        "required": ["name", "currency", "sections"],
+        "properties": {
+            "name": { "type": "string", "title": "Menu heading" },
+            "currency": { "type": "string", "title": "Currency code" },
+            "sections": {
+                "type": "array",
+                "title": "Menu sections",
+                "items": {
+                    "type": "object",
+                    "required": ["id", "name", "items"],
+                    "properties": {
+                        "id": { "type": "string", "title": "Section slug" },
+                        "name": { "type": "string", "title": "Section name" },
+                        "description": { "type": ["string", "null"], "title": "Section description" },
+                        "items": {
+                            "type": "array",
+                            "title": "Items",
+                            "items": {
+                                "type": "object",
+                                "required": ["name"],
+                                "properties": {
+                                    "name": { "type": "string", "title": "Item name" },
+                                    "price": { "type": ["string", "null"], "title": "Price" },
+                                    "price_note": { "type": ["string", "null"], "title": "Price note" },
+                                    "description": { "type": ["string", "null"], "title": "Description" },
+                                    "dietary": { "type": "array", "title": "Dietary tags", "items": { "type": "string" } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    })
+}
+
+fn hospitality_data_schema() -> Value {
+    serde_json::json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+            "hospitality_tagline": { "type": ["string", "null"], "title": "Tagline" },
+            "hospitality_description": { "type": ["string", "null"], "title": "Venue description" },
+            "hospitality_category_label": { "type": ["string", "null"], "title": "Category label" },
+            "hospitality_seating_policy": {
+                "type": "string",
+                "enum": ["walk_in_only", "booking_link"],
+                "title": "Seating policy"
+            },
+            "hospitality_booking_url": { "type": ["string", "null"], "format": "uri", "title": "Reservation URL" },
+            "hospitality_venue_accessibility": {
+                "type": "array",
+                "title": "Accessibility notes",
+                "items": { "type": "string" }
+            },
+            "hospitality_hours": {
+                "type": "object",
+                "title": "Regular opening hours",
+                "description": "Monday through Sunday 24-hour HH:MM opening schedule."
+            },
+            "hospitality_holiday_overrides": {
+                "type": "array",
+                "title": "Holiday overrides",
+                "items": {
+                    "type": "object",
+                    "required": ["date", "label"],
+                    "properties": {
+                        "date": { "type": "string", "title": "Date (YYYY-MM-DD)" },
+                        "label": { "type": "string", "title": "Holiday label" },
+                        "closed": { "type": "boolean", "title": "Closed" },
+                        "opens": { "type": ["string", "null"], "title": "Opens (HH:MM)" },
+                        "closes": { "type": ["string", "null"], "title": "Closes (HH:MM)" }
+                    }
+                }
+            },
+            "hospitality_happy_hour": {
+                "type": ["object", "null"],
+                "title": "Happy hour schedule & offers",
+                "properties": {
+                    "days": { "type": "array", "title": "Days", "items": { "type": "string" } },
+                    "start": { "type": "string", "title": "Start (HH:MM)" },
+                    "end": { "type": "string", "title": "End (HH:MM)" },
+                    "offers": { "type": "array", "title": "Offers", "items": { "type": "string" } },
+                    "notes": { "type": ["string", "null"], "title": "Footnotes" }
+                }
+            },
+            "hospitality_menu": hospitality_menu_schema(),
+            "hospitality_routes": {
+                "type": "array",
+                "title": "Published sitemap routes",
+                "items": { "type": "string" }
+            }
+        }
+    })
+}
+
+fn hospitality_ui_sections() -> Vec<PackUiSection> {
+    vec![
+        PackUiSection {
+            id: "venue-copy".to_string(),
+            title: "Venue Copy & Policy".to_string(),
+            description: Some("Edit headline tagline, venue summary, reservations policy, and accessibility notes.".to_string()),
+            data_key: None,
+            order: 10,
+        },
+        PackUiSection {
+            id: "hours".to_string(),
+            title: "Hours & Holidays".to_string(),
+            description: Some("Weekly opening hours and holiday schedule overrides.".to_string()),
+            data_key: Some("hospitality_hours".to_string()),
+            order: 20,
+        },
+        PackUiSection {
+            id: "happy-hour".to_string(),
+            title: "Happy Hour & Promotions".to_string(),
+            description: Some("Advisory compliance checks run in Rust as you edit.".to_string()),
+            data_key: Some("hospitality_happy_hour".to_string()),
+            order: 30,
+        },
+        PackUiSection {
+            id: "menu".to_string(),
+            title: "Menu Sections & Items".to_string(),
+            description: Some("Add, reorder, or edit menu sections, prices, and descriptions.".to_string()),
+            data_key: Some("hospitality_menu".to_string()),
+            order: 40,
+        },
+        PackUiSection {
+            id: "routes".to_string(),
+            title: "Routes & Sitemap".to_string(),
+            description: Some("Routes declared in sitemap generation for the venue.".to_string()),
+            data_key: Some("hospitality_routes".to_string()),
+            order: 50,
+        },
+    ]
+}
+
+fn hospitality_ui_hints() -> Vec<PackUiFieldHint> {
+    vec![
+        PackUiFieldHint {
+            path: "hospitality_tagline".to_string(),
+            section_id: "venue-copy".to_string(),
+            label: "Tagline".to_string(),
+            widget: PackFieldWidget::Text,
+            help_text: Some("Short lead line shown beneath the venue heading.".to_string()),
+            placeholder: Some("Wood-fired kitchen and neighborhood cellar".to_string()),
+            read_only: false,
+            order: 10,
+            options: Vec::new(),
+            add_label: None,
+            item_label_field: None,
+        },
+        PackUiFieldHint {
+            path: "hospitality_description".to_string(),
+            section_id: "venue-copy".to_string(),
+            label: "Venue description".to_string(),
+            widget: PackFieldWidget::Textarea,
+            help_text: Some("Shown in the hero intro and default meta description fallback.".to_string()),
+            placeholder: None,
+            read_only: false,
+            order: 20,
+            options: Vec::new(),
+            add_label: None,
+            item_label_field: None,
+        },
+        PackUiFieldHint {
+            path: "hospitality_category_label".to_string(),
+            section_id: "venue-copy".to_string(),
+            label: "Category label".to_string(),
+            widget: PackFieldWidget::Text,
+            help_text: None,
+            placeholder: Some("Neighborhood Tavern".to_string()),
+            read_only: false,
+            order: 30,
+            options: Vec::new(),
+            add_label: None,
+            item_label_field: None,
+        },
+        PackUiFieldHint {
+            path: "hospitality_seating_policy".to_string(),
+            section_id: "venue-copy".to_string(),
+            label: "Seating policy".to_string(),
+            widget: PackFieldWidget::Select,
+            help_text: Some("Controls the Reservations paragraph copy.".to_string()),
+            placeholder: None,
+            read_only: false,
+            order: 40,
+            options: vec![
+                PackSelectOption {
+                    value: "walk_in_only".to_string(),
+                    label: "Walk-in only".to_string(),
+                    description: None,
+                },
+                PackSelectOption {
+                    value: "booking_link".to_string(),
+                    label: "External booking link / phone".to_string(),
+                    description: None,
+                },
+            ],
+            add_label: None,
+            item_label_field: None,
+        },
+        PackUiFieldHint {
+            path: "hospitality_booking_url".to_string(),
+            section_id: "venue-copy".to_string(),
+            label: "Reservation URL".to_string(),
+            widget: PackFieldWidget::Url,
+            help_text: Some("Used when seating policy allows online reservations.".to_string()),
+            placeholder: Some("https://reservations.example/venue".to_string()),
+            read_only: false,
+            order: 50,
+            options: Vec::new(),
+            add_label: None,
+            item_label_field: None,
+        },
+        PackUiFieldHint {
+            path: "hospitality_venue_accessibility".to_string(),
+            section_id: "venue-copy".to_string(),
+            label: "Accessibility notes".to_string(),
+            widget: PackFieldWidget::Collection,
+            help_text: Some("Published in the Hours & location card.".to_string()),
+            placeholder: None,
+            read_only: false,
+            order: 60,
+            options: Vec::new(),
+            add_label: Some("Add accessibility note".to_string()),
+            item_label_field: None,
+        },
+        PackUiFieldHint {
+            path: "hospitality_hours".to_string(),
+            section_id: "hours".to_string(),
+            label: "Weekly opening hours".to_string(),
+            widget: PackFieldWidget::Schedule,
+            help_text: Some("Updates the semantic hours table and OpeningHoursSpecification JSON-LD.".to_string()),
+            placeholder: None,
+            read_only: false,
+            order: 10,
+            options: Vec::new(),
+            add_label: None,
+            item_label_field: None,
+        },
+        PackUiFieldHint {
+            path: "hospitality_holiday_overrides".to_string(),
+            section_id: "hours".to_string(),
+            label: "Holiday overrides".to_string(),
+            widget: PackFieldWidget::Collection,
+            help_text: None,
+            placeholder: None,
+            read_only: false,
+            order: 20,
+            options: Vec::new(),
+            add_label: Some("Add holiday override".to_string()),
+            item_label_field: Some("label".to_string()),
+        },
+        PackUiFieldHint {
+            path: "hospitality_happy_hour.start".to_string(),
+            section_id: "happy-hour".to_string(),
+            label: "Happy hour start (HH:MM)".to_string(),
+            widget: PackFieldWidget::Text,
+            help_text: Some("24-hour HH:MM start time.".to_string()),
+            placeholder: Some("16:00".to_string()),
+            read_only: false,
+            order: 10,
+            options: Vec::new(),
+            add_label: None,
+            item_label_field: None,
+        },
+        PackUiFieldHint {
+            path: "hospitality_happy_hour.end".to_string(),
+            section_id: "happy-hour".to_string(),
+            label: "Happy hour end (HH:MM)".to_string(),
+            widget: PackFieldWidget::Text,
+            help_text: Some("24-hour HH:MM end time (advisory check flags 21:00–05:59).".to_string()),
+            placeholder: Some("18:30".to_string()),
+            read_only: false,
+            order: 20,
+            options: Vec::new(),
+            add_label: None,
+            item_label_field: None,
+        },
+        PackUiFieldHint {
+            path: "hospitality_happy_hour.offers".to_string(),
+            section_id: "happy-hour".to_string(),
+            label: "Happy hour offers".to_string(),
+            widget: PackFieldWidget::Collection,
+            help_text: Some("Advisory compliance checks keep final human sign-off for real alcohol copy.".to_string()),
+            placeholder: None,
+            read_only: false,
+            order: 30,
+            options: Vec::new(),
+            add_label: Some("Add happy hour offer".to_string()),
+            item_label_field: None,
+        },
+        PackUiFieldHint {
+            path: "hospitality_happy_hour.notes".to_string(),
+            section_id: "happy-hour".to_string(),
+            label: "Happy hour notes".to_string(),
+            widget: PackFieldWidget::Textarea,
+            help_text: None,
+            placeholder: None,
+            read_only: false,
+            order: 40,
+            options: Vec::new(),
+            add_label: None,
+            item_label_field: None,
+        },
+        PackUiFieldHint {
+            path: "hospitality_menu.name".to_string(),
+            section_id: "menu".to_string(),
+            label: "Menu heading".to_string(),
+            widget: PackFieldWidget::Text,
+            help_text: None,
+            placeholder: Some("Dinner Menu".to_string()),
+            read_only: false,
+            order: 10,
+            options: Vec::new(),
+            add_label: None,
+            item_label_field: None,
+        },
+        PackUiFieldHint {
+            path: "hospitality_menu.currency".to_string(),
+            section_id: "menu".to_string(),
+            label: "Currency".to_string(),
+            widget: PackFieldWidget::Text,
+            help_text: Some("ISO 4217 currency code (e.g. USD).".to_string()),
+            placeholder: Some("USD".to_string()),
+            read_only: false,
+            order: 20,
+            options: Vec::new(),
+            add_label: None,
+            item_label_field: None,
+        },
+        PackUiFieldHint {
+            path: "hospitality_menu.sections".to_string(),
+            section_id: "menu".to_string(),
+            label: "Menu sections".to_string(),
+            widget: PackFieldWidget::Collection,
+            help_text: Some("Updates the menu DOM and Menu/MenuSection/MenuItem JSON-LD.".to_string()),
+            placeholder: None,
+            read_only: false,
+            order: 30,
+            options: Vec::new(),
+            add_label: Some("Add menu section".to_string()),
+            item_label_field: Some("name".to_string()),
+        },
+        PackUiFieldHint {
+            path: "hospitality_routes".to_string(),
+            section_id: "routes".to_string(),
+            label: "Sitemap routes".to_string(),
+            widget: PackFieldWidget::Collection,
+            help_text: Some("Static routes advertised in sitemap.xml.".to_string()),
+            placeholder: None,
+            read_only: false,
+            order: 10,
+            options: Vec::new(),
+            add_label: Some("Add route".to_string()),
+            item_label_field: None,
+        },
+    ]
+}
+
+fn hospitality_routes() -> Vec<PackRouteDescriptor> {
+    vec![
+        PackRouteDescriptor {
+            path: "/".to_string(),
+            page_id: "index".to_string(),
+            title: "Home (Hours, Happy Hour & Menu)".to_string(),
+            description: Some("Primary venue page with semantic hours, happy hour, and menu JSON-LD.".to_string()),
+            editable: true,
+        },
+        PackRouteDescriptor {
+            path: "/404".to_string(),
+            page_id: "not-found".to_string(),
+            title: "Not Found".to_string(),
+            description: Some("Custom 404 fallback page.".to_string()),
+            editable: true,
+        },
+    ]
 }
 
 // ---------- CSS Rules ----------
@@ -2786,5 +3541,45 @@ mod tests {
             !p_children.iter().any(|n| matches!(n, Node::Element { tag, .. } if tag == "h1" || tag == "h2" || tag == "h3" || tag == "h4" || tag == "h5" || tag == "h6")),
             "noscript must not contain headings"
         );
+    }
+
+    #[test]
+    fn hospitality_descriptor_and_transform_ir_sync_menu_hours_and_quick_fixes() {
+        let plugin = HospitalityPlugin;
+        let desc = plugin.descriptor();
+        assert_eq!(desc.id, "hospitality");
+        assert!(desc.schema.is_some());
+        assert!(desc.sections.iter().any(|s| s.id == "menu"));
+        assert!(desc.ui_hints.iter().any(|h| h.path == "hospitality_menu.sections"));
+        assert!(desc.routes.iter().any(|r| r.page_id == "index"));
+        assert_eq!(desc.migrations.len(), 1);
+
+        let raw: Value = serde_json::from_str(include_str!("../../demo/venue.json")).unwrap();
+        let mut doc = plugin.transform_input(&raw).unwrap();
+        assert!(doc.data.contains_key("hospitality_menu"));
+        assert!(doc.data.contains_key("hospitality_hours"));
+        assert!(doc.data.contains_key("hospitality_happy_hour"));
+
+        // Edit menu + happy hour through doc.data and run transform_ir.
+        let mut menu = doc.data["hospitality_menu"].clone();
+        menu["name"] = Value::String("Updated Hearth Menu".to_string());
+        doc.data.insert("hospitality_menu".to_string(), menu);
+
+        let mut hh = doc.data["hospitality_happy_hour"].clone();
+        hh["end"] = Value::String("22:30".to_string());
+        doc.data.insert("hospitality_happy_hour".to_string(), hh);
+
+        plugin.transform_ir(&mut doc).unwrap();
+        let ld = &doc.pages[0].json_ld[0].data;
+        assert_eq!(ld["hasMenu"]["name"], "Updated Hearth Menu");
+
+        let diags = plugin.lint(&doc, None);
+        let late_end = diags
+            .iter()
+            .find(|d| d.rule == "happy_hour_late_end")
+            .expect("late happy hour end diagnostic");
+        assert_eq!(late_end.path, "hospitality_happy_hour.end");
+        assert!(!late_end.quick_fixes.is_empty());
+        assert_eq!(late_end.quick_fixes[0].id, "clamp-happy-hour-end");
     }
 }

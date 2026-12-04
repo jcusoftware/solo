@@ -22,6 +22,7 @@ use sws_ir::edit::{
     checked_output, parse_and_validate_lossless, parse_batch,
 };
 use sws_ir::{DesignTokens, Node, Page, RoutePattern, SiteDocument, validate_ir};
+use sws_plugin::{PluginDiagnostic, PluginRegistry};
 
 #[derive(Debug, Serialize)]
 struct HistorySummary {
@@ -123,6 +124,7 @@ struct DiagnosticsOutput {
     valid: bool,
     ir_errors: Vec<SerializableIrError>,
     diagnostics: Vec<CompilerDiagnostic>,
+    plugin_diagnostics: Vec<PluginDiagnostic>,
     contrast: Vec<ContrastCheckResult>,
 }
 
@@ -133,6 +135,7 @@ struct DispatchOutput {
     history: HistorySummary,
     preview_delta: PreviewDelta,
     diagnostics: Vec<CompilerDiagnostic>,
+    plugin_diagnostics: Vec<PluginDiagnostic>,
     contrast: Vec<ContrastCheckResult>,
 }
 
@@ -144,6 +147,7 @@ struct StepOutput {
     history: HistorySummary,
     preview_delta: Option<PreviewDelta>,
     diagnostics: Vec<CompilerDiagnostic>,
+    plugin_diagnostics: Vec<PluginDiagnostic>,
     contrast: Vec<ContrastCheckResult>,
 }
 
@@ -181,6 +185,17 @@ pub struct EditingSessionCore {
     revision: u64,
     ephemeral_tokens: Option<TokenOverrides>,
     preview_cache: PreviewSessionCache,
+    registry: PluginRegistry,
+}
+
+fn default_registry() -> Result<PluginRegistry, String> {
+    #[allow(unused_mut)]
+    let mut registry = PluginRegistry::new();
+    #[cfg(feature = "pack-hospitality")]
+    registry
+        .register(Box::new(sws_pack_hospitality::compiler::HospitalityPlugin))
+        .map_err(|e| format!("plugin_init: {e}"))?;
+    Ok(registry)
 }
 
 impl EditingSessionCore {
@@ -195,6 +210,7 @@ impl EditingSessionCore {
             .map(|p| p.id.clone())
             .ok_or_else(|| "invalid_document: document has no pages".to_string())?;
         let history = History::new(doc).map_err(|e| e.to_string())?;
+        let registry = default_registry()?;
         Ok(Self {
             history,
             active_page_id,
@@ -202,11 +218,35 @@ impl EditingSessionCore {
             revision: 0,
             ephemeral_tokens: None,
             preview_cache: PreviewSessionCache::default(),
+            registry,
         })
     }
 
     fn doc(&self) -> &SiteDocument {
         self.history.document()
+    }
+
+    /// Return a cloned working document with registered pack IR transforms
+    /// applied (so live preview and production compile reflect pack `doc.data`
+    /// edits without mutating undo/redo snapshots).
+    fn effective_doc(&self) -> Result<SiteDocument, String> {
+        let mut doc = self.doc().clone();
+        if !self.registry.list().is_empty() {
+            self.registry
+                .apply_transforms(&mut doc)
+                .map_err(|e| format!("plugin_transform: {e}"))?;
+        }
+        Ok(doc)
+    }
+
+    /// Serializable capability descriptors for all statically linked packs.
+    pub fn pack_descriptors_json(&self) -> Result<String, String> {
+        serialize(&self.registry.descriptors())
+    }
+
+    /// Current `doc.data` map edited by pack/schema-driven inspector fields.
+    pub fn get_data_json(&self) -> Result<String, String> {
+        serialize(&self.doc().data)
     }
 
     fn history_summary(&self) -> HistorySummary {
@@ -318,18 +358,23 @@ impl EditingSessionCore {
         })
     }
 
-    /// Full IR + WCAG 2.2 AA diagnostics and contrast results for the committed document.
+    /// Full IR + WCAG 2.2 AA + pack diagnostics and contrast results for the committed document.
     pub fn diagnostics_json(&self) -> Result<String, String> {
-        let doc = self.doc();
-        let ir_errors: Vec<SerializableIrError> = validate_ir(doc)
+        let doc = self.effective_doc()?;
+        let ir_errors: Vec<SerializableIrError> = validate_ir(&doc)
             .into_iter()
             .map(|e| SerializableIrError {
                 path: e.path,
                 message: e.message,
             })
             .collect();
-        let diagnostics =
-            check_site_diagnostics(doc, None, None, &CompileOptions::default());
+        let diagnostics = check_site_diagnostics(
+            &doc,
+            None,
+            Some(&self.registry),
+            &CompileOptions::default(),
+        );
+        let plugin_diagnostics = self.registry.collect_diagnostics(&doc, None);
         let contrast = evaluate_contrast_pairs(&doc.tokens);
         let has_error = diagnostics
             .iter()
@@ -338,6 +383,7 @@ impl EditingSessionCore {
             valid: ir_errors.is_empty() && !has_error,
             ir_errors,
             diagnostics,
+            plugin_diagnostics,
             contrast,
         })
     }
@@ -346,13 +392,10 @@ impl EditingSessionCore {
     /// the incremental delta cache.
     pub fn render_preview_page_json(&mut self, page_id: Option<&str>) -> Result<String, String> {
         let target_id = page_id.unwrap_or(&self.active_page_id).to_string();
-        let _ = find_page(self.doc(), &target_id)?;
+        let doc = self.effective_doc()?;
+        let _ = find_page(&doc, &target_id)?;
         self.active_page_id = target_id.clone();
-        let snap = render_preview_page(
-            self.history.document(),
-            &target_id,
-            &mut self.preview_cache,
-        )?;
+        let snap = render_preview_page(&doc, &target_id, &mut self.preview_cache)?;
         serialize(&snap)
     }
 
@@ -370,19 +413,22 @@ impl EditingSessionCore {
         self.revision += 1;
         self.ensure_valid_active_page();
         self.reconcile_selection();
+        let eff_doc = self.effective_doc()?;
         let preview_delta = compute_preview_delta(
-            self.history.document(),
+            &eff_doc,
             &self.active_page_id,
             &tx.touched,
             &mut self.preview_cache,
         )?;
-        let (diagnostics, contrast) = self.diagnostics_after_delta(&preview_delta);
+        let (diagnostics, plugin_diagnostics, contrast) =
+            self.diagnostics_after_delta(&eff_doc, &preview_delta);
         Ok(DispatchOutput {
             revision: self.revision,
             transaction: tx,
             history: self.history_summary(),
             preview_delta,
             diagnostics,
+            plugin_diagnostics,
             contrast,
         })
     }
@@ -390,6 +436,7 @@ impl EditingSessionCore {
     /// Revert the latest undo step and emit the corresponding preview delta.
     pub fn undo_json(&mut self) -> Result<String, String> {
         let Some(tx) = self.history.undo().map_err(|e| e.to_string())? else {
+            let eff_doc = self.effective_doc()?;
             return serialize(&StepOutput {
                 changed: false,
                 revision: self.revision,
@@ -397,25 +444,28 @@ impl EditingSessionCore {
                 history: self.history_summary(),
                 preview_delta: None,
                 diagnostics: check_site_diagnostics(
-                    self.doc(),
+                    &eff_doc,
                     None,
-                    None,
+                    Some(&self.registry),
                     &CompileOptions::default(),
                 ),
-                contrast: evaluate_contrast_pairs(&self.doc().tokens),
+                plugin_diagnostics: self.registry.collect_diagnostics(&eff_doc, None),
+                contrast: evaluate_contrast_pairs(&eff_doc.tokens),
             });
         };
         self.ephemeral_tokens = None;
         self.revision += 1;
         self.ensure_valid_active_page();
         self.reconcile_selection();
+        let eff_doc = self.effective_doc()?;
         let preview_delta = compute_preview_delta(
-            self.history.document(),
+            &eff_doc,
             &self.active_page_id,
             &tx.touched,
             &mut self.preview_cache,
         )?;
-        let (diagnostics, contrast) = self.diagnostics_after_delta(&preview_delta);
+        let (diagnostics, plugin_diagnostics, contrast) =
+            self.diagnostics_after_delta(&eff_doc, &preview_delta);
         serialize(&StepOutput {
             changed: true,
             revision: self.revision,
@@ -423,6 +473,7 @@ impl EditingSessionCore {
             history: self.history_summary(),
             preview_delta: Some(preview_delta),
             diagnostics,
+            plugin_diagnostics,
             contrast,
         })
     }
@@ -430,6 +481,7 @@ impl EditingSessionCore {
     /// Re-apply the latest undone step and emit the corresponding preview delta.
     pub fn redo_json(&mut self) -> Result<String, String> {
         let Some(tx) = self.history.redo().map_err(|e| e.to_string())? else {
+            let eff_doc = self.effective_doc()?;
             return serialize(&StepOutput {
                 changed: false,
                 revision: self.revision,
@@ -437,25 +489,28 @@ impl EditingSessionCore {
                 history: self.history_summary(),
                 preview_delta: None,
                 diagnostics: check_site_diagnostics(
-                    self.doc(),
+                    &eff_doc,
                     None,
-                    None,
+                    Some(&self.registry),
                     &CompileOptions::default(),
                 ),
-                contrast: evaluate_contrast_pairs(&self.doc().tokens),
+                plugin_diagnostics: self.registry.collect_diagnostics(&eff_doc, None),
+                contrast: evaluate_contrast_pairs(&eff_doc.tokens),
             });
         };
         self.ephemeral_tokens = None;
         self.revision += 1;
         self.ensure_valid_active_page();
         self.reconcile_selection();
+        let eff_doc = self.effective_doc()?;
         let preview_delta = compute_preview_delta(
-            self.history.document(),
+            &eff_doc,
             &self.active_page_id,
             &tx.touched,
             &mut self.preview_cache,
         )?;
-        let (diagnostics, contrast) = self.diagnostics_after_delta(&preview_delta);
+        let (diagnostics, plugin_diagnostics, contrast) =
+            self.diagnostics_after_delta(&eff_doc, &preview_delta);
         serialize(&StepOutput {
             changed: true,
             revision: self.revision,
@@ -463,6 +518,7 @@ impl EditingSessionCore {
             history: self.history_summary(),
             preview_delta: Some(preview_delta),
             diagnostics,
+            plugin_diagnostics,
             contrast,
         })
     }
@@ -521,6 +577,7 @@ impl EditingSessionCore {
                 history: self.history_summary(),
                 preview_delta: None,
                 diagnostics: check_token_diagnostics(&self.doc().tokens),
+                plugin_diagnostics: Vec::new(),
                 contrast: evaluate_contrast_pairs(&self.doc().tokens),
             });
         };
@@ -580,6 +637,7 @@ impl EditingSessionCore {
                 history: self.history_summary(),
                 preview_delta: None,
                 diagnostics: check_token_diagnostics(&self.doc().tokens),
+                plugin_diagnostics: Vec::new(),
                 contrast: evaluate_contrast_pairs(&self.doc().tokens),
             });
         }
@@ -598,6 +656,7 @@ impl EditingSessionCore {
             history: out.history,
             preview_delta: Some(out.preview_delta),
             diagnostics: out.diagnostics,
+            plugin_diagnostics: out.plugin_diagnostics,
             contrast: out.contrast,
         })
     }
@@ -611,9 +670,13 @@ impl EditingSessionCore {
     /// Compile the committed document to production static files (zero `uid`
     /// or `data-sws-*` preview instrumentation).
     pub fn compile_production_json(&self) -> Result<String, String> {
-        let compiled =
-            sws_compiler::compile_site(self.doc(), None, &CompileOptions::default())
-                .map_err(|e| format!("compilation failed: {e}"))?;
+        let eff_doc = self.effective_doc()?;
+        let compiled = sws_compiler::compile_site(
+            &eff_doc,
+            Some(&self.registry),
+            &CompileOptions::default(),
+        )
+        .map_err(|e| format!("compilation failed: {e}"))?;
         serialize(&CompileProductionOutput {
             files: compiled.files,
             diagnostics: compiled.diagnostics,
@@ -640,18 +703,29 @@ impl EditingSessionCore {
 
     fn diagnostics_after_delta(
         &self,
+        eff_doc: &SiteDocument,
         delta: &PreviewDelta,
-    ) -> (Vec<CompilerDiagnostic>, Vec<ContrastCheckResult>) {
-        let doc = self.doc();
-        let contrast = evaluate_contrast_pairs(&doc.tokens);
-        let diagnostics = if matches!(delta.kind, PreviewDeltaKind::TokensOnly)
-            && delta.token_css.is_some()
-        {
-            check_token_diagnostics(&doc.tokens)
-        } else {
-            check_site_diagnostics(doc, None, None, &CompileOptions::default())
-        };
-        (diagnostics, contrast)
+    ) -> (
+        Vec<CompilerDiagnostic>,
+        Vec<PluginDiagnostic>,
+        Vec<ContrastCheckResult>,
+    ) {
+        let contrast = evaluate_contrast_pairs(&eff_doc.tokens);
+        if matches!(delta.kind, PreviewDeltaKind::TokensOnly) && delta.token_css.is_some() {
+            return (
+                check_token_diagnostics(&eff_doc.tokens),
+                Vec::new(),
+                contrast,
+            );
+        }
+        let diagnostics = check_site_diagnostics(
+            eff_doc,
+            None,
+            Some(&self.registry),
+            &CompileOptions::default(),
+        );
+        let plugin_diagnostics = self.registry.collect_diagnostics(eff_doc, None);
+        (diagnostics, plugin_diagnostics, contrast)
     }
 }
 
@@ -1055,5 +1129,83 @@ mod tests {
         assert_eq!(session.export_ir_json().unwrap(), base_ir);
         let redo_res: Value = serde_json::from_str(&session.redo_json().unwrap()).unwrap();
         assert_eq!(redo_res["changed"], true);
+    }
+
+    #[cfg(feature = "pack-hospitality")]
+    #[test]
+    fn hospitality_pack_session_syncs_menu_and_applies_quick_fixes() {
+        use sws_ir::edit::{EditOptions, upgrade_json};
+        use sws_plugin::SwsPlugin;
+
+        let raw: Value = serde_json::from_str(include_str!(
+            "../../../packs/hospitality/demo/venue.json"
+        ))
+        .unwrap();
+        let plugin = sws_pack_hospitality::compiler::HospitalityPlugin;
+        let doc = plugin.transform_input(&raw).unwrap();
+        let doc_json = serde_json::to_string(&doc).unwrap();
+        let upgraded = upgrade_json(&doc_json, EditOptions::default()).unwrap();
+
+        let mut session = EditingSessionCore::open(&upgraded.document).unwrap();
+        let descriptors: Value =
+            serde_json::from_str(&session.pack_descriptors_json().unwrap()).unwrap();
+        assert_eq!(descriptors.as_array().unwrap().len(), 1);
+        assert_eq!(descriptors[0]["id"], "hospitality");
+
+        let data: Value = serde_json::from_str(&session.get_data_json().unwrap()).unwrap();
+        let mut menu = data["hospitality_menu"].clone();
+        menu["name"] = json!("Hearth Seasonal Menu");
+        let mut hh = data["hospitality_happy_hour"].clone();
+        hh["end"] = json!("22:30");
+
+        let batch = json!({
+            "version": 1,
+            "commands": [
+                { "op": "set_data_value", "key": "hospitality_menu", "value": menu },
+                { "op": "set_data_value", "key": "hospitality_happy_hour", "value": hh }
+            ]
+        })
+        .to_string();
+        let dispatched: Value =
+            serde_json::from_str(&session.dispatch_batch_json(&batch).unwrap()).unwrap();
+        assert!(
+            dispatched["preview_delta"]["full_body_html"]
+                .as_str()
+                .unwrap()
+                .contains("Hearth Seasonal Menu")
+        );
+
+        let late_diag = dispatched["plugin_diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["rule"] == "happy_hour_late_end")
+            .expect("expected happy_hour_late_end advisory diagnostic");
+        let fix_batch = late_diag["quick_fixes"][0]["commands"].to_string();
+        let fixed: Value =
+            serde_json::from_str(&session.dispatch_batch_json(&fix_batch).unwrap()).unwrap();
+        assert!(
+            !fixed["plugin_diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["rule"] == "happy_hour_late_end")
+        );
+
+        let prod: Value =
+            serde_json::from_str(&session.compile_production_json().unwrap()).unwrap();
+        let html = prod["files"]["index.html"].as_str().unwrap();
+        assert!(html.contains("Hearth Seasonal Menu"));
+        assert!(!html.contains("data-sws-"));
+
+        // Undo quick fix restores 22:30 diagnostic cleanly.
+        let undone: Value = serde_json::from_str(&session.undo_json().unwrap()).unwrap();
+        assert!(
+            undone["plugin_diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["rule"] == "happy_hour_late_end")
+        );
     }
 }

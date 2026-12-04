@@ -976,6 +976,7 @@ mod tests {
                 path: "$".to_string(),
                 message: "Advisory check".to_string(),
                 citation: None,
+                quick_fixes: Vec::new(),
             }]
         }
     }
@@ -1110,6 +1111,7 @@ mod tests {
                     path: "components.contributed-card".to_string(),
                     message: "contributed component reached the compiler".to_string(),
                     citation: None,
+                    quick_fixes: Vec::new(),
                 });
             }
             if doc.forms.contains_key("contributed-contact") {
@@ -1120,6 +1122,7 @@ mod tests {
                     path: "forms.contributed-contact".to_string(),
                     message: "contributed form schema reached the compiler".to_string(),
                     citation: None,
+                    quick_fixes: Vec::new(),
                 });
             }
             out

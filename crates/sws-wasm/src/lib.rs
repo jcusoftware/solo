@@ -342,6 +342,14 @@ impl WasmEditingSession {
         map_js_err(self.core()?.diagnostics_json())
     }
 
+    pub fn get_pack_descriptors(&self) -> Result<String, JsValue> {
+        map_js_err(self.core()?.pack_descriptors_json())
+    }
+
+    pub fn get_data(&self) -> Result<String, JsValue> {
+        map_js_err(self.core()?.get_data_json())
+    }
+
     pub fn render_preview_page(&mut self, page_id: Option<String>) -> Result<String, JsValue> {
         map_js_err(self.core_mut()?.render_preview_page_json(page_id.as_deref()))
     }

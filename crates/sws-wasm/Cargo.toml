@@ -11,6 +11,10 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = []
+pack-hospitality = ["dep:sws-pack-hospitality"]
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -19,3 +23,4 @@ sws-ir = { path = "../sws-ir" }
 sws-css = { path = "../sws-css" }
 sws-compiler = { path = "../sws-compiler" }
 sws-plugin = { path = "../sws-plugin" }
+sws-pack-hospitality = { path = "../../packs/hospitality/crate", optional = true }
