@@ -164,8 +164,7 @@ pub fn cmd_init_with_template(
     hooks: bool,
     ci: Option<&str>,
 ) -> Result<(), String> {
-    let mut static_only = false;
-    let (manifest_name, manifest_json) = match pack {
+    let (manifest_name, manifest_json, static_only) = match pack {
         #[cfg(feature = "pack-hospitality")]
         Some("hospitality") => {
             if template.is_some() {
@@ -174,7 +173,7 @@ pub fn cmd_init_with_template(
             let venue = starter_hospitality_venue();
             let json = serde_json::to_string_pretty(&venue)
                 .map_err(|e| format!("failed to serialize starter venue manifest: {e}"))?;
-            ("venue.json", format!("{json}\n"))
+            ("venue.json", format!("{json}\n"), false)
         }
         #[cfg(not(feature = "pack-hospitality"))]
         Some("hospitality") => {
@@ -198,10 +197,10 @@ pub fn cmd_init_with_template(
                     ids.join(", ")
                 )
             })?;
-            static_only = !site_requires_worker(&doc);
+            let is_static_only = !site_requires_worker(&doc);
             let json = serde_json::to_string_pretty(&doc)
                 .map_err(|e| format!("failed to serialize starter site IR: {e}"))?;
-            ("site.ir.json", format!("{json}\n"))
+            ("site.ir.json", format!("{json}\n"), is_static_only)
         }
         Some(other) => {
             return Err(format!(

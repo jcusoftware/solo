@@ -165,6 +165,19 @@ fn batches(doc: &Value) -> Vec<Value> {
             { "op": "set_classes", "uid": section, "classes": ["a", "b"] },
             { "op": "set_style_refs", "uid": section, "style_refs": ["r1", "r2"] }
         ] }),
+        json!({ "version": 1, "commands": [
+            { "op": "upsert_media_asset", "asset": {
+                "id": "hero",
+                "src": "/assets/hero.png",
+                "content_type": "image/png",
+                "bytes": 1024,
+                "width": 800,
+                "height": 600,
+                "alt": "Hero image",
+                "decorative": false
+            } },
+            { "op": "remove_media_asset", "id": "hero" }
+        ] }),
     ]
 }
 
@@ -208,7 +221,7 @@ fn batches_transactions_and_inverses_from_the_reducer_validate() {
         })
         .collect();
     assert_eq!(ops, schema_ops, "ops exercised vs ops in the schema");
-    assert_eq!(schema_ops.len(), 22);
+    assert_eq!(schema_ops.len(), 24);
 }
 
 #[test]

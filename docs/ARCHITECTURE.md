@@ -398,6 +398,7 @@ Implemented in `crates/sws-worker-studio/src/publish/` (pure: `job.rs` state mac
 
 - File saves are explicit. `Saved to file` appears only after a successful write, `Synced to Studio` only after the revision is acknowledged, and queued edits are neither (#75, #77). Automatic browser draft recovery is deferred until tested.
 - Local IR open and edit work without a Studio account (#75). `solo export` output runs with no Studio dependency (#79, #82: verified via `solo export --verify` and `npm run test:export:verify`), supports opt-in `.githooks/pre-commit`, `.github/workflows/deploy.yml`, and `--static` Wrangler config (#191), and enforces Wasm, frontend bundle, startup, and permissive license budgets (`npm run check:budgets`, `npm run check:licenses`, #81). GitOps uses a verified downloadable export (`docs/GITOPS_EXPORT.md`, #80). GitHub PR creation, `repository_dispatch` and automated production deployment are out of scope for v0.3.
+- Built-in 10-starter catalog (`crates/sws-compiler/src/starters.rs`, #97), self-hosted OFL-1.1 WOFF2 font catalog (`core/fonts/manifest.json`, #98), and `#63`-bounded responsive media resizing & crop/focal CSS (`crates/sws-compiler/src/media.rs`, `crates/sws-cli/src/media.rs`, #99) operate strictly without third-party font or image CDNs.
 - Third-party runtime pack loading is deferred (#73). Statically linked Rust packs, including `packs/hospitality`, cover launch (#74, #78).
 
 ### Phase exits
