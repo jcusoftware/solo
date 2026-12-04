@@ -639,10 +639,10 @@ fn render_sitemap_xml(doc: &SiteDocument) -> String {
         .map(str::to_string)
         .collect();
     for page in &doc.pages {
-        if page.noindex || page.is_not_found {
-            if let RoutePattern::Static { path } = &page.route {
-                excluded.insert(normalize_sitemap_route(path));
-            }
+        if (page.noindex || page.is_not_found)
+            && let RoutePattern::Static { path } = &page.route
+        {
+            excluded.insert(normalize_sitemap_route(path));
         }
     }
 
