@@ -149,6 +149,7 @@ fn full_document() -> SiteDocument {
         canonical: Some("https://example.test/".to_string()),
         noindex: false,
         is_not_found: false,
+        open_graph: None,
         json_ld: vec![JsonLdBlock {
             id: None,
             data: json!({"@type": "Thing"}),
@@ -171,6 +172,7 @@ fn full_document() -> SiteDocument {
         canonical: None,
         noindex: true,
         is_not_found: false,
+        open_graph: None,
         json_ld: vec![],
         scripts: vec![],
         body,

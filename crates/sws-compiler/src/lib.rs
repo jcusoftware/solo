@@ -572,6 +572,7 @@ mod tests {
             canonical: (!is_not_found).then(|| format!("https://acme.example{path}")),
             noindex: is_not_found,
             is_not_found,
+            open_graph: None,
             json_ld: Vec::new(),
             scripts: Vec::new(),
             body: vec![
@@ -650,6 +651,7 @@ mod tests {
                 robots_allow: vec!["/".to_string()],
                 robots_disallow: vec!["/api/".to_string()],
                 sitemap_routes: vec!["/".to_string()],
+                redirects: Vec::new(),
             },
             media: BTreeMap::new(),
             scripts: Vec::new(),
@@ -774,6 +776,7 @@ mod tests {
             canonical: None,
             noindex: false,
             is_not_found: false,
+            open_graph: None,
             json_ld: Vec::new(),
             scripts: Vec::new(),
             body: Vec::new(),

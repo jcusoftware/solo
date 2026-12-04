@@ -635,6 +635,7 @@ mod tests {
                     canonical: None,
                     noindex: false,
                     is_not_found: false,
+                    open_graph: None,
                     json_ld: Vec::new(),
                     scripts: Vec::new(),
                     body: Vec::new(),

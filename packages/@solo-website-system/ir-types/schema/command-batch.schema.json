@@ -290,6 +290,103 @@
         },
         {
           "additionalProperties": false,
+          "description": "Rename a page's `id`, `title`, and `route` in place while keeping every body node `uid` unchanged (`#100`).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "new_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "op": {
+              "const": "rename_page",
+              "type": "string"
+            },
+            "route": {
+              "$ref": "#/$defs/RoutePattern"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "new_id",
+            "title",
+            "route"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Update per-page SEO, canonical, noindex, and Open Graph metadata (`#101`).",
+          "properties": {
+            "canonical": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "noindex": {
+              "type": "boolean"
+            },
+            "op": {
+              "const": "set_page_seo",
+              "type": "string"
+            },
+            "open_graph": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PageOpenGraph"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "title",
+            "noindex"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Update site-wide SEO settings, robots rules, sitemap routes, and redirects (`#101`, `#102`).",
+          "properties": {
+            "op": {
+              "const": "set_site_seo",
+              "type": "string"
+            },
+            "seo": {
+              "$ref": "#/$defs/SeoMeta"
+            }
+          },
+          "required": [
+            "op",
+            "seo"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "properties": {
             "container": {
               "$ref": "#/$defs/ContainerRef"
@@ -1055,6 +1152,16 @@
           "default": false,
           "type": "boolean"
         },
+        "open_graph": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PageOpenGraph"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "route": {
           "$ref": "#/$defs/RoutePattern"
         },
@@ -1073,6 +1180,74 @@
         "id",
         "route",
         "title"
+      ],
+      "type": "object"
+    },
+    "PageOpenGraph": {
+      "additionalProperties": false,
+      "description": "Page-level Open Graph and Twitter Card metadata (`#101`).",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "image_alt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "og_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "twitter_card": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RedirectRule": {
+      "additionalProperties": false,
+      "description": "HTTP redirect rule validated at compile time and emitted as `_redirects` (`#102`).",
+      "properties": {
+        "from": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "status": {
+          "default": 301,
+          "maximum": 308,
+          "minimum": 301,
+          "type": "integer"
+        },
+        "to": {
+          "pattern": "^/",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
       ],
       "type": "object"
     },
@@ -1147,6 +1322,54 @@
       "required": [
         "src"
       ],
+      "type": "object"
+    },
+    "SeoMeta": {
+      "additionalProperties": false,
+      "description": "Site-wide SEO, robots.txt, and sitemap configuration.",
+      "properties": {
+        "default_description": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "redirects": {
+          "items": {
+            "$ref": "#/$defs/RedirectRule"
+          },
+          "type": "array"
+        },
+        "robots_allow": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "robots_disallow": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sitemap_routes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title_template": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     }
   },

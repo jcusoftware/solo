@@ -354,6 +354,7 @@ fn each_command_case(doc: &SiteDocument) -> Vec<(&'static str, Command)> {
         canonical: None,
         noindex: false,
         is_not_found: false,
+        open_graph: None,
         json_ld: Vec::new(),
         scripts: Vec::new(),
         body: vec![element("extra.main", "main", vec![text("extra.t", "x")])],
@@ -766,6 +767,7 @@ fn random_page(id: &str) -> crate::types::Page {
         canonical: None,
         noindex: false,
         is_not_found: false,
+        open_graph: None,
         json_ld: Vec::new(),
         scripts: Vec::new(),
         body: vec![element(
@@ -2246,4 +2248,76 @@ fn integers_must_round_trip_exactly_through_f64_fields() {
     pair("4.5").expect("ordinary floats are fine");
     pair("7").expect("small integers round-trip");
     pair("9007199254740992").expect("2^53 is exactly representable");
+}
+
+#[test]
+fn rename_page_and_seo_commands_keep_uids_and_round_trip() {
+    let doc = upgraded();
+    let orig_uid = uid_of(&doc, "pages[0].body[0]");
+    let orig_canonical = canonical_json(&doc);
+    let mut history = History::new(doc).expect("editable history");
+
+    history
+        .apply(&CommandBatch::new(vec![Command::RenamePage {
+            id: "home".to_string(),
+            new_id: "landing".to_string(),
+            title: "Landing Page".to_string(),
+            route: crate::types::RoutePattern::Static {
+                path: "/landing".to_string(),
+            },
+        }]))
+        .expect("rename_page applies");
+    assert_eq!(history.document().pages[0].id, "landing");
+    assert_eq!(uid_of(history.document(), "pages[0].body[0]"), orig_uid);
+
+    history
+        .apply(&CommandBatch::new(vec![Command::SetPageSeo {
+            id: "landing".to_string(),
+            title: "Landing SEO".to_string(),
+            description: Some("Updated SEO description for the landing page.".to_string()),
+            canonical: Some("https://acme.example/landing".to_string()),
+            noindex: false,
+            open_graph: Some(crate::types::PageOpenGraph {
+                title: Some("Landing OG".to_string()),
+                description: None,
+                image: Some("/assets/og.png".to_string()),
+                image_alt: Some("Landing banner".to_string()),
+                og_type: Some("website".to_string()),
+                twitter_card: Some("summary_large_image".to_string()),
+            }),
+        }]))
+        .expect("set_page_seo applies");
+
+    let mut next_seo = history.document().seo.clone();
+    next_seo.redirects.push(crate::types::RedirectRule {
+        from: "/home".to_string(),
+        to: "/landing".to_string(),
+        status: 301,
+    });
+    history
+        .apply(&CommandBatch::new(vec![Command::SetSiteSeo {
+            seo: next_seo,
+        }]))
+        .expect("set_site_seo applies");
+
+    // Reject open redirect in strict reducer mode without mutating history.
+    let mut bad_seo = history.document().seo.clone();
+    bad_seo.redirects.push(crate::types::RedirectRule {
+        from: "/bad".to_string(),
+        to: "//evil.example".to_string(),
+        status: 301,
+    });
+    let err = history
+        .apply(&CommandBatch::new(vec![Command::SetSiteSeo {
+            seo: bad_seo,
+        }]))
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidValue);
+
+    history.undo().expect("undo set_site_seo");
+    history.undo().expect("undo set_page_seo");
+    history.undo().expect("undo rename_page");
+    assert_eq!(canonical_json(history.document()), orig_canonical);
+    history.redo().expect("redo rename_page");
+    assert_eq!(uid_of(history.document(), "pages[0].body[0]"), orig_uid);
 }
