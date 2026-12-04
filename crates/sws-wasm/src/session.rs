@@ -21,7 +21,7 @@ use sws_ir::edit::{
     COMMAND_BATCH_VERSION, Command, CommandBatch, ContainerRef, EditOptions, History, Transaction,
     checked_output, parse_and_validate_lossless, parse_batch,
 };
-use sws_ir::{DesignTokens, Node, Page, RoutePattern, SiteDocument, validate_ir};
+use sws_ir::{DesignTokens, Node, Page, PageOpenGraph, RoutePattern, SeoMeta, SiteDocument, validate_ir};
 use sws_plugin::{PluginDiagnostic, PluginRegistry};
 
 #[derive(Debug, Serialize)]
@@ -166,6 +166,36 @@ struct CompileProductionOutput {
     diagnostics: Vec<CompilerDiagnostic>,
     index_html_bytes: usize,
     styles_css_bytes: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct NavLinkSummary {
+    uid: String,
+    text_uid: Option<String>,
+    label: String,
+    href: String,
+    container_uid: String,
+}
+
+#[derive(Debug, Serialize)]
+struct PageSeoSummary {
+    id: String,
+    title: String,
+    route: RoutePattern,
+    description: Option<String>,
+    canonical: Option<String>,
+    noindex: bool,
+    is_not_found: bool,
+    open_graph: Option<PageOpenGraph>,
+    header_uid: Option<String>,
+    nav_uid: Option<String>,
+    nav_links: Vec<NavLinkSummary>,
+}
+
+#[derive(Debug, Serialize)]
+struct SeoProjectionOutput {
+    seo: SeoMeta,
+    pages: Vec<PageSeoSummary>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -370,6 +400,35 @@ impl EditingSessionCore {
         }))
     }
 
+    /// Return site-wide SEO/robots/redirects plus per-page SEO and `<nav>` link summary (`#100`, `#101`, `#102`).
+    pub fn seo_json(&self) -> Result<String, String> {
+        let doc = self.doc();
+        let pages = doc
+            .pages
+            .iter()
+            .map(|p| {
+                let (header_uid, nav_uid, nav_links) = extract_page_nav_summary(&p.body);
+                PageSeoSummary {
+                    id: p.id.clone(),
+                    title: p.title.clone(),
+                    route: p.route.clone(),
+                    description: p.description.clone(),
+                    canonical: p.canonical.clone(),
+                    noindex: p.noindex,
+                    is_not_found: p.is_not_found,
+                    open_graph: p.open_graph.clone(),
+                    header_uid,
+                    nav_uid,
+                    nav_links,
+                }
+            })
+            .collect();
+        serialize(&SeoProjectionOutput {
+            seo: doc.seo.clone(),
+            pages,
+        })
+    }
+
     /// Full IR + WCAG 2.2 AA + pack diagnostics and contrast results for the committed document.
     pub fn diagnostics_json(&self) -> Result<String, String> {
         let doc = self.effective_doc()?;
@@ -423,6 +482,7 @@ impl EditingSessionCore {
         let tx = self.history.apply(batch).map_err(|e| e.to_string())?;
         self.ephemeral_tokens = None;
         self.revision += 1;
+        self.follow_renamed_active_page(&batch.commands);
         self.ensure_valid_active_page();
         self.reconcile_selection();
         let eff_doc = self.effective_doc()?;
@@ -467,6 +527,7 @@ impl EditingSessionCore {
         };
         self.ephemeral_tokens = None;
         self.revision += 1;
+        self.follow_renamed_active_page(&tx.inverse_batch().commands);
         self.ensure_valid_active_page();
         self.reconcile_selection();
         let eff_doc = self.effective_doc()?;
@@ -512,6 +573,7 @@ impl EditingSessionCore {
         };
         self.ephemeral_tokens = None;
         self.revision += 1;
+        self.follow_renamed_active_page(&tx.forward_batch().commands);
         self.ensure_valid_active_page();
         self.reconcile_selection();
         let eff_doc = self.effective_doc()?;
@@ -697,6 +759,16 @@ impl EditingSessionCore {
         })
     }
 
+    fn follow_renamed_active_page(&mut self, commands: &[Command]) {
+        for cmd in commands {
+            if let Command::RenamePage { id, new_id, .. } = cmd
+                && self.active_page_id == *id
+            {
+                self.active_page_id = new_id.clone();
+            }
+        }
+    }
+
     fn ensure_valid_active_page(&mut self) {
         if !self.doc().pages.iter().any(|p| p.id == self.active_page_id)
             && let Some(first) = self.doc().pages.first()
@@ -750,6 +822,101 @@ fn find_page<'a>(doc: &'a SiteDocument, page_id: &str) -> Result<&'a Page, Strin
         .iter()
         .find(|p| p.id == page_id)
         .ok_or_else(|| format!("not_found: page '{page_id}' not found"))
+}
+
+fn collect_nav_links_in_subtree(
+    nodes: &[Node],
+    in_nav: bool,
+    container_uid: Option<&str>,
+    header_uid: &mut Option<String>,
+    nav_uid: &mut Option<String>,
+    links: &mut Vec<NavLinkSummary>,
+) {
+    for node in nodes {
+        let Node::Element {
+            uid,
+            tag,
+            attrs,
+            children,
+            ..
+        } = node
+        else {
+            continue;
+        };
+        let lower = tag.to_ascii_lowercase();
+        let node_uid = uid.as_deref();
+        if lower == "header" && header_uid.is_none() {
+            *header_uid = node_uid.map(str::to_string);
+        }
+        let now_in_nav = if lower == "nav" {
+            if nav_uid.is_none() {
+                *nav_uid = node_uid.map(str::to_string);
+            }
+            true
+        } else {
+            in_nav
+        };
+        if now_in_nav
+            && lower == "a"
+            && let (Some(a_uid), Some(c_uid)) = (node_uid, container_uid)
+        {
+            let href = attrs.get("href").cloned().unwrap_or_default();
+            let (text_uid, label) = collect_plain_text_and_uid(children);
+            links.push(NavLinkSummary {
+                uid: a_uid.to_string(),
+                text_uid,
+                label,
+                href,
+                container_uid: c_uid.to_string(),
+            });
+            continue;
+        }
+        let next_container = if lower == "nav" || now_in_nav {
+            node_uid.or(container_uid)
+        } else {
+            container_uid
+        };
+        collect_nav_links_in_subtree(
+            children,
+            now_in_nav,
+            next_container,
+            header_uid,
+            nav_uid,
+            links,
+        );
+    }
+}
+
+fn collect_plain_text_and_uid(nodes: &[Node]) -> (Option<String>, String) {
+    let mut text_uid = None;
+    let mut out = String::new();
+    for n in nodes {
+        match n {
+            Node::Text { uid, value } => {
+                if text_uid.is_none() {
+                    text_uid = uid.clone();
+                }
+                out.push_str(value);
+            }
+            Node::Element { children, .. } => {
+                let (cu, cs) = collect_plain_text_and_uid(children);
+                if text_uid.is_none() {
+                    text_uid = cu;
+                }
+                out.push_str(&cs);
+            }
+            _ => {}
+        }
+    }
+    (text_uid, out.trim().to_string())
+}
+
+fn extract_page_nav_summary(nodes: &[Node]) -> (Option<String>, Option<String>, Vec<NavLinkSummary>) {
+    let mut header_uid = None;
+    let mut nav_uid = None;
+    let mut links = Vec::new();
+    collect_nav_links_in_subtree(nodes, false, None, &mut header_uid, &mut nav_uid, &mut links);
+    (header_uid, nav_uid, links)
 }
 
 fn count_nodes(nodes: &[Node]) -> usize {
@@ -1219,5 +1386,61 @@ mod tests {
                 .iter()
                 .any(|d| d["rule"] == "happy_hour_late_end")
         );
+    }
+
+    #[test]
+    fn pages_rename_nav_seo_and_redirects_projection_round_trips() {
+        let base_ir = upgraded_minimal_ir();
+        let mut session = EditingSessionCore::open(&base_ir).unwrap();
+
+        let outline_before: Value = serde_json::from_str(&session.outline_json(None).unwrap()).unwrap();
+        let orig_first_uid = outline_before["nodes"][0]["uid"].as_str().unwrap().to_string();
+
+        // Rename active page in place and check uid stability + active_page_id tracking.
+        let rename_batch = json!({
+            "version": 1,
+            "commands": [
+                {
+                    "op": "rename_page",
+                    "id": "home",
+                    "new_id": "welcome",
+                    "title": "Acme Welcome Page",
+                    "route": { "kind": "static", "path": "/welcome" }
+                },
+                {
+                    "op": "set_page_seo",
+                    "id": "welcome",
+                    "title": "Acme Welcome Page",
+                    "description": "Accessible starter studio website with Open Graph tags.",
+                    "canonical": "https://acme.example/welcome",
+                    "noindex": false,
+                    "open_graph": {
+                        "title": "Acme Welcome OG",
+                        "og_type": "website",
+                        "twitter_card": "summary"
+                    }
+                }
+            ]
+        })
+        .to_string();
+        let _ = session.dispatch_batch_json(&rename_batch).unwrap();
+        let seo_proj: Value = serde_json::from_str(&session.seo_json().unwrap()).unwrap();
+        assert_eq!(seo_proj["pages"][0]["id"], "welcome");
+        assert_eq!(seo_proj["pages"][0]["open_graph"]["title"], "Acme Welcome OG");
+
+        let outline_after: Value = serde_json::from_str(&session.outline_json(None).unwrap()).unwrap();
+        assert_eq!(outline_after["active_page_id"], "welcome");
+        assert_eq!(outline_after["nodes"][0]["uid"], orig_first_uid);
+
+        let prod: Value = serde_json::from_str(&session.compile_production_json().unwrap()).unwrap();
+        assert!(prod["files"]["welcome/index.html"]
+            .as_str()
+            .unwrap()
+            .contains("<meta property=\"og:title\" content=\"Acme Welcome OG\">"));
+
+        let _ = session.undo_json().unwrap();
+        let summary_undone: Value =
+            serde_json::from_str(&session.state_summary_json().unwrap()).unwrap();
+        assert_eq!(summary_undone["active_page_id"], "home");
     }
 }

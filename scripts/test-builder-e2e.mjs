@@ -214,7 +214,7 @@ try {
     assert.equal(await statusPill.textContent(), 'Saved to file');
 
     // WCAG 2.2 AA check via axe-core on all builder tabs.
-    for (const tabId of ['content', 'design', 'node', 'diagnostics']) {
+    for (const tabId of ['content', 'design', 'pages', 'seo', 'media', 'node', 'diagnostics']) {
       await page.locator(`#sws-tab-${tabId}`).click();
       const axeResults = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -447,8 +447,127 @@ try {
       `v0.3.1 Builder WCAG 2.2 AA violations: ${JSON.stringify(builderV031Axe.violations, null, 2)}`,
     );
 
+    // v0.3.2: Pages & Navigation (#100), Breakpoint preview (#100), SEO/Open Graph (#101), Redirects (#102).
+    await page.locator('#sws-tab-pages').click();
+    await page.locator('#sws-new-page-id').fill('about');
+    await page.locator('#sws-new-page-title').fill('About Cedar Roasters');
+    await page.locator('#sws-new-page-path').fill('/about');
+    await page.getByRole('button', { name: 'Create page' }).click();
+    await page.waitForFunction(() => window.__swsBuilder.getState().stateSummary?.active_page_id === 'about');
+    assert.match(await frame.locator('h1').textContent(), /About Cedar Roasters/);
+
+    const aboutBodyUidsBeforeRename = await page.evaluate(() =>
+      (window.__swsBuilder.getState().outline?.nodes || []).map((n) => n.uid),
+    );
+    assert.ok(aboutBodyUidsBeforeRename.length > 0);
+
+    // Rename page in place -> body node uids stay identical + undo/redo preserves exact state.
+    await page.locator('#sws-ren-page-id').fill('story');
+    await page.locator('#sws-ren-page-title').fill('Our Roastery Story');
+    await page.locator('#sws-ren-page-path').fill('/story');
+    await page.getByRole('button', { name: 'Rename page' }).click();
+    await page.waitForFunction(() => window.__swsBuilder.getState().stateSummary?.active_page_id === 'story');
+    const aboutBodyUidsAfterRename = await page.evaluate(() =>
+      (window.__swsBuilder.getState().outline?.nodes || []).map((n) => n.uid),
+    );
+    assert.deepEqual(aboutBodyUidsAfterRename, aboutBodyUidsBeforeRename, 'rename_page must keep stable body node uids');
+
+    // Undo restores 'about', redo re-applies 'story' with identical uids.
+    await page.getByRole('button', { name: /^Undo/ }).click();
+    await page.waitForFunction(() => window.__swsBuilder.getState().stateSummary?.active_page_id === 'about');
+    await page.getByRole('button', { name: /^Redo/ }).click();
+    await page.waitForFunction(() => window.__swsBuilder.getState().stateSummary?.active_page_id === 'story');
+
+    // Reorder page and verify page order updates; delete extra page cleanup tested too after link diagnostics.
+    await page.getByRole('button', { name: 'Move up page story' }).click();
+    await page.waitForFunction(() => window.__swsBuilder.getState().seoState?.pages?.[1]?.id === 'story');
+
+    // Navigation edit: add link to /missing-page -> Rust broken_internal_link warning appears; fix to / -> clears.
+    await page.locator('#sws-add-nav-label').fill('Missing Link');
+    await page.locator('#sws-add-nav-href').fill('/missing-page');
+    await page.getByRole('button', { name: 'Add navigation link' }).click();
+    await page.waitForFunction(() =>
+      window.__swsBuilder.getState().compilerDiagnostics.some((d) => d.code === 'broken_internal_link'),
+    );
+    await page.waitForSelector('#sws-nav-href-1');
+    const navInputsCount = await page.locator('.sws-pages-nav-panel input[id^="sws-nav-href-"]').count();
+    await page.locator(`#sws-nav-href-${navInputsCount - 1}`).fill('/');
+    await page.getByRole('button', { name: 'Update link' }).last().click();
+    await page.waitForFunction(() => {
+      const s = window.__swsBuilder.getState();
+      return !s.compilerDiagnostics.some((d) => d.code === 'broken_internal_link');
+    });
+
+    // Delete moved 'story' page cleanly (leaving home + not-found).
+    await page.getByRole('button', { name: 'Delete page story' }).click();
+    await page.waitForFunction(() =>
+      !window.__swsBuilder.getState().seoState?.pages?.some((p) => p.id === 'story'),
+    );
+
+    // Breakpoint preview toolbar updates iframe width without running any site script.
+    await page.getByRole('button', { name: 'Mobile (375px)' }).click();
+    await page.waitForFunction(() => {
+      const el = document.querySelector('#sws-preview-frame');
+      return el && el.getBoundingClientRect().width <= 375;
+    });
+    await page.getByRole('button', { name: 'Tablet (768px)' }).click();
+    await page.waitForFunction(() => {
+      const el = document.querySelector('#sws-preview-frame');
+      return el && el.getBoundingClientRect().width <= 768 && el.getBoundingClientRect().width > 375;
+    });
+
+    // SEO & Redirects panel (#101, #102).
+    await page.locator('#sws-tab-seo').click();
+    await page.locator('#sws-seo-title').fill('Cedar Roasters — Small-Batch Coffee');
+    await page.locator('#sws-seo-desc').fill('Artisanal small-batch roasted coffee and seasonal espresso service in Arlington.');
+    await page.locator('#sws-og-title').fill('Cedar Roasters OG Title');
+    await page.locator('#sws-og-image').fill('media:sample');
+    await page.locator('#sws-og-image-alt').fill('Espresso bar counter');
+    await page.locator('#sws-twitter-card').selectOption('summary_large_image');
+    await page.getByRole('button', { name: 'Save page SEO' }).click();
+    await page.waitForFunction(() =>
+      window.__swsBuilder.getState().seoState?.pages?.[0]?.open_graph?.title === 'Cedar Roasters OG Title',
+    );
+
+    // Valid redirect emits into _redirects; open redirect & self-loop fail cleanly in Rust role="alert".
+    await page.locator('#sws-redir-from').fill('/legacy-roast');
+    await page.locator('#sws-redir-to').fill('/');
+    await page.getByRole('button', { name: 'Add redirect' }).click();
+    await page.waitForFunction(() =>
+      window.__swsBuilder.getState().seoState?.seo?.redirects?.some((r) => r.from === '/legacy-roast') &&
+      document.querySelector('#sws-redir-from')?.value === '',
+    );
+
+    await page.locator('#sws-redir-from').fill('/open');
+    await page.locator('#sws-redir-to').fill('//evil.example');
+    await page.getByRole('button', { name: 'Add redirect' }).click();
+    await page.locator('.sws-seo-panel [role="alert"]').waitFor({ timeout: 5000 });
+    assert.match(await page.locator('.sws-seo-panel [role="alert"]').textContent(), /open redirect/i);
+
+    await page.locator('#sws-redir-from').fill('/loop');
+    await page.locator('#sws-redir-to').fill('/loop');
+    await page.getByRole('button', { name: 'Add redirect' }).click();
+    assert.match(await page.locator('.sws-seo-panel [role="alert"]').textContent(), /loop/i);
+
+    const compiledV032 = await page.evaluate(() => window.__swsBuilder.compileProduction());
+    assert.match(compiledV032.files['index.html'], /<meta property="og:title" content="Cedar Roasters OG Title">/);
+    assert.match(compiledV032.files['index.html'], /<meta name="twitter:card" content="summary_large_image">/);
+    assert.match(compiledV032.files['_redirects'], /\/legacy-roast \/ 301/);
+
+    const builderV032Axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .exclude('#sws-preview-frame')
+      .analyze();
+    assert.equal(
+      builderV032Axe.violations.length,
+      0,
+      `v0.3.2 Builder WCAG 2.2 AA violations: ${JSON.stringify(builderV032Axe.violations, null, 2)}`,
+    );
+
+    await page.getByRole('button', { name: 'Desktop (100%)' }).click();
+
     assert.deepEqual(pageErrors, []);
-    console.log('test-builder: ALL WCAG 2.2 AA, Canvas Isolation, Hospitality Editing, CLI/MCP Round-Trip, Starters, Fonts & Media checks PASSED');
+    console.log('test-builder: ALL WCAG 2.2 AA, Canvas Isolation, Hospitality Editing, CLI/MCP Round-Trip, Starters, Fonts, Media, Pages/Nav/Breakpoints & SEO/Redirects checks PASSED');
   } finally {
     await browser.close();
     server.close();
