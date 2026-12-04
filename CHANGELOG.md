@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-03
+
+### Added
+
+- Starter template gallery of 10 strictly fictional fixtures shared between `solo init --template <id>` (`solo init --list-templates`) and the Builder **New from template** gallery (`crates/sws-compiler/src/starters.rs`, `core/starters/checksums.json`, `npm run starters:check`, `npm run test:starters:e2e`, #97).
+- Self-hosted OFL-1.1 WOFF2 font catalog (`core/fonts/manifest.json` with SHA-256 verification and `OFL-1.1-Liberation.txt`), `@font-face` (`font-display: swap`) + `<link rel="preload">` emission strictly for used faces, unchanged CSP (`font-src 'self'`), font license/size budget gates, and Builder `TokenEditor` font preset pickers (`sws-css`, `sws-compiler/src/fonts.rs`, #98).
+- Media library on the `#63` bounded asset store: `MediaAsset`, `FocalPoint`, and `CropRect` IR types + reducer commands + validation (`1 MiB` cardless file / `50 MiB` site cap, non-empty `alt` or `decorative: true`), build-time responsive `srcset`/`sizes` + `object-position`/`aspect-ratio` CSS (`crates/sws-compiler/src/media.rs`), host-only build-time cropping and resizing (`crates/sws-cli/src/media.rs` via `image` `0.25`, excluding unreferenced assets), and `MediaLibraryPanel` in `@solo-website-system/inspector-kit` & `apps/builder` (#99).
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

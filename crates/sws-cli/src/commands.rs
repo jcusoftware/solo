@@ -29,7 +29,6 @@ use crate::templates::{
     render_export_readme, render_export_static_readme, render_export_static_wrangler_jsonc,
     render_export_worker_lib, render_export_wrangler_jsonc, render_scaffold_github_deploy_workflow,
     render_scaffold_gitignore, render_scaffold_pre_commit_hook, starter_readme,
-    starter_site_document,
 };
 
 /// Construct the default [`PluginRegistry`] with compiled-in vertical packs registered.
@@ -132,40 +131,76 @@ pub struct ExportOptions {
     pub ci: Option<String>,
 }
 
+/// List all 10 built-in starter templates (#97).
+pub fn cmd_list_templates() {
+    for meta in sws_compiler::starters::STARTER_CATALOG {
+        let mode = if meta.has_form { "worker" } else { "static" };
+        println!("{}\t{}\t{}\t{}", meta.id, meta.category, mode, meta.name);
+    }
+}
+
 /// Initialize a starter project directory (`solo init`).
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn cmd_init(dir: &Path, pack: Option<&str>) -> Result<(), String> {
-    cmd_init_with_options(dir, pack, false, None)
+    cmd_init_with_template(dir, pack, None, false, None)
 }
 
 /// Initialize a starter project directory with optional Git hooks & GitHub Actions workflow (`#191`).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn cmd_init_with_options(
     dir: &Path,
     pack: Option<&str>,
     hooks: bool,
     ci: Option<&str>,
 ) -> Result<(), String> {
-    let static_only = false;
-    let (manifest_name, manifest_json) = match pack {
+    cmd_init_with_template(dir, pack, None, hooks, ci)
+}
+
+/// Initialize a starter project directory using `--template <id>` or `--pack hospitality` (#97, #191).
+pub fn cmd_init_with_template(
+    dir: &Path,
+    pack: Option<&str>,
+    template: Option<&str>,
+    hooks: bool,
+    ci: Option<&str>,
+) -> Result<(), String> {
+    let (manifest_name, manifest_json, static_only) = match pack {
         #[cfg(feature = "pack-hospitality")]
         Some("hospitality") => {
+            if template.is_some() {
+                return Err("cannot combine --pack with --template".to_string());
+            }
             let venue = starter_hospitality_venue();
             let json = serde_json::to_string_pretty(&venue)
                 .map_err(|e| format!("failed to serialize starter venue manifest: {e}"))?;
-            ("venue.json", format!("{json}\n"))
+            ("venue.json", format!("{json}\n"), false)
         }
         #[cfg(not(feature = "pack-hospitality"))]
         Some("hospitality") => {
+            if template.is_some() {
+                return Err("cannot combine --pack with --template".to_string());
+            }
             return Err(
                 "pack 'hospitality' is not compiled into this solo binary; rebuild with `--features pack-hospitality`"
                     .to_string(),
             );
         }
         None => {
-            let doc = starter_site_document();
+            let tmpl_id = template.unwrap_or("starter");
+            let doc = sws_compiler::starters::starter_document(tmpl_id).ok_or_else(|| {
+                let ids: Vec<&str> = sws_compiler::starters::STARTER_CATALOG
+                    .iter()
+                    .map(|m| m.id)
+                    .collect();
+                format!(
+                    "unknown template '{tmpl_id}'; supported templates: {}",
+                    ids.join(", ")
+                )
+            })?;
+            let is_static_only = !site_requires_worker(&doc);
             let json = serde_json::to_string_pretty(&doc)
                 .map_err(|e| format!("failed to serialize starter site IR: {e}"))?;
-            ("site.ir.json", format!("{json}\n"))
+            ("site.ir.json", format!("{json}\n"), is_static_only)
         }
         Some(other) => {
             return Err(format!(
@@ -214,8 +249,14 @@ pub fn cmd_build(input: &Path, outdir: &Path, check: bool) -> Result<(), String>
         compiled.index_html_bytes, compiled.styles_css_bytes, total_bytes
     );
 
+    let raw: Value = serde_json::from_str(&input_json)
+        .map_err(|e| format!("invalid JSON in '{}': {e}", input.display()))?;
+    let (mut doc, _kind) = parse_value_to_ir_unmerged(&raw, &registry)?;
+    let _ = registry.apply_to_document(&mut doc);
+
     if check {
-        let diffs = check_compiled_files(outdir, &compiled.files)?;
+        let mut diffs = check_compiled_files(outdir, &compiled.files)?;
+        diffs.extend(check_used_bundled_fonts(&doc, input, outdir)?);
         if !diffs.is_empty() {
             for msg in &diffs {
                 eprintln!("stale: {msg}");
@@ -228,6 +269,8 @@ pub fn cmd_build(input: &Path, outdir: &Path, check: bool) -> Result<(), String>
         }
     } else {
         write_compiled_files(outdir, &compiled.files)?;
+        copy_used_bundled_fonts(&doc, input, outdir)?;
+        crate::media::materialize_referenced_media(&doc, input, outdir)?;
     }
 
     Ok(())
@@ -297,6 +340,8 @@ pub fn cmd_export_with_options(
 
     let public_dir = outdir.join("public");
     write_compiled_files(&public_dir, &compiled.files)?;
+    copy_used_bundled_fonts(&compiled_doc, input, &public_dir)?;
+    crate::media::materialize_referenced_media(&compiled_doc, input, &public_dir)?;
 
     // Emit canonical, re-importable SiteDocument IR alongside version lock (#79).
     let ir_pretty = serde_json::to_string_pretty(&canonical_doc)
@@ -720,6 +765,7 @@ fn verify_export_dir(
     if !diffs.is_empty() {
         return Err(format!("export --verify public file drift: {}", diffs.join("; ")));
     }
+    verify_exported_fonts(&outdir.join("public"), expected_public)?;
 
     if !static_only {
         // 4. Verify Cargo.toml licensing and permissive dependencies.
@@ -1174,6 +1220,121 @@ pub fn check_compiled_files(
         }
     }
     Ok(diffs)
+}
+
+fn find_bundled_fonts_dir(input_path: &Path) -> Option<std::path::PathBuf> {
+    if let Ok(env_dir) = std::env::var("SWS_FONTS_DIR") {
+        let p = std::path::PathBuf::from(env_dir);
+        if p.join("manifest.json").is_file() {
+            return Some(p);
+        }
+    }
+    let mut seeds = Vec::new();
+    if let Some(parent) = input_path.parent() {
+        seeds.push(parent.to_path_buf());
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        seeds.push(cwd);
+    }
+    seeds.push(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
+
+    for seed in seeds {
+        let mut cur = seed.as_path();
+        loop {
+            let candidate = cur.join("core").join("fonts");
+            if candidate.join("manifest.json").is_file() {
+                return Some(candidate);
+            }
+            match cur.parent() {
+                Some(next) => cur = next,
+                None => break,
+            }
+        }
+    }
+    None
+}
+
+fn copy_used_bundled_fonts(
+    doc: &SiteDocument,
+    input_path: &Path,
+    out_public: &Path,
+) -> Result<(), String> {
+    let used = sws_compiler::fonts::resolve_used_font_faces(&doc.tokens.fonts);
+    if used.is_empty() {
+        return Ok(());
+    }
+    let fonts_src = find_bundled_fonts_dir(input_path).ok_or_else(|| {
+        "site uses bundled self-hosted fonts, but core/fonts/manifest.json could not be located (set SWS_FONTS_DIR)".to_string()
+    })?;
+    let fonts_out = out_public.join("fonts");
+    fs::create_dir_all(&fonts_out)
+        .map_err(|e| format!("failed to create '{}': {e}", fonts_out.display()))?;
+    for (_, face) in used {
+        let src = fonts_src.join(face.file);
+        let dst = fonts_out.join(face.file);
+        let bytes = fs::read(&src)
+            .map_err(|e| format!("failed to read bundled font '{}': {e}", src.display()))?;
+        fs::write(&dst, &bytes)
+            .map_err(|e| format!("failed to write font '{}': {e}", dst.display()))?;
+    }
+    Ok(())
+}
+
+fn check_used_bundled_fonts(
+    doc: &SiteDocument,
+    input_path: &Path,
+    out_public: &Path,
+) -> Result<Vec<String>, String> {
+    let used = sws_compiler::fonts::resolve_used_font_faces(&doc.tokens.fonts);
+    if used.is_empty() {
+        return Ok(Vec::new());
+    }
+    let fonts_src = find_bundled_fonts_dir(input_path).ok_or_else(|| {
+        "site uses bundled self-hosted fonts, but core/fonts/manifest.json could not be located (set SWS_FONTS_DIR)".to_string()
+    })?;
+    let mut diffs = Vec::new();
+    for (_, face) in used {
+        let src = fonts_src.join(face.file);
+        let dst = out_public.join("fonts").join(face.file);
+        let expected = fs::read(&src)
+            .map_err(|e| format!("failed to read bundled font '{}': {e}", src.display()))?;
+        match fs::read(&dst) {
+            Ok(actual) if actual == expected => {}
+            Ok(actual) => diffs.push(format!(
+                "fonts/{} differs (expected {} B, found {} B)",
+                face.file,
+                expected.len(),
+                actual.len()
+            )),
+            Err(_) => diffs.push(format!("fonts/{} is missing", face.file)),
+        }
+    }
+    Ok(diffs)
+}
+
+fn verify_exported_fonts(
+    public_dir: &Path,
+    expected_public: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    let Some(css) = expected_public.get("styles.css") else {
+        return Ok(());
+    };
+    for line in css.lines() {
+        if let Some(start) = line.find("/fonts/") {
+            let tail = &line[start + "/fonts/".len()..];
+            if let Some(end) = tail.find('"').or_else(|| tail.find('\'')) {
+                let fname = &tail[..end];
+                let font_path = public_dir.join("fonts").join(fname);
+                if !font_path.is_file() {
+                    return Err(format!(
+                        "export --verify: referenced font '/fonts/{fname}' missing at '{}'",
+                        font_path.display()
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn print_human_check_report(report: &CheckReport) {

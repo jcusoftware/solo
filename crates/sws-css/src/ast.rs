@@ -6,7 +6,7 @@ use std::fmt::{self, Write as _};
 use serde::{Deserialize, Serialize};
 
 use crate::sanitize::{
-    is_safe_css_value, is_safe_media_query, is_safe_property, is_safe_selector,
+    is_safe_css_value, is_safe_font_stack, is_safe_media_query, is_safe_property, is_safe_selector,
 };
 
 /// Error returned when a stylesheet or rule fails CSS safety or structural validation.
@@ -42,10 +42,22 @@ pub struct CssRule {
     pub declarations: BTreeMap<String, String>,
 }
 
-/// Deterministic CSS stylesheet AST with `:root` variables, `@media` breakpoints, and rules.
+/// A self-hosted `@font-face` declaration serving local WOFF2 assets under `/fonts/`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FontFaceRule {
+    pub family: String,
+    pub src_path: String,
+    pub weight: String,
+    pub style: String,
+    pub display: String,
+}
+
+/// Deterministic CSS stylesheet AST with `@font-face` rules, `:root` variables, `@media` breakpoints, and rules.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stylesheet {
     pub comment_header: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub font_faces: Vec<FontFaceRule>,
     pub root_vars: BTreeMap<String, String>,
     pub media_queries: BTreeMap<String, String>,
     pub rules: Vec<CssRule>,
@@ -72,6 +84,11 @@ impl Stylesheet {
     /// Registers or updates a named `@media` breakpoint query.
     pub fn define_breakpoint(&mut self, id: impl Into<String>, media_query: impl Into<String>) {
         self.media_queries.insert(id.into(), media_query.into());
+    }
+
+    /// Appends a self-hosted [`FontFaceRule`] to the stylesheet.
+    pub fn add_font_face(&mut self, rule: FontFaceRule) {
+        self.font_faces.push(rule);
     }
 
     /// Appends a [`CssRule`] to the stylesheet.
@@ -143,6 +160,10 @@ impl Stylesheet {
             if !trimmed.is_empty() {
                 let _ = writeln!(out, "/* {trimmed} */");
             }
+        }
+
+        for ff in &self.font_faces {
+            emit_font_face(&mut out, ff)?;
         }
 
         if !self.root_vars.is_empty() {
@@ -368,6 +389,63 @@ fn split_selector_list(selector: &str) -> Vec<&str> {
     parts
 }
 
+fn is_safe_font_src_path(path: &str) -> bool {
+    path.starts_with("/fonts/")
+        && path.ends_with(".woff2")
+        && !path.contains("..")
+        && !path.contains("//")
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.'))
+}
+
+fn is_safe_font_weight(weight: &str) -> bool {
+    matches!(weight.trim(), "normal" | "bold")
+        || weight
+            .trim()
+            .parse::<u16>()
+            .is_ok_and(|w| (100..=900).contains(&w))
+}
+
+fn emit_font_face(out: &mut String, ff: &FontFaceRule) -> Result<(), CssError> {
+    let family = ff.family.trim();
+    if family.is_empty()
+        || family.contains(['"', '\'', '\\', ';', '{', '}'])
+        || !is_safe_font_stack(family)
+    {
+        return Err(CssError::new(format!("unsafe @font-face family: {}", ff.family)));
+    }
+    if !is_safe_font_src_path(&ff.src_path) {
+        return Err(CssError::new(format!(
+            "@font-face src must be a local /fonts/*.woff2 path: {}",
+            ff.src_path
+        )));
+    }
+    if !is_safe_font_weight(&ff.weight) {
+        return Err(CssError::new(format!("unsafe @font-face weight: {}", ff.weight)));
+    }
+    let style = ff.style.trim();
+    if !matches!(style, "normal" | "italic" | "oblique") {
+        return Err(CssError::new(format!("unsafe @font-face style: {}", ff.style)));
+    }
+    let display = if ff.display.trim().is_empty() {
+        "swap"
+    } else {
+        ff.display.trim()
+    };
+    if !matches!(display, "auto" | "block" | "swap" | "fallback" | "optional") {
+        return Err(CssError::new(format!("unsafe @font-face display: {display}")));
+    }
+    let _ = writeln!(out, "@font-face {{");
+    let _ = writeln!(out, "  font-family: \"{family}\";");
+    let _ = writeln!(out, "  src: url(\"{}\") format(\"woff2\");", ff.src_path);
+    let _ = writeln!(out, "  font-weight: {};", ff.weight.trim());
+    let _ = writeln!(out, "  font-style: {style};");
+    let _ = writeln!(out, "  font-display: {display};");
+    out.push_str("}\n");
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -537,5 +615,42 @@ mod tests {
         let parsed: Stylesheet = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(sheet, parsed);
         assert_eq!(sheet.emit().unwrap(), parsed.emit().unwrap());
+    }
+
+    #[test]
+    fn emits_self_hosted_font_faces_and_rejects_external_urls() {
+        let mut sheet = Stylesheet::new();
+        sheet.add_font_face(FontFaceRule {
+            family: "Liberation Sans".to_string(),
+            src_path: "/fonts/liberation-sans-regular.woff2".to_string(),
+            weight: "400".to_string(),
+            style: "normal".to_string(),
+            display: "swap".to_string(),
+        });
+        let emitted = sheet.emit().expect("valid self-hosted @font-face");
+        assert!(emitted.contains("@font-face {"));
+        assert!(emitted.contains("font-family: \"Liberation Sans\";"));
+        assert!(emitted.contains("src: url(\"/fonts/liberation-sans-regular.woff2\") format(\"woff2\");"));
+        assert!(emitted.contains("font-display: swap;"));
+
+        let mut external = Stylesheet::new();
+        external.add_font_face(FontFaceRule {
+            family: "Inter".to_string(),
+            src_path: "https://fonts.example/inter.woff2".to_string(),
+            weight: "400".to_string(),
+            style: "normal".to_string(),
+            display: "swap".to_string(),
+        });
+        assert!(external.emit().is_err());
+
+        let mut traversal = Stylesheet::new();
+        traversal.add_font_face(FontFaceRule {
+            family: "Inter".to_string(),
+            src_path: "/fonts/../secrets.woff2".to_string(),
+            weight: "400".to_string(),
+            style: "normal".to_string(),
+            display: "swap".to_string(),
+        });
+        assert!(traversal.emit().is_err());
     }
 }

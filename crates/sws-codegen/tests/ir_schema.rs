@@ -391,11 +391,53 @@ const MISSING_FROM_GENERATED: &[&str] = &[];
 ///
 /// * the editor `uid` field on every `Node` variant (issue #55): its pattern
 ///   and its `string | null` type;
+/// * the `media` map and its `MediaAsset`, `CropRect`, and `FocalPoint`
+///   definitions (issue #99);
 /// * `type: "string"` next to the `const` discriminator (`type` / `kind`) of
 ///   each tagged-union branch: redundant with `const`, so no behaviour change;
 /// * `maximum` of `schema_version` (a `u32`).
 fn added_by_generated() -> Vec<String> {
-    let mut added = vec!["/properties/schema_version/maximum=4294967295".to_string()];
+    let mut added = vec![
+        "/properties/media/type=\"object\"".to_string(),
+        "/properties/schema_version/maximum=4294967295".to_string(),
+        "/$defs/CropRect/additionalProperties=false".to_string(),
+        "/$defs/CropRect/properties/height/type=\"number\"".to_string(),
+        "/$defs/CropRect/properties/width/type=\"number\"".to_string(),
+        "/$defs/CropRect/properties/x/type=\"number\"".to_string(),
+        "/$defs/CropRect/properties/y/type=\"number\"".to_string(),
+        "/$defs/CropRect/required=[\"height\",\"width\",\"x\",\"y\"]".to_string(),
+        "/$defs/CropRect/type=\"object\"".to_string(),
+        "/$defs/FocalPoint/additionalProperties=false".to_string(),
+        "/$defs/FocalPoint/properties/x/type=\"number\"".to_string(),
+        "/$defs/FocalPoint/properties/y/type=\"number\"".to_string(),
+        "/$defs/FocalPoint/required=[\"x\",\"y\"]".to_string(),
+        "/$defs/FocalPoint/type=\"object\"".to_string(),
+        "/$defs/MediaAsset/additionalProperties=false".to_string(),
+        "/$defs/MediaAsset/properties/alt/type=\"string\"".to_string(),
+        "/$defs/MediaAsset/properties/bytes/minimum=0".to_string(),
+        "/$defs/MediaAsset/properties/bytes/type=\"integer\"".to_string(),
+        "/$defs/MediaAsset/properties/content_type/minLength=1".to_string(),
+        "/$defs/MediaAsset/properties/content_type/type=\"string\"".to_string(),
+        "/$defs/MediaAsset/properties/crop/anyOf/1/type=\"null\"".to_string(),
+        "/$defs/MediaAsset/properties/crop/anyOf[2 branches]".to_string(),
+        "/$defs/MediaAsset/properties/decorative/type=\"boolean\"".to_string(),
+        "/$defs/MediaAsset/properties/focal_point/anyOf/1/type=\"null\"".to_string(),
+        "/$defs/MediaAsset/properties/focal_point/anyOf[2 branches]".to_string(),
+        "/$defs/MediaAsset/properties/height/maximum=4294967295".to_string(),
+        "/$defs/MediaAsset/properties/height/minimum=0".to_string(),
+        "/$defs/MediaAsset/properties/height/type=\"integer\"".to_string(),
+        "/$defs/MediaAsset/properties/id/pattern=\"^[a-z0-9][a-z0-9._-]{0,63}$\"".to_string(),
+        "/$defs/MediaAsset/properties/id/type=\"string\"".to_string(),
+        "/$defs/MediaAsset/properties/sizes/type=[\"null\",\"string\"]".to_string(),
+        "/$defs/MediaAsset/properties/src/minLength=1".to_string(),
+        "/$defs/MediaAsset/properties/src/type=\"string\"".to_string(),
+        "/$defs/MediaAsset/properties/width/maximum=4294967295".to_string(),
+        "/$defs/MediaAsset/properties/width/minimum=0".to_string(),
+        "/$defs/MediaAsset/properties/width/type=\"integer\"".to_string(),
+        "/$defs/MediaAsset/required=[\"bytes\",\"content_type\",\"height\",\"id\",\"src\",\"width\"]"
+            .to_string(),
+        "/$defs/MediaAsset/type=\"object\"".to_string(),
+    ];
     for i in 0..6 {
         let node = format!("/$defs/Node/oneOf/{i}/properties");
         added.push(format!("{node}/type/type=\"string\""));

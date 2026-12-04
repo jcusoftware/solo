@@ -104,6 +104,8 @@ pub(crate) fn populate_base_rules(sheet: &mut Stylesheet, doc: &SiteDocument) {
             declarations: rule.declarations.clone(),
         });
     }
+    let referenced_media = crate::media::referenced_media_ids(doc);
+    crate::media::populate_media_css(sheet, doc, &referenced_media);
 }
 
 /// Emit ONLY the `:root` CSS custom properties for `tokens`, validated by
@@ -111,6 +113,7 @@ pub(crate) fn populate_base_rules(sheet: &mut Stylesheet, doc: &SiteDocument) {
 /// (`CSSStyleSheet.replaceSync`) during ephemeral token scrubbing.
 pub fn emit_token_css(tokens: &DesignTokens) -> Result<String, String> {
     let mut sheet = Stylesheet::new();
+    crate::fonts::populate_font_faces(&mut sheet, &tokens.fonts);
     populate_token_vars(&mut sheet, tokens);
     sheet.emit().map_err(|e| format!("CSS emit error: {e}"))
 }
@@ -730,6 +733,7 @@ mod tests {
                 ],
             }],
             seo: Default::default(),
+            media: BTreeMap::new(),
             scripts: Vec::new(),
             data: BTreeMap::new(),
             metadata: BTreeMap::new(),

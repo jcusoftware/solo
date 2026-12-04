@@ -13,6 +13,7 @@ import {
 import {
   DiagnosticsPanel,
   LayerTree,
+  MediaLibraryPanel,
   SchemaForm,
   TokenEditor,
 } from '../../../packages/@solo-website-system/inspector-kit/src/index.mjs';
@@ -122,6 +123,9 @@ export function createBuilderStore({
   const irErrors = signal([]);
   const validDoc = signal(true);
   const packDescriptors = signal([]);
+  const bundledFonts = signal([]);
+  const starters = signal([]);
+  const mediaState = signal({ media: {}, total_bytes: 0, max_asset_bytes: 1048576, max_site_bytes: 52428800 });
   const data = signal({});
   const persistence = signal(persistenceMachine.snapshot());
   const activeTab = signal('content');
@@ -171,6 +175,9 @@ export function createBuilderStore({
     irErrors.value = dProj.ir_errors || [];
     validDoc.value = Boolean(dProj.valid);
     packDescriptors.value = engine.getPackDescriptors();
+    bundledFonts.value = typeof engine.getBundledFonts === 'function' ? engine.getBundledFonts() : [];
+    starters.value = typeof engine.listStarters === 'function' ? engine.listStarters() : [];
+    mediaState.value = typeof engine.getMedia === 'function' ? engine.getMedia() : mediaState.value;
     data.value = engine.getData();
   }
 
@@ -268,6 +275,12 @@ export function createBuilderStore({
     }
   }
 
+  async function createFromStarter(starterId) {
+    if (!engine) return null;
+    const starterIr = engine.getStarterIr(starterId);
+    return loadIrJson(starterIr, { fileName: `${starterId}.sws.json`, dirty: false });
+  }
+
   async function selectPage(pageId) {
     if (!engine) return;
     const snap = engine.renderPreviewPage(pageId);
@@ -352,6 +365,76 @@ export function createBuilderStore({
       await canvasHost.applyTokenCss(res.token_css);
     }
     return res;
+  }
+
+  function nextFreeUid(prefix) {
+    const used = new Set();
+    const walk = (nodes) => {
+      for (const n of nodes || []) {
+        if (n.uid) used.add(n.uid);
+        walk(n.children);
+      }
+    };
+    walk(outline.value?.nodes);
+    let idx = 1;
+    while (used.has(`${prefix}-${idx}`)) idx += 1;
+    return `${prefix}-${idx}`;
+  }
+
+  function findMainContainer() {
+    const pageId = stateSummary.value?.active_page_id || 'index';
+    const stack = [...(outline.value?.nodes || [])];
+    while (stack.length > 0) {
+      const n = stack.shift();
+      if (n.tag === 'main' && n.uid) {
+        return { kind: 'node', uid: n.uid };
+      }
+      if (n.children) stack.unshift(...n.children);
+    }
+    return { kind: 'page_body', page_id: pageId };
+  }
+
+  async function upsertMediaAsset(asset) {
+    if (!engine || !asset) return;
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: `Save media ${asset.id}`,
+      commands: [{ op: 'upsert_media_asset', asset }],
+    });
+    return applyPostMutation(res, `Saved media asset ${asset.id}`);
+  }
+
+  async function removeMediaAsset(id) {
+    if (!engine || !id) return;
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: `Remove media ${id}`,
+      commands: [{ op: 'remove_media_asset', id }],
+    });
+    return applyPostMutation(res, `Removed media asset ${id}`);
+  }
+
+  async function insertMediaIntoPage(asset) {
+    if (!engine || !asset) return;
+    const uid = nextFreeUid(`img-${asset.id.slice(0, 20).replace(/[^a-z0-9._-]/g, '-')}`);
+    const container = findMainContainer();
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: `Insert image ${asset.id}`,
+      commands: [
+        {
+          op: 'insert_node',
+          container,
+          node: {
+            uid,
+            type: 'element',
+            tag: 'img',
+            attrs: { src: `media:${asset.id}` },
+          },
+        },
+      ],
+    });
+    return applyPostMutation(res, `Inserted image ${asset.id}`);
   }
 
   async function setFontToken(slot, stack) {
@@ -453,6 +536,9 @@ export function createBuilderStore({
     irErrors,
     validDoc,
     packDescriptors,
+    bundledFonts,
+    starters,
+    mediaState,
     data,
     persistence,
     activeTab,
@@ -462,6 +548,7 @@ export function createBuilderStore({
     loadError,
     init,
     loadIrJson,
+    createFromStarter,
     selectPage,
     selectNode,
     clearSelection,
@@ -471,6 +558,9 @@ export function createBuilderStore({
     commitTokens,
     cancelTokens,
     setFontToken,
+    upsertMediaAsset,
+    removeMediaAsset,
+    insertMediaIntoPage,
     moveNodeByOffset,
     setSelectedText,
     setSelectedClasses,
@@ -490,6 +580,7 @@ export function BuilderApp({ store }) {
   const iframeRef = useRef(null);
   const fileInputRef = useRef(null);
   const exportDialogRef = useRef(null);
+  const starterDialogRef = useRef(null);
 
   useEffect(() => {
     if (iframeRef.current) {
@@ -569,6 +660,15 @@ export function BuilderApp({ store }) {
             }
           },
         }),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'sws-btn',
+            onClick: () => starterDialogRef.current?.showModal?.(),
+          },
+          'New from template',
+        ),
         h(
           'button',
           {
@@ -671,6 +771,7 @@ export function BuilderApp({ store }) {
           [
             { id: 'content', label: 'Content' },
             { id: 'design', label: 'Design' },
+            { id: 'media', label: 'Media' },
             { id: 'node', label: 'Node' },
             { id: 'diagnostics', label: `Checks (${diagTotal})` },
           ].map((tab) =>
@@ -714,13 +815,24 @@ export function BuilderApp({ store }) {
                   tokens: store.tokens.value,
                   contrast: store.contrast.value,
                   diagnostics: store.compilerDiagnostics.value,
+                  bundledFonts: store.bundledFonts.value,
                   hasEphemeral: Boolean(summary?.has_ephemeral_tokens),
                   onScrubTokens: (ovr) => store.scrubTokens(ovr),
                   onCommitTokens: () => store.commitTokens(),
                   onCancelTokens: () => store.cancelTokens(),
                   onSetFontToken: (slot, stack) => store.setFontToken(slot, stack),
                 })
-              : store.activeTab.value === 'node'
+              : store.activeTab.value === 'media'
+                ? h(MediaLibraryPanel, {
+                    media: store.mediaState.value?.media || {},
+                    totalBytes: store.mediaState.value?.total_bytes || 0,
+                    maxAssetBytes: store.mediaState.value?.max_asset_bytes || 1048576,
+                    maxSiteBytes: store.mediaState.value?.max_site_bytes || 52428800,
+                    onUpsertAsset: (asset) => store.upsertMediaAsset(asset),
+                    onRemoveAsset: (id) => store.removeMediaAsset(id),
+                    onInsertAsset: (asset) => store.insertMediaIntoPage(asset),
+                  })
+                : store.activeTab.value === 'node'
                 ? selNode
                   ? h(
                       'div',
@@ -822,6 +934,53 @@ export function BuilderApp({ store }) {
             ),
           )
         : null,
+    ),
+    h(
+      'dialog',
+      { ref: starterDialogRef, class: 'sws-dialog', 'aria-labelledby': 'sws-starter-title' },
+      h('h2', { id: 'sws-starter-title', class: 'sws-dialog-title' }, 'Starter template gallery'),
+      h(
+        'p',
+        { class: 'sws-help' },
+        'Choose a fictional starter site built with accessible WCAG 2.2 AA landmarks and offline self-hosted tokens.',
+      ),
+      h(
+        'ul',
+        { class: 'sws-diag-list' },
+        store.starters.value.map((tpl) =>
+          h(
+            'li',
+            { key: tpl.id, class: 'sws-card sws-diag-item' },
+            h('strong', null, tpl.name),
+            h('span', { class: 'sws-help' }, ` (${tpl.category}) — ${tpl.description} `),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'sws-btn sws-btn-primary',
+                onClick: async () => {
+                  await store.createFromStarter(tpl.id);
+                  starterDialogRef.current?.close?.();
+                },
+              },
+              `Use ${tpl.name}`,
+            ),
+          ),
+        ),
+      ),
+      h(
+        'div',
+        { class: 'sws-btn-group sws-dialog-actions' },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'sws-btn',
+            onClick: () => starterDialogRef.current?.close?.(),
+          },
+          'Close',
+        ),
+      ),
     ),
   );
 }

@@ -1030,3 +1030,182 @@ fn export_from_bundle_unpacks_and_verifies_swsbndl1() {
     assert!(out_dir.join("worker/index.js").exists());
     assert!(out_dir.join("solo-export.lock.json").exists());
 }
+
+#[test]
+fn export_copies_only_used_bundled_fonts_and_verifies_them() {
+    let dir = TempDir::new("bundled-fonts");
+    let mut doc = crate::templates::starter_site_document();
+    doc.tokens.fonts.body = "\"Liberation Sans\", system-ui, sans-serif".to_string();
+    doc.forms.clear();
+    doc.scripts.clear();
+    doc.pages[0].scripts.clear();
+    let ir_path = dir.path().join("site.ir.json");
+    fs::write(&ir_path, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+
+    let out_dir = dir.path().join("out");
+    crate::commands::cmd_export_with_options(
+        &ir_path,
+        &out_dir,
+        &crate::commands::ExportOptions {
+            verify: true,
+            static_only: true,
+            ..Default::default()
+        },
+    )
+    .expect("export with Liberation Sans");
+
+    assert!(out_dir.join("public/fonts/liberation-sans-regular.woff2").is_file());
+    assert!(out_dir.join("public/fonts/liberation-sans-bold.woff2").is_file());
+    assert!(!out_dir.join("public/fonts/liberation-serif-regular.woff2").exists());
+    assert!(!out_dir.join("public/fonts/liberation-mono-regular.woff2").exists());
+}
+
+#[test]
+fn build_and_export_crop_and_resize_only_referenced_media_assets() {
+    use image::{ImageBuffer, ImageFormat, Rgba};
+    use sws_ir::{CropRect, FocalPoint, MediaAsset, Node};
+
+    let dir = TempDir::new("media-resize");
+    let assets_dir = dir.path().join("assets");
+    fs::create_dir_all(&assets_dir).unwrap();
+
+    // Write a 1200x600 RGBA PNG original and an unused 600x400 PNG.
+    let img = ImageBuffer::from_pixel(1200, 600, Rgba([20u8, 60u8, 120u8, 255u8]));
+    let hero_path = assets_dir.join("hero.png");
+    img.save_with_format(&hero_path, ImageFormat::Png).unwrap();
+    let hero_orig_bytes = fs::read(&hero_path).unwrap();
+
+    let unused_img = ImageBuffer::from_pixel(600, 400, Rgba([200u8, 40u8, 40u8, 255u8]));
+    let unused_path = assets_dir.join("unused.png");
+    unused_img
+        .save_with_format(&unused_path, ImageFormat::Png)
+        .unwrap();
+
+    let mut doc = crate::templates::starter_site_document();
+    doc.forms.clear();
+    doc.scripts.clear();
+    doc.pages[0].scripts.clear();
+    doc.media.insert(
+        "hero".to_string(),
+        MediaAsset {
+            id: "hero".to_string(),
+            src: "/assets/hero.png".to_string(),
+            content_type: "image/png".to_string(),
+            bytes: hero_orig_bytes.len() as u64,
+            width: 1200,
+            height: 600,
+            alt: "Workshop bench".to_string(),
+            decorative: false,
+            focal_point: Some(FocalPoint { x: 0.25, y: 0.5 }),
+            crop: Some(CropRect {
+                x: 0.0,
+                y: 0.0,
+                width: 0.5,
+                height: 1.0,
+            }),
+            sizes: None,
+        },
+    );
+    doc.media.insert(
+        "unused".to_string(),
+        MediaAsset {
+            id: "unused".to_string(),
+            src: "/assets/unused.png".to_string(),
+            content_type: "image/png".to_string(),
+            bytes: fs::metadata(&unused_path).unwrap().len(),
+            width: 600,
+            height: 400,
+            alt: "Unused photo".to_string(),
+            decorative: false,
+            focal_point: None,
+            crop: None,
+            sizes: None,
+        },
+    );
+
+    if let Some(Node::Element { children, .. }) = doc
+        .pages
+        .get_mut(0)
+        .and_then(|p| p.body.iter_mut().find(|n| matches!(n, Node::Element { tag, .. } if tag == "main")))
+    {
+        children.push(Node::Element {
+            uid: None,
+            id: None,
+            tag: "img".to_string(),
+            attrs: BTreeMap::from([("src".to_string(), "media:hero".to_string())]),
+            classes: Vec::new(),
+            style_refs: Vec::new(),
+            children: Vec::new(),
+        });
+    }
+
+    let ir_path = dir.path().join("site.ir.json");
+    fs::write(&ir_path, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+
+    let build_dir = dir.path().join("built");
+    crate::commands::cmd_build(&ir_path, &build_dir, false).expect("build with media");
+    assert!(build_dir.join("assets/hero-400w.png").is_file());
+    assert!(!build_dir.join("assets/unused.png").exists());
+
+    let out_dir = dir.path().join("exported");
+    crate::commands::cmd_export_with_options(
+        &ir_path,
+        &out_dir,
+        &crate::commands::ExportOptions {
+            verify: true,
+            static_only: true,
+            ..Default::default()
+        },
+    )
+    .expect("export with media asset");
+
+    // Originals remain untouched; unreferenced asset excluded.
+    assert_eq!(fs::read(&hero_path).unwrap(), hero_orig_bytes);
+    assert!(!out_dir.join("public/assets/unused.png").exists());
+    assert!(!out_dir.join("public/assets/unused-400w.png").exists());
+
+    // Cropped region (50% of 1200x600 = 600x600) produces 400x400 and 600x600 variants.
+    let v400 = image::open(out_dir.join("public/assets/hero-400w.png")).expect("open 400w");
+    let v600 = image::open(out_dir.join("public/assets/hero-600w.png")).expect("open 600w");
+    assert_eq!((v400.width(), v400.height()), (400, 400));
+    assert_eq!((v600.width(), v600.height()), (600, 600));
+}
+
+#[test]
+fn init_template_supports_all_ten_starters_and_auto_static_detection() {
+    assert_eq!(sws_compiler::starters::STARTER_CATALOG.len(), 10);
+
+    let dir = TempDir::new("init-template");
+    let cafe_dir = dir.path().join("cafe");
+    crate::commands::cmd_init_with_template(&cafe_dir, None, Some("cedar-roasters"), false, None)
+        .expect("init cedar-roasters");
+    let cafe_ir = cafe_dir.join("site.ir.json");
+    assert!(cafe_ir.is_file());
+    let cafe_out = dir.path().join("cafe-export");
+    crate::commands::cmd_export_with_options(
+        &cafe_ir,
+        &cafe_out,
+        &crate::commands::ExportOptions {
+            verify: true,
+            ..Default::default()
+        },
+    )
+    .expect("cedar-roasters exports cleanly in auto-static mode");
+    assert!(!cafe_out.join("Cargo.toml").exists());
+    assert!(cafe_out.join("public/fonts/liberation-sans-regular.woff2").is_file());
+
+    let bistro_dir = dir.path().join("bistro");
+    crate::commands::cmd_init_with_template(&bistro_dir, None, Some("hearth-bistro"), false, None)
+        .expect("init hearth-bistro");
+    assert!(bistro_dir.join("site.ir.json").is_file());
+
+    let err = crate::commands::cmd_init_with_template(
+        &dir.path().join("bad"),
+        None,
+        Some("unknown-starter"),
+        false,
+        None,
+    )
+    .unwrap_err();
+    assert!(err.contains("unknown template"), "{err}");
+}

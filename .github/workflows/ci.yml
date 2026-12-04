@@ -151,6 +151,8 @@ jobs:
       - run: npm ci
       - name: Rendered HTML is up to date with venue.json
         run: npm run render:check
+      - name: Starter template fixtures are up to date
+        run: npm run starters:check
       - name: Static landing & docs sites are up to date
         run: npm run sites:check
       - name: Virginia ABC advertising lint
@@ -256,6 +258,8 @@ jobs:
         run: npm run bench:token-scrub
       - name: Visual Builder WCAG 2.2 AA, Canvas Isolation, Hospitality & CLI/MCP Round-Trip E2E
         run: npm run test:builder
+      - name: Starter templates WCAG 2.2 AA & Lighthouse accessibility=1.0 E2E
+        run: npm run test:starters:e2e
       - name: Wasm size/startup, frontend bundle, and license budget gates
         run: npm run check:budgets
       - name: Standalone exported site verification (header parity, wasm32 Worker, WCAG 2.2 AA, Lighthouse)

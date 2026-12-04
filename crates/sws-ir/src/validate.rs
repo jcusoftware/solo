@@ -2,7 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use crate::types::{Node, RoutePattern, SiteDocument};
+use crate::types::{MediaAsset, Node, RoutePattern, SiteDocument};
+
+/// Default cardless per-asset byte limit (`#63`: 1 MiB) and site total (`50 MiB`).
+pub const CARDLESS_MAX_MEDIA_BYTES: u64 = 1_048_576;
+pub const CARDLESS_MAX_SITE_MEDIA_BYTES: u64 = 50 * 1_048_576;
+pub const R2_MAX_MEDIA_BYTES: u64 = 5 * 1_048_576;
+pub const R2_MAX_SITE_MEDIA_BYTES: u64 = 500 * 1_048_576;
 
 /// Single validation error with a JSON-pointer-like path and human-readable message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -388,6 +394,137 @@ pub fn validate_ir(doc: &SiteDocument) -> Vec<IrValidationError> {
         );
     }
 
+    let allow_r2 = doc
+        .metadata
+        .get("asset_backend")
+        .and_then(|v| v.as_str())
+        == Some("r2");
+    let mut total_media_bytes: u64 = 0;
+    for (id, asset) in &doc.media {
+        errors.extend(validate_media_asset(id, asset, allow_r2));
+        total_media_bytes = total_media_bytes.saturating_add(asset.bytes);
+    }
+    let site_cap = if allow_r2 {
+        R2_MAX_SITE_MEDIA_BYTES
+    } else {
+        CARDLESS_MAX_SITE_MEDIA_BYTES
+    };
+    if total_media_bytes > site_cap {
+        errors.push(IrValidationError::new(
+            "media",
+            format!(
+                "total media size {total_media_bytes} B exceeds #63 site limit ({site_cap} B)"
+            ),
+        ));
+    }
+
+    errors
+}
+
+/// Validate a single [`MediaAsset`] against `#63` cardless/R2 bounds, path safety,
+/// normalized crop/focal bounds, and WCAG `alt` text requirements (#99).
+#[must_use]
+pub fn validate_media_asset(
+    key: &str,
+    asset: &MediaAsset,
+    allow_r2: bool,
+) -> Vec<IrValidationError> {
+    let mut errors = Vec::new();
+    let base = format!("media.{key}");
+    let valid_id = !key.is_empty()
+        && key.len() <= 64
+        && asset.id == key
+        && key.as_bytes()[0].is_ascii_lowercase()
+        && key
+            .bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'));
+    if !valid_id {
+        errors.push(IrValidationError::new(
+            format!("{base}.id"),
+            "media id must match key and ^[a-z0-9][a-z0-9._-]{0,63}$",
+        ));
+    }
+    if !asset.src.starts_with("/assets/")
+        || asset.src.contains("..")
+        || asset.src.contains("//")
+        || asset
+            .src
+            .bytes()
+            .any(|b| b <= 0x20 || b == 0x7f || b == b'\\')
+    {
+        errors.push(IrValidationError::new(
+            format!("{base}.src"),
+            "media src must be a safe local /assets/... path (no third-party CDN URLs)",
+        ));
+    }
+    if !matches!(
+        asset.content_type.as_str(),
+        "image/png" | "image/jpeg" | "image/webp" | "image/avif"
+    ) {
+        errors.push(IrValidationError::new(
+            format!("{base}.content_type"),
+            format!("unsupported media content_type '{}'", asset.content_type),
+        ));
+    }
+    let cap = if allow_r2 {
+        R2_MAX_MEDIA_BYTES
+    } else {
+        CARDLESS_MAX_MEDIA_BYTES
+    };
+    if asset.bytes == 0 || asset.bytes > cap {
+        errors.push(IrValidationError::new(
+            format!("{base}.bytes"),
+            format!(
+                "media size {} B must be between 1 B and {} B (#63 bound)",
+                asset.bytes, cap
+            ),
+        ));
+    }
+    if asset.width == 0 || asset.height == 0 {
+        errors.push(IrValidationError::new(
+            format!("{base}.width"),
+            "media width and height must be positive integers",
+        ));
+    }
+    if asset.decorative {
+        if !asset.alt.trim().is_empty() {
+            errors.push(IrValidationError::new(
+                format!("{base}.alt"),
+                "decorative media assets must keep alt empty",
+            ));
+        }
+    } else if asset.alt.trim().is_empty() {
+        errors.push(IrValidationError::new(
+            format!("{base}.alt"),
+            "non-decorative media asset must provide descriptive alt text",
+        ));
+    }
+    if let Some(fp) = &asset.focal_point
+        && (!fp.x.is_finite() || !fp.y.is_finite() || !(0.0..=1.0).contains(&fp.x) || !(0.0..=1.0).contains(&fp.y))
+    {
+        errors.push(IrValidationError::new(
+            format!("{base}.focal_point"),
+            "focal_point x and y must be within [0.0, 1.0]",
+        ));
+    }
+    if let Some(crop) = &asset.crop {
+        let ok = crop.x.is_finite()
+            && crop.y.is_finite()
+            && crop.width.is_finite()
+            && crop.height.is_finite()
+            && crop.x >= 0.0
+            && crop.y >= 0.0
+            && crop.width > 0.0
+            && crop.height > 0.0
+            && crop.x + crop.width <= 1.0 + 1e-6
+            && crop.y + crop.height <= 1.0 + 1e-6;
+        if !ok {
+            errors.push(IrValidationError::new(
+                format!("{base}.crop"),
+                "crop rectangle must stay within normalized [0.0, 1.0] bounds",
+            ));
+        }
+    }
     errors
 }
 

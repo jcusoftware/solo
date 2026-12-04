@@ -3,6 +3,7 @@ import type {
   CommandBatch,
   ContainerRef,
   DesignTokens,
+  MediaAsset,
   RoutePattern,
   Transaction,
   UpgradeReport,
@@ -91,6 +92,41 @@ export interface ContrastCheckResult {
   required_ratio: number;
   passes: boolean;
   usage: string | null;
+}
+
+export interface BundledFontFace {
+  weight: string;
+  style: string;
+  file: string;
+  path: string;
+  bytes: number;
+}
+
+export interface BundledFontFamily {
+  id: string;
+  name: string;
+  family: string;
+  category: string;
+  css_stack: string;
+  license: string;
+  license_file: string | null;
+  copyright: string;
+  faces: BundledFontFace[];
+}
+
+export interface StarterMeta {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  has_form: boolean;
+}
+
+export interface MediaProjection {
+  media: Record<string, MediaAsset>;
+  total_bytes: number;
+  max_asset_bytes: number;
+  max_site_bytes: number;
 }
 
 export interface TokensProjection {
@@ -272,6 +308,10 @@ export interface WasmEditingSessionHandle {
   get_selection(uid?: string | null): string;
   clear_selection(): string;
   get_tokens(): string;
+  get_bundled_fonts?(): string;
+  get_media?(): string;
+  get_starters?(): string;
+  get_starter_ir?(id: string): string;
   get_diagnostics(): string;
   get_pack_descriptors?(): string;
   get_data?(): string;
@@ -326,6 +366,10 @@ export declare class StudioEngine {
   getSelection(): SelectionProjection;
   clearSelection(): SelectionProjection;
   getTokens(): TokensProjection;
+  getBundledFonts(): BundledFontFamily[];
+  getMedia(): MediaProjection;
+  listStarters(): StarterMeta[];
+  getStarterIr(id: string): string;
   getDiagnostics(): DiagnosticsProjection;
   getPackDescriptors(): PackDescriptor[];
   getData(): Record<string, unknown>;
@@ -355,6 +399,10 @@ export interface PortStudioEngine {
   getSelection(): Promise<SelectionProjection>;
   clearSelection(): Promise<SelectionProjection>;
   getTokens(): Promise<TokensProjection>;
+  getBundledFonts(): Promise<BundledFontFamily[]>;
+  getMedia(): Promise<MediaProjection>;
+  listStarters(): Promise<StarterMeta[]>;
+  getStarterIr(id: string): Promise<string>;
   getDiagnostics(): Promise<DiagnosticsProjection>;
   getPackDescriptors(): Promise<PackDescriptor[]>;
   getData(): Promise<Record<string, unknown>>;

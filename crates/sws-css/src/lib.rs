@@ -6,7 +6,7 @@ pub mod contrast;
 pub mod parser;
 pub mod sanitize;
 
-pub use ast::{CssError, CssRule, Stylesheet};
+pub use ast::{CssError, CssRule, FontFaceRule, Stylesheet};
 pub use contrast::{
     contrast_ratio, is_valid_hex_color, meets_wcag_aa_large, meets_wcag_aa_normal,
     parse_hex_color, relative_luminance,

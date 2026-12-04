@@ -12,6 +12,9 @@ use super::ids::{
 };
 use crate::patch::{IrError, IrPatch, apply_patch};
 use crate::types::{Node, SiteDocument};
+use crate::validate::{
+    CARDLESS_MAX_SITE_MEDIA_BYTES, R2_MAX_SITE_MEDIA_BYTES, validate_media_asset,
+};
 
 type Applied = (Command, Vec<String>);
 
@@ -670,6 +673,54 @@ fn apply_command(
                     style_refs: previous,
                 },
                 vec![format!("node:{uid}/style_refs")],
+            ))
+        }
+        Command::UpsertMediaAsset { asset } => {
+            if mode == Mode::Strict {
+                let allow_r2 = doc
+                    .metadata
+                    .get("asset_backend")
+                    .and_then(|v| v.as_str())
+                    == Some("r2");
+                let issues = validate_media_asset(&asset.id, asset, allow_r2);
+                if let Some(first) = issues.first() {
+                    return Err(err(ErrorCode::InvalidValue, first.message.clone())
+                        .with_paths(vec![first.path.clone()]));
+                }
+                let mut total: u64 = asset.bytes;
+                for (existing_id, existing) in &doc.media {
+                    if existing_id != &asset.id {
+                        total = total.saturating_add(existing.bytes);
+                    }
+                }
+                let cap = if allow_r2 {
+                    R2_MAX_SITE_MEDIA_BYTES
+                } else {
+                    CARDLESS_MAX_SITE_MEDIA_BYTES
+                };
+                if total > cap {
+                    return Err(err(
+                        ErrorCode::InvalidValue,
+                        format!("total media size {total} B exceeds #63 site limit ({cap} B)"),
+                    )
+                    .with_paths(vec!["media".to_string()]));
+                }
+            }
+            let id = asset.id.clone();
+            let previous = doc.media.insert(id.clone(), asset.clone());
+            let inverse = match previous {
+                Some(prev) => Command::UpsertMediaAsset { asset: prev },
+                None => Command::RemoveMediaAsset { id: id.clone() },
+            };
+            Ok((inverse, vec![format!("media/{id}")]))
+        }
+        Command::RemoveMediaAsset { id } => {
+            let Some(previous) = doc.media.remove(id) else {
+                return Err(not_found("media asset", id));
+            };
+            Ok((
+                Command::UpsertMediaAsset { asset: previous },
+                vec![format!("media/{id}")],
             ))
         }
     }

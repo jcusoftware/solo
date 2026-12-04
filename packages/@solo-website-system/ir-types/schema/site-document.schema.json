@@ -92,6 +92,31 @@
       ],
       "type": "object"
     },
+    "CropRect": {
+      "additionalProperties": false,
+      "description": "Normalized crop rectangle (`0.0..=1.0`) applied non-destructively at build time (#99).",
+      "properties": {
+        "height": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
     "DesignTokens": {
       "additionalProperties": false,
       "description": "Design system tokens for colors, typography, spacing, radii, and contrast checks.",
@@ -134,6 +159,23 @@
           "type": "object"
         }
       },
+      "type": "object"
+    },
+    "FocalPoint": {
+      "additionalProperties": false,
+      "description": "Normalized focal point (`0.0..=1.0`) for responsive `object-position` (#99).",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
       "type": "object"
     },
     "FontTokens": {
@@ -368,6 +410,81 @@
       },
       "required": [
         "data"
+      ],
+      "type": "object"
+    },
+    "MediaAsset": {
+      "additionalProperties": false,
+      "description": "Media library image asset metadata backed by the `#63` bounded asset store (#99).",
+      "properties": {
+        "alt": {
+          "default": "",
+          "type": "string"
+        },
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "content_type": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "crop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CropRect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decorative": {
+          "default": false,
+          "type": "boolean"
+        },
+        "focal_point": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FocalPoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "height": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "type": "string"
+        },
+        "sizes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "src": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "width": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "src",
+        "content_type",
+        "bytes",
+        "width",
+        "height"
       ],
       "type": "object"
     },
@@ -872,6 +989,12 @@
       "default": "en-US",
       "minLength": 1,
       "type": "string"
+    },
+    "media": {
+      "additionalProperties": {
+        "$ref": "#/$defs/MediaAsset"
+      },
+      "type": "object"
     },
     "metadata": {
       "additionalProperties": true,

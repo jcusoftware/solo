@@ -15,13 +15,13 @@ pub mod validate;
 pub use patch::{IrError, IrPatch, apply_patch};
 pub use schema::site_document_json_schema;
 pub use types::{
-    Breakpoint, ComponentDef, ContrastPair, DesignTokens, FontTokens, FormFieldKind,
-    FormFieldOption, FormFieldSchema, FormSchema, IrStyleRule, JsonLdBlock, Node, Page, PropKind,
-    PropSpec, RoutePattern, ScriptRef, SeoMeta, SiteDocument,
+    Breakpoint, ComponentDef, ContrastPair, CropRect, DesignTokens, FocalPoint, FontTokens,
+    FormFieldKind, FormFieldOption, FormFieldSchema, FormSchema, IrStyleRule, JsonLdBlock,
+    MediaAsset, Node, Page, PropKind, PropSpec, RoutePattern, ScriptRef, SeoMeta, SiteDocument,
 };
 pub use validate::{
     IrValidationError, is_valid_dynamic_route, is_valid_hex_color, is_valid_https_url,
-    is_valid_slug, is_valid_static_route, validate_ir,
+    is_valid_slug, is_valid_static_route, validate_ir, validate_media_asset,
 };
 
 #[cfg(test)]
@@ -302,6 +302,7 @@ mod tests {
                 robots_disallow: vec!["/api/".to_string()],
                 sitemap_routes: vec!["/".to_string()],
             },
+            media: BTreeMap::new(),
             scripts: vec![ScriptRef {
                 src: "/assets/global.js".to_string(),
                 async_load: true,

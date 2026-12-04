@@ -135,6 +135,14 @@ export type Command =
     op: "set_style_refs";
     style_refs: string[];
     uid: string;
+  }
+  | {
+    asset: MediaAsset;
+    op: "upsert_media_asset";
+  }
+  | {
+    id: string;
+    op: "remove_media_asset";
   };
 
 /**
@@ -202,6 +210,16 @@ export interface ContrastPair {
 }
 
 /**
+ * Normalized crop rectangle (`0.0..=1.0`) applied non-destructively at build time (#99).
+ */
+export interface CropRect {
+  height: number;
+  width: number;
+  x: number;
+  y: number;
+}
+
+/**
  * Design system tokens for colors, typography, spacing, radii, and contrast checks.
  */
 export interface DesignTokens {
@@ -216,6 +234,14 @@ export interface DesignTokens {
  * Stable, machine-readable error codes (snake_case on the wire).
  */
 export type ErrorCode = "invalid_json" | "unsupported_version" | "empty_batch" | "batch_too_large" | "not_upgraded" | "unsupported_uid_scheme" | "missing_uid" | "invalid_uid" | "duplicate_uid" | "duplicate_id" | "invalid_document" | "not_found" | "already_exists" | "invalid_value" | "invalid_index" | "invalid_container" | "move_into_self" | "wrong_node_kind" | "lossy_document" | "history_corrupt";
+
+/**
+ * Normalized focal point (`0.0..=1.0`) for responsive `object-position` (#99).
+ */
+export interface FocalPoint {
+  x: number;
+  y: number;
+}
 
 /**
  * Font stack tokens for body, heading, and monospace text.
@@ -348,6 +374,23 @@ export interface IrStyleRule {
 export interface JsonLdBlock {
   data: unknown;
   id?: string | null;
+}
+
+/**
+ * Media library image asset metadata backed by the `#63` bounded asset store (#99).
+ */
+export interface MediaAsset {
+  alt?: string;
+  bytes: number;
+  content_type: string;
+  crop?: CropRect | null;
+  decorative?: boolean;
+  focal_point?: FocalPoint | null;
+  height: number;
+  id: string;
+  sizes?: string | null;
+  src: string;
+  width: number;
 }
 
 /**
@@ -490,6 +533,7 @@ export interface SiteDocument {
   data?: Record<string, unknown>;
   forms?: Record<string, FormSchema>;
   locale?: string;
+  media?: Record<string, MediaAsset>;
   metadata?: Record<string, unknown>;
   name: string;
   pages: Page[];

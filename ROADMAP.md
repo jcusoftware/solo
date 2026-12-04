@@ -6,7 +6,7 @@ This document outlines the planned milestones for Solo Website System (SWS). Pri
 
 Tracked on GitHub Project #3 (`Solo Initial Launch`, `jcusoftware` organization): **37 of 138 issues closed (`Done`)**, **101 open (`Backlog`)**; **4 of 31 milestones closed**, **27 open**.
 
-Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v0.2.0` (`pack-hospitality-v0.2.0`), `v0.2.1`, `v0.2.2`, and `v0.3.0` (`pack-hospitality-v0.3.0`).
+Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v0.2.0` (`pack-hospitality-v0.2.0`), `v0.2.1`, `v0.2.2`, `v0.3.0` (`pack-hospitality-v0.3.0`), and `v0.3.1`.
 
 | Milestone | GitHub State | Issues Done | Notes |
 | --- | --- | --- | --- |
@@ -18,7 +18,8 @@ Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v
 | `v0.3.0-alpha.1 — Opaque Wasm Session & Isolated Canvas` | Closed | 3/3 | Shipped on `main` (`#70`, `#71`, `#72`) |
 | `v0.3.0-beta.1 — Builder, Inspector & Pack Hooks` | Closed | 5/5 | Shipped on `main` (`#74`, `#75`, `#76`, `#77`, `#78`) |
 | `v0.3.0 — Standalone Export & Release Hardening` | Closed | 5/5 | Shipped in `v0.3.0` (`#79`, `#80`, `#191`, `#81`, `#82`) |
-| `v0.3.1` through `v1.0.0` (23 milestones) | Open (Backlog) | 0/84 | Planned milestones |
+| `v0.3.1 — Templates, Fonts & Media Library` | Closed | 3/3 | Shipped in `v0.3.1` (`#97`, `#98`, `#99`) |
+| `v0.3.2` through `v1.0.0` (22 milestones) | Open (Backlog) | 0/81 | Planned milestones |
 | Unmilestoned (`#73`, post-launch) | Open (Backlog) | 0/1 | Post-launch evaluation |
 
 ---
@@ -161,13 +162,13 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 ### `v0.3.1` — Templates, Fonts & Media Library
 
-**Status:** Open (0/3 issues closed — Backlog).
+**Status:** Closed (3/3 issues done — shipped in `v0.3.1`).
 
 **Exit:** a starter template produces an exported site that passes the WCAG 2.2 AA gates, and images are resized at build time with no third-party font or image CDN.
 
-- [ ] #97 starter template gallery (8 to 12 templates, fictional fixtures only).
-- [ ] #98 self-hosted font picker.
-- [ ] #99 media library on the #63 asset store with responsive resizing and crop/focal metadata applied at compile.
+- [x] #97 starter template gallery (10 templates in `sws-compiler::starters`, fictional fixtures only, `solo init --template`, Builder gallery, `starters:check` drift checksums, and `test:starters:e2e` WCAG 2.2 AA + Lighthouse accessibility = 1.0).
+- [x] #98 self-hosted font picker (`core/fonts/` OFL-1.1 WOFF2 catalog, `@font-face` `font-display: swap` + `<link rel="preload">` only for used faces, CSP unchanged, license/size budgets).
+- [x] #99 media library on the `#63` asset store with responsive resizing (`400w`/`800w`/`1200w`) and non-destructive crop/focal metadata applied at compile (`MediaLibraryPanel`, `sws-cli` `image` resize, unreferenced asset exclusion).
 
 ### `v0.3.2` — Pages, Navigation & SEO
 

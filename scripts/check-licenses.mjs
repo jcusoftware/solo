@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Audit permissive open-source licenses across @solo-website-system/* workspace
 // packages, apps/builder, and their bundled/runtime npm dependencies (#81).
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -17,6 +18,7 @@ export const ALLOWED_LICENSES = new Set([
   'ISC',
   '0BSD',
   'CC0-1.0',
+  'OFL-1.1',
   'Unicode-DFS-2016',
 ]);
 
@@ -66,6 +68,39 @@ export function checkLicenses(root = repoRoot) {
       );
     }
     checked.push(`${depPkg.name}@${depPkg.version} (${depPkg.license})`);
+  }
+
+  const fontManifestPath = path.join(root, 'core/fonts/manifest.json');
+  if (fs.existsSync(fontManifestPath)) {
+    const manifest = JSON.parse(fs.readFileSync(fontManifestPath, 'utf8'));
+    for (const font of manifest.fonts || []) {
+      if (font.license === 'System') {
+        checked.push(`font:${font.id} (System)`);
+        continue;
+      }
+      if (!ALLOWED_LICENSES.has(font.license)) {
+        problems.push(`bundled font ${font.id} has disallowed license ${JSON.stringify(font.license)}`);
+      }
+      if (!font.license_file || !fs.existsSync(path.join(root, 'core/fonts', font.license_file))) {
+        problems.push(`bundled font ${font.id} missing license_file ${JSON.stringify(font.license_file)}`);
+      }
+      for (const face of font.faces || []) {
+        const facePath = path.join(root, 'core/fonts', face.file);
+        if (!fs.existsSync(facePath)) {
+          problems.push(`bundled font face missing: core/fonts/${face.file}`);
+          continue;
+        }
+        const bytes = fs.readFileSync(facePath);
+        const sha = crypto.createHash('sha256').update(bytes).digest('hex');
+        if (bytes.byteLength !== face.bytes) {
+          problems.push(`bundled font ${face.file} size ${bytes.byteLength} != manifest ${face.bytes}`);
+        }
+        if (sha !== face.sha256) {
+          problems.push(`bundled font ${face.file} sha256 ${sha} != manifest ${face.sha256}`);
+        }
+      }
+      checked.push(`font:${font.id} (${font.license})`);
+    }
   }
 
   return { ok: problems.length === 0, checked, problems };
