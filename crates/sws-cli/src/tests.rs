@@ -1170,3 +1170,42 @@ fn build_and_export_crop_and_resize_only_referenced_media_assets() {
     assert_eq!((v400.width(), v400.height()), (400, 400));
     assert_eq!((v600.width(), v600.height()), (600, 600));
 }
+
+#[test]
+fn init_template_supports_all_ten_starters_and_auto_static_detection() {
+    assert_eq!(sws_compiler::starters::STARTER_CATALOG.len(), 10);
+
+    let dir = TempDir::new("init-template");
+    let cafe_dir = dir.path().join("cafe");
+    crate::commands::cmd_init_with_template(&cafe_dir, None, Some("cedar-roasters"), false, None)
+        .expect("init cedar-roasters");
+    let cafe_ir = cafe_dir.join("site.ir.json");
+    assert!(cafe_ir.is_file());
+    let cafe_out = dir.path().join("cafe-export");
+    crate::commands::cmd_export_with_options(
+        &cafe_ir,
+        &cafe_out,
+        &crate::commands::ExportOptions {
+            verify: true,
+            ..Default::default()
+        },
+    )
+    .expect("cedar-roasters exports cleanly in auto-static mode");
+    assert!(!cafe_out.join("Cargo.toml").exists());
+    assert!(cafe_out.join("public/fonts/liberation-sans-regular.woff2").is_file());
+
+    let bistro_dir = dir.path().join("bistro");
+    crate::commands::cmd_init_with_template(&bistro_dir, None, Some("hearth-bistro"), false, None)
+        .expect("init hearth-bistro");
+    assert!(bistro_dir.join("site.ir.json").is_file());
+
+    let err = crate::commands::cmd_init_with_template(
+        &dir.path().join("bad"),
+        None,
+        Some("unknown-starter"),
+        false,
+        None,
+    )
+    .unwrap_err();
+    assert!(err.contains("unknown template"), "{err}");
+}

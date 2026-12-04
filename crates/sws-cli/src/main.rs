@@ -33,7 +33,14 @@ enum Command {
     /// Initialize a starter SWS project directory.
     Init {
         /// Target directory to create starter files in.
-        dir: PathBuf,
+        #[arg(required_unless_present = "list_templates")]
+        dir: Option<PathBuf>,
+        /// Optional built-in starter template ID (run `--list-templates` to inspect).
+        #[arg(long, value_name = "ID")]
+        template: Option<String>,
+        /// Print all built-in starter template IDs and exit.
+        #[arg(long)]
+        list_templates: bool,
         /// Optional vertical pack starter (e.g. "hospitality").
         #[arg(long)]
         pack: Option<String>,
@@ -187,11 +194,24 @@ fn run() -> Result<ExitCode, String> {
     match cli.command {
         Command::Init {
             dir,
+            template,
+            list_templates,
             pack,
             hooks,
             ci,
         } => {
-            commands::cmd_init_with_options(&dir, pack.as_deref(), hooks, ci.as_deref())?;
+            if list_templates {
+                commands::cmd_list_templates();
+                return Ok(ExitCode::SUCCESS);
+            }
+            let target_dir = dir.ok_or_else(|| "missing <DIR> argument".to_string())?;
+            commands::cmd_init_with_template(
+                &target_dir,
+                pack.as_deref(),
+                template.as_deref(),
+                hooks,
+                ci.as_deref(),
+            )?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Build {

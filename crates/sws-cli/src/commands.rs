@@ -29,7 +29,6 @@ use crate::templates::{
     render_export_readme, render_export_static_readme, render_export_static_wrangler_jsonc,
     render_export_worker_lib, render_export_wrangler_jsonc, render_scaffold_github_deploy_workflow,
     render_scaffold_gitignore, render_scaffold_pre_commit_hook, starter_readme,
-    starter_site_document,
 };
 
 /// Construct the default [`PluginRegistry`] with compiled-in vertical packs registered.
@@ -132,23 +131,46 @@ pub struct ExportOptions {
     pub ci: Option<String>,
 }
 
+/// List all 10 built-in starter templates (#97).
+pub fn cmd_list_templates() {
+    for meta in sws_compiler::starters::STARTER_CATALOG {
+        let mode = if meta.has_form { "worker" } else { "static" };
+        println!("{}\t{}\t{}\t{}", meta.id, meta.category, mode, meta.name);
+    }
+}
+
 /// Initialize a starter project directory (`solo init`).
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn cmd_init(dir: &Path, pack: Option<&str>) -> Result<(), String> {
-    cmd_init_with_options(dir, pack, false, None)
+    cmd_init_with_template(dir, pack, None, false, None)
 }
 
 /// Initialize a starter project directory with optional Git hooks & GitHub Actions workflow (`#191`).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn cmd_init_with_options(
     dir: &Path,
     pack: Option<&str>,
     hooks: bool,
     ci: Option<&str>,
 ) -> Result<(), String> {
-    let static_only = false;
+    cmd_init_with_template(dir, pack, None, hooks, ci)
+}
+
+/// Initialize a starter project directory using `--template <id>` or `--pack hospitality` (#97, #191).
+pub fn cmd_init_with_template(
+    dir: &Path,
+    pack: Option<&str>,
+    template: Option<&str>,
+    hooks: bool,
+    ci: Option<&str>,
+) -> Result<(), String> {
+    let mut static_only = false;
     let (manifest_name, manifest_json) = match pack {
         #[cfg(feature = "pack-hospitality")]
         Some("hospitality") => {
+            if template.is_some() {
+                return Err("cannot combine --pack with --template".to_string());
+            }
             let venue = starter_hospitality_venue();
             let json = serde_json::to_string_pretty(&venue)
                 .map_err(|e| format!("failed to serialize starter venue manifest: {e}"))?;
@@ -156,13 +178,27 @@ pub fn cmd_init_with_options(
         }
         #[cfg(not(feature = "pack-hospitality"))]
         Some("hospitality") => {
+            if template.is_some() {
+                return Err("cannot combine --pack with --template".to_string());
+            }
             return Err(
                 "pack 'hospitality' is not compiled into this solo binary; rebuild with `--features pack-hospitality`"
                     .to_string(),
             );
         }
         None => {
-            let doc = starter_site_document();
+            let tmpl_id = template.unwrap_or("starter");
+            let doc = sws_compiler::starters::starter_document(tmpl_id).ok_or_else(|| {
+                let ids: Vec<&str> = sws_compiler::starters::STARTER_CATALOG
+                    .iter()
+                    .map(|m| m.id)
+                    .collect();
+                format!(
+                    "unknown template '{tmpl_id}'; supported templates: {}",
+                    ids.join(", ")
+                )
+            })?;
+            static_only = !site_requires_worker(&doc);
             let json = serde_json::to_string_pretty(&doc)
                 .map_err(|e| format!("failed to serialize starter site IR: {e}"))?;
             ("site.ir.json", format!("{json}\n"))

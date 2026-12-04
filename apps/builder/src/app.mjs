@@ -124,6 +124,7 @@ export function createBuilderStore({
   const validDoc = signal(true);
   const packDescriptors = signal([]);
   const bundledFonts = signal([]);
+  const starters = signal([]);
   const mediaState = signal({ media: {}, total_bytes: 0, max_asset_bytes: 1048576, max_site_bytes: 52428800 });
   const data = signal({});
   const persistence = signal(persistenceMachine.snapshot());
@@ -175,6 +176,7 @@ export function createBuilderStore({
     validDoc.value = Boolean(dProj.valid);
     packDescriptors.value = engine.getPackDescriptors();
     bundledFonts.value = typeof engine.getBundledFonts === 'function' ? engine.getBundledFonts() : [];
+    starters.value = typeof engine.listStarters === 'function' ? engine.listStarters() : [];
     mediaState.value = typeof engine.getMedia === 'function' ? engine.getMedia() : mediaState.value;
     data.value = engine.getData();
   }
@@ -271,6 +273,12 @@ export function createBuilderStore({
     } else {
       await syncCanvasSnapshot();
     }
+  }
+
+  async function createFromStarter(starterId) {
+    if (!engine) return null;
+    const starterIr = engine.getStarterIr(starterId);
+    return loadIrJson(starterIr, { fileName: `${starterId}.sws.json`, dirty: false });
   }
 
   async function selectPage(pageId) {
@@ -529,6 +537,7 @@ export function createBuilderStore({
     validDoc,
     packDescriptors,
     bundledFonts,
+    starters,
     mediaState,
     data,
     persistence,
@@ -539,6 +548,7 @@ export function createBuilderStore({
     loadError,
     init,
     loadIrJson,
+    createFromStarter,
     selectPage,
     selectNode,
     clearSelection,
@@ -570,6 +580,7 @@ export function BuilderApp({ store }) {
   const iframeRef = useRef(null);
   const fileInputRef = useRef(null);
   const exportDialogRef = useRef(null);
+  const starterDialogRef = useRef(null);
 
   useEffect(() => {
     if (iframeRef.current) {
@@ -649,6 +660,15 @@ export function BuilderApp({ store }) {
             }
           },
         }),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'sws-btn',
+            onClick: () => starterDialogRef.current?.showModal?.(),
+          },
+          'New from template',
+        ),
         h(
           'button',
           {
@@ -914,6 +934,53 @@ export function BuilderApp({ store }) {
             ),
           )
         : null,
+    ),
+    h(
+      'dialog',
+      { ref: starterDialogRef, class: 'sws-dialog', 'aria-labelledby': 'sws-starter-title' },
+      h('h2', { id: 'sws-starter-title', class: 'sws-dialog-title' }, 'Starter template gallery'),
+      h(
+        'p',
+        { class: 'sws-help' },
+        'Choose a fictional starter site built with accessible WCAG 2.2 AA landmarks and offline self-hosted tokens.',
+      ),
+      h(
+        'ul',
+        { class: 'sws-diag-list' },
+        store.starters.value.map((tpl) =>
+          h(
+            'li',
+            { key: tpl.id, class: 'sws-card sws-diag-item' },
+            h('strong', null, tpl.name),
+            h('span', { class: 'sws-help' }, ` (${tpl.category}) — ${tpl.description} `),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'sws-btn sws-btn-primary',
+                onClick: async () => {
+                  await store.createFromStarter(tpl.id);
+                  starterDialogRef.current?.close?.();
+                },
+              },
+              `Use ${tpl.name}`,
+            ),
+          ),
+        ),
+      ),
+      h(
+        'div',
+        { class: 'sws-btn-group sws-dialog-actions' },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'sws-btn',
+            onClick: () => starterDialogRef.current?.close?.(),
+          },
+          'Close',
+        ),
+      ),
     ),
   );
 }

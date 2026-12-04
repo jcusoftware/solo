@@ -1,0 +1,442 @@
+{
+  "schema_version": 1,
+  "count": 10,
+  "starters": {
+    "starter": {
+      "name": "Starter Site",
+      "category": "General",
+      "mode": "worker",
+      "ir_sha256": "50edac5ca70092c810c3e816085ecf76076627a91dd7db26eda47720e5265254",
+      "files": {
+        "_headers": {
+          "bytes": 998,
+          "sha256": "8de98ba772924843558b0c68e61029608300cc07f5abeb74fa4d6aec6e18bf21"
+        },
+        "404.html": {
+          "bytes": 852,
+          "sha256": "41318248834d0902c0e76b302e994af4a8abc1ee23deeda00c02a97462c9411b"
+        },
+        "index.html": {
+          "bytes": 2578,
+          "sha256": "95c5a845c64df507c9c33c5d19d430172a310e8d2c1edb25a498724198969e9a"
+        },
+        "js/forms.js": {
+          "bytes": 8281,
+          "sha256": "9f5f25957ba5cc94b17961794a621e101821fa071dbda3744d8d5975f284438f"
+        },
+        "robots.txt": {
+          "bytes": 90,
+          "sha256": "b0da94d587e12cf8bb6864e64ab8bb5d87bcdf99b88bdb78ad4d993e6d3ef652"
+        },
+        "sitemap.xml": {
+          "bytes": 164,
+          "sha256": "33090a4fab0d951b1f639948ff6cfd790c7cb0bb25657ab7c05b596318b5e102"
+        },
+        "styles.css": {
+          "bytes": 2735,
+          "sha256": "10ed95fbd15fc7b03249d5b2c2298c378b4d67d9ddd20fe2422a64ffca1106d9"
+        }
+      }
+    },
+    "hearth-bistro": {
+      "name": "Hearth & Ember Bistro",
+      "category": "Food & Dining",
+      "mode": "worker",
+      "ir_sha256": "6a04cb8e6bc86a504fc4154ca54b893d76d99b3ef6fef0bc782772c1ecd1349c",
+      "files": {
+        "_headers": {
+          "bytes": 998,
+          "sha256": "8de98ba772924843558b0c68e61029608300cc07f5abeb74fa4d6aec6e18bf21"
+        },
+        "404.html": {
+          "bytes": 1294,
+          "sha256": "cdc641ae522c15a5027c7064fcdba3851100b9da6d3711ab97f754a68c038fe6"
+        },
+        "fonts/liberation-sans-bold.woff2": {
+          "bytes": 148384,
+          "sha256": "bfe972f76672987636977fc17290130c046f35e2132e1fbea95061a8adcab495"
+        },
+        "fonts/liberation-sans-regular.woff2": {
+          "bytes": 146848,
+          "sha256": "3351f0f4f4ebdcca3cbfdd336f5fd7349678811d5b638b6bb0ac0610a07ff1e2"
+        },
+        "fonts/liberation-serif-bold.woff2": {
+          "bytes": 140772,
+          "sha256": "72df25c6e1ffe35a575a338ffdf759e7cfc16376088220d49627de5caa0ce5ab"
+        },
+        "fonts/liberation-serif-regular.woff2": {
+          "bytes": 146960,
+          "sha256": "368425daa957e9689bff6582d68c02fc910ac44baf657767a0a19f1c060d627e"
+        },
+        "index.html": {
+          "bytes": 3471,
+          "sha256": "af3b6837d58137fc5fef95011cecce3e21d9dce9cd52551ec1322d6970d469a7"
+        },
+        "js/forms.js": {
+          "bytes": 8281,
+          "sha256": "9f5f25957ba5cc94b17961794a621e101821fa071dbda3744d8d5975f284438f"
+        },
+        "robots.txt": {
+          "bytes": 91,
+          "sha256": "1b1e26907b591fe87f0b2c905c730f610831ba60355ad1d85e5b6ea39361f599"
+        },
+        "sitemap.xml": {
+          "bytes": 165,
+          "sha256": "169a3e8d8293941f8f14e2a7ec88c30c3b90b4c63c5da2786c3f12e9f1dd9562"
+        },
+        "styles.css": {
+          "bytes": 3443,
+          "sha256": "1ad0e95167214959fdf581bdd007324ed31c9aad73a0c863679bb5aad87ada5c"
+        }
+      }
+    },
+    "cedar-roasters": {
+      "name": "Cedar & Steam Roasters",
+      "category": "Cafe",
+      "mode": "static",
+      "ir_sha256": "55994f3291892b40aa99fe501e54940d0fa911595a492985756dc03fcf1d96e8",
+      "files": {
+        "_headers": {
+          "bytes": 998,
+          "sha256": "8de98ba772924843558b0c68e61029608300cc07f5abeb74fa4d6aec6e18bf21"
+        },
+        "404.html": {
+          "bytes": 1253,
+          "sha256": "f005b79182b60bc2c103b542740c6a275534a24aab7aba3a01a47df9146ea631"
+        },
+        "fonts/liberation-sans-bold.woff2": {
+          "bytes": 148384,
+          "sha256": "bfe972f76672987636977fc17290130c046f35e2132e1fbea95061a8adcab495"
+        },
+        "fonts/liberation-sans-regular.woff2": {
+          "bytes": 146848,
+          "sha256": "3351f0f4f4ebdcca3cbfdd336f5fd7349678811d5b638b6bb0ac0610a07ff1e2"
+        },
+        "fonts/liberation-serif-bold.woff2": {
+          "bytes": 140772,
+          "sha256": "72df25c6e1ffe35a575a338ffdf759e7cfc16376088220d49627de5caa0ce5ab"
+        },
+        "fonts/liberation-serif-regular.woff2": {
+          "bytes": 146960,
+          "sha256": "368425daa957e9689bff6582d68c02fc910ac44baf657767a0a19f1c060d627e"
+        },
+        "index.html": {
+          "bytes": 2097,
+          "sha256": "b4be4f5e416989e98bede82f0a4bdedf16587e73ebe41a0e2c88b08c985dabe2"
+        },
+        "robots.txt": {
+          "bytes": 92,
+          "sha256": "2e6a5dae1cb55553ed95c344641172053e1ea3564703e224289c150a9b71738b"
+        },
+        "sitemap.xml": {
+          "bytes": 166,
+          "sha256": "4732b9247ea7085d56ecdab699d4a5d97f8962790b3013b14a2e057399917476"
+        },
+        "styles.css": {
+          "bytes": 3444,
+          "sha256": "58004d3c058769c49e259a903cde3d04645405151ced371a7121b8b96cb04b74"
+        }
+      }
+    },
+    "linden-bakery": {
+      "name": "Linden Lane Bakery",
+      "category": "Bakery",
+      "mode": "static",
+      "ir_sha256": "a9c8c9815e3c68f0b4a49e351bab9fd26c7c802a2121767714bc2da7edba3a61",
+      "files": {
+        "_headers": {
+          "bytes": 998,
+          "sha256": "8de98ba772924843558b0c68e61029608300cc07f5abeb74fa4d6aec6e18bf21"
+        },
+        "404.html": {
+          "bytes": 1237,
+          "sha256": "c0a5a4c04848a82fb7dd7c4f28f8f7f8f39ed2a48d578a04560cbe3237834611"
+        },
+        "fonts/liberation-sans-bold.woff2": {
+          "bytes": 148384,
+          "sha256": "bfe972f76672987636977fc17290130c046f35e2132e1fbea95061a8adcab495"
+        },
+        "fonts/liberation-sans-regular.woff2": {
+          "bytes": 146848,
+          "sha256": "3351f0f4f4ebdcca3cbfdd336f5fd7349678811d5b638b6bb0ac0610a07ff1e2"
+        },
+        "fonts/liberation-serif-bold.woff2": {
+          "bytes": 140772,
+          "sha256": "72df25c6e1ffe35a575a338ffdf759e7cfc16376088220d49627de5caa0ce5ab"
+        },
+        "fonts/liberation-serif-regular.woff2": {
+          "bytes": 146960,
+          "sha256": "368425daa957e9689bff6582d68c02fc910ac44baf657767a0a19f1c060d627e"
+        },
+        "index.html": {
+          "bytes": 2086,
+          "sha256": "e97beae9686f897e3c3871e4089260acb188ca500dee6f32894ad0ca02748181"
+        },
+        "robots.txt": {
+          "bytes": 91,
+          "sha256": "46c4d5485d7e6cd7e6100258d40f9c244493559e8fb27ae31ac7c41503ced26b"
+        },
+        "sitemap.xml": {
+          "bytes": 165,
+          "sha256": "c6b351eb69ec45e35b2e264f136871b6a23a17240f54133e928044c168e2910e"
+        },
+        "styles.css": {
+          "bytes": 3443,
+          "sha256": "7df7d881a838c441d1db786cd35bb0665c1343b6497eb9381d8f50a35806b3e1"
+        }
+      }
+    },
+    "northstar-advisory": {
+      "name": "Northstar Advisory",
+      "category": "Services",
+      "mode": "worker",
+      "ir_sha256": "6bd788660984791b592193028a09835fd479ba36967be31c1a1f82d43343453c",
+      "files": {
+        "_headers": {
+          "bytes": 998,
+          "sha256": "8de98ba772924843558b0c68e61029608300cc07f5abeb74fa4d6aec6e18bf21"
+        },
+        "404.html": {
+          "bytes": 1176,
+          "sha256": "04e833eda188944e57b8e1cab0ac13bb238212a04b437d973ab7ef24776ba4a2"
+        },
+        "fonts/liberation-mono-regular.woff2": {
+          "bytes": 126076,
+          "sha256": "e544caf62822d1ed321816c1891de5aee8efaa9280f0bd3178c2d7e2d61d4da6"
+        },
+        "fonts/liberation-sans-bold.woff2": {
+          "bytes": 148384,
+          "sha256": "bfe972f76672987636977fc17290130c046f35e2132e1fbea95061a8adcab495"
+        },
+        "fonts/liberation-sans-regular.woff2": {
+          "bytes": 146848,
+          "sha256": "3351f0f4f4ebdcca3cbfdd336f5fd7349678811d5b638b6bb0ac0610a07ff1e2"
+        },
+        "index.html": {
+          "bytes": 3380,
+          "sha256": "0929df5c1432992b7c383f483df286719b65719192a59c850a3069807ea4f383"
+        },
+        "js/forms.js": {
+          "bytes": 8281,
+          "sha256": "9f5f25957ba5cc94b17961794a621e101821fa071dbda3744d8d5975f284438f"
+        },
+        "robots.txt": {
+          "bytes": 96,
+          "sha256": "dc156a47274882f707b5f36a0b98ae9041a25b7cbaa90b2da60dbc835cd78e2f"
+        },
+        "sitemap.xml": {
+          "bytes": 170,
+          "sha256": "caaa55033ece7d10d076dee1b5be9c172fc11ed0c2e8f6061a3ff0f5d2302011"
+        },
+        "styles.css": {
+          "bytes": 3331,
+          "sha256": "a2f548b286ff281a798a7185d74063ee5b30ba3942d3ae8bf0c59816466b3bf9"
+        }
+      }
+    },
+    "verge-design": {
+      "name": "Verge Object Studio",
+      "category": "Portfolio",
+      "mode": "static",
+      "ir_sha256": "0d14ff34be71cb7b432a528ab7562cd4df45b2d1009a04ad145a184325ba7cc0",
+      "files": {
+        "_headers": {
+          "bytes": 998,
+          "sha256": "8de98ba772924843558b0c68e61029608300cc07f5abeb74fa4d6aec6e18bf21"
+        },
+        "404.html": {
+          "bytes": 1135,
+          "sha256": "ef3ff0ae79bd2f32cfffbb4abe98832ed070004a70d4f5599052e97171389919"
+        },
+        "fonts/liberation-mono-regular.woff2": {
+          "bytes": 126076,
+          "sha256": "e544caf62822d1ed321816c1891de5aee8efaa9280f0bd3178c2d7e2d61d4da6"
+        },
+        "fonts/liberation-sans-bold.woff2": {
+          "bytes": 148384,
+          "sha256": "bfe972f76672987636977fc17290130c046f35e2132e1fbea95061a8adcab495"
+        },
+        "fonts/liberation-sans-regular.woff2": {
+          "bytes": 146848,
+          "sha256": "3351f0f4f4ebdcca3cbfdd336f5fd7349678811d5b638b6bb0ac0610a07ff1e2"
+        },
+        "index.html": {
+          "bytes": 2067,
+          "sha256": "446e843388abaab060b6866d84342e3dd64fa24945b601af3ca9bb871380db1c"
+        },
+        "robots.txt": {
+          "bytes": 90,
+          "sha256": "3b798c2a015300515c6ee6d529bb716229697342d7b2010f09b37af9e259059c"
+        },
+        "sitemap.xml": {
+          "bytes": 164,
+          "sha256": "f8c016bc37add3b8df5745828b040bd57fe2383bb80d95fcd0e56819e4e4f80d"
+        },
+        "styles.css": {
+          "bytes": 3325,
+          "sha256": "468d07b1b9d5bc680d6dee5c2e2ffa01747d1fbacad6bb9d009ae146766f80ee"
+        }
+      }
+    },
+    "oakridge-electric": {
+      "name": "Oakridge Electrical",
+      "category": "Local Trades",
+      "mode": "worker",
+      "ir_sha256": "7b14956de7f0a7eec8a298d3195b8700256a1ea4b907eb16a5f67e7470ce2c3b",
+      "files": {
+        "_headers": {
+          "bytes": 998,
+          "sha256": "8de98ba772924843558b0c68e61029608300cc07f5abeb74fa4d6aec6e18bf21"
+        },
+        "404.html": {
+          "bytes": 866,
+          "sha256": "482de3c757637d93a3bb5df0b25677bc0cd5b7e1af36b54a7264fa40ac26b4c6"
+        },
+        "index.html": {
+          "bytes": 3086,
+          "sha256": "6209c739deb874860691202e2ac6cc8f0383375309abf4bfb4404f9ae6ac88a5"
+        },
+        "js/forms.js": {
+          "bytes": 8281,
+          "sha256": "9f5f25957ba5cc94b17961794a621e101821fa071dbda3744d8d5975f284438f"
+        },
+        "robots.txt": {
+          "bytes": 95,
+          "sha256": "6d8e7eb8587903e405b8160ddba229a839a3920e5a51726d206aa9d0fd20b96d"
+        },
+        "sitemap.xml": {
+          "bytes": 169,
+          "sha256": "838a969b94c45d667db936680111149ac7d39b181c61f59f34a1257bfcdac359"
+        },
+        "styles.css": {
+          "bytes": 2679,
+          "sha256": "517df029adefa3288562df7f49d0568c8a9c4df4a2e08b8928b9d0ae71f1ccc4"
+        }
+      }
+    },
+    "stride-movement": {
+      "name": "Stride Movement Lab",
+      "category": "Wellness",
+      "mode": "static",
+      "ir_sha256": "24dba23954e73bd0c676a1fa04c8a37f204713dfff3be1ae7accbbd0299a7613",
+      "files": {
+        "_headers": {
+          "bytes": 998,
+          "sha256": "8de98ba772924843558b0c68e61029608300cc07f5abeb74fa4d6aec6e18bf21"
+        },
+        "404.html": {
+          "bytes": 823,
+          "sha256": "179494924c1aebbe1edf0dd974b7f4256f41c4776effa27d1e42764f8cc03822"
+        },
+        "index.html": {
+          "bytes": 1716,
+          "sha256": "70da2ee02770914f4ef5048579f5f64af80002bfcb2caae191095fc7841dbe1a"
+        },
+        "robots.txt": {
+          "bytes": 93,
+          "sha256": "657e197821798634dc496f15fa3630fe499b32ff8602f478bd252f13d10c59ba"
+        },
+        "sitemap.xml": {
+          "bytes": 167,
+          "sha256": "ccf264b7a0cb7c88bdd6feb4e96b69024b81376c112ea5f61a64c4985a0aadba"
+        },
+        "styles.css": {
+          "bytes": 2711,
+          "sha256": "a8c8dd96ee5e5d25c63d6977d462bd735be7468c8b50eb5c37edec3664b8fd95"
+        }
+      }
+    },
+    "riverbend-commons": {
+      "name": "Riverbend Commons",
+      "category": "Nonprofit",
+      "mode": "worker",
+      "ir_sha256": "e3fe2c6ef136bb31b5970975c88c3cc8984d4a007bcd6f6aeefbda055fa971be",
+      "files": {
+        "_headers": {
+          "bytes": 998,
+          "sha256": "8de98ba772924843558b0c68e61029608300cc07f5abeb74fa4d6aec6e18bf21"
+        },
+        "404.html": {
+          "bytes": 1278,
+          "sha256": "fdf6e400d6224bc83b1f0e9fa030a39e57c867bc66d56a79bb5c32566ee6493b"
+        },
+        "fonts/liberation-sans-bold.woff2": {
+          "bytes": 148384,
+          "sha256": "bfe972f76672987636977fc17290130c046f35e2132e1fbea95061a8adcab495"
+        },
+        "fonts/liberation-sans-regular.woff2": {
+          "bytes": 146848,
+          "sha256": "3351f0f4f4ebdcca3cbfdd336f5fd7349678811d5b638b6bb0ac0610a07ff1e2"
+        },
+        "fonts/liberation-serif-bold.woff2": {
+          "bytes": 140772,
+          "sha256": "72df25c6e1ffe35a575a338ffdf759e7cfc16376088220d49627de5caa0ce5ab"
+        },
+        "fonts/liberation-serif-regular.woff2": {
+          "bytes": 146960,
+          "sha256": "368425daa957e9689bff6582d68c02fc910ac44baf657767a0a19f1c060d627e"
+        },
+        "index.html": {
+          "bytes": 3466,
+          "sha256": "21f5cd6144205fba90a96514fbce67b528cac0950b8ee99b820b48ad950500a5"
+        },
+        "js/forms.js": {
+          "bytes": 8281,
+          "sha256": "9f5f25957ba5cc94b17961794a621e101821fa071dbda3744d8d5975f284438f"
+        },
+        "robots.txt": {
+          "bytes": 95,
+          "sha256": "a5d566ad29dabb423b663ec6397855a722c6a2b06b6498feabaaa0357199e155"
+        },
+        "sitemap.xml": {
+          "bytes": 169,
+          "sha256": "cf7f3fbba96a78ff67e22eeaebe01fcd65b743112ad9a1fac737924f5fa15358"
+        },
+        "styles.css": {
+          "bytes": 3447,
+          "sha256": "7bea5e719101a091f4292c8729eef172e2bbbc7296a5b548294c683d15824e43"
+        }
+      }
+    },
+    "cadenza-school": {
+      "name": "Cadenza Music School",
+      "category": "Education",
+      "mode": "static",
+      "ir_sha256": "e3ade8ee97389ec63188a68f124ac7cccadf8296d43445a270971bc41d8b888b",
+      "files": {
+        "_headers": {
+          "bytes": 998,
+          "sha256": "8de98ba772924843558b0c68e61029608300cc07f5abeb74fa4d6aec6e18bf21"
+        },
+        "404.html": {
+          "bytes": 1034,
+          "sha256": "72badcc33a59d033a605c034565d5f515c66080d960d0a154d4cd0c2155505d7"
+        },
+        "fonts/liberation-serif-bold.woff2": {
+          "bytes": 140772,
+          "sha256": "72df25c6e1ffe35a575a338ffdf759e7cfc16376088220d49627de5caa0ce5ab"
+        },
+        "fonts/liberation-serif-regular.woff2": {
+          "bytes": 146960,
+          "sha256": "368425daa957e9689bff6582d68c02fc910ac44baf657767a0a19f1c060d627e"
+        },
+        "index.html": {
+          "bytes": 1916,
+          "sha256": "bc01f88da12ae4bd539688edeb0741f3904656fddc947f4f5f058208797bc936"
+        },
+        "robots.txt": {
+          "bytes": 92,
+          "sha256": "04595932f8cdcc87852604e7d3955d1292e42df4c2daf64e622ffc8a50f45979"
+        },
+        "sitemap.xml": {
+          "bytes": 166,
+          "sha256": "bb7390dae7ae90811efdfa3b977a2bf9414a085a2b57fbb0774fe44341b54a3a"
+        },
+        "styles.css": {
+          "bytes": 3079,
+          "sha256": "24d9e7647fe513faf1e14f16f02c366d6de44258e61cb01947d1c3ad564c0fd0"
+        }
+      }
+    }
+  }
+}

@@ -46,6 +46,7 @@ function contentTypeFor(filePath) {
   if (filePath.endsWith('.css')) return 'text/css; charset=utf-8';
   if (filePath.endsWith('.html')) return 'text/html; charset=utf-8';
   if (filePath.endsWith('.json')) return 'application/json; charset=utf-8';
+  if (filePath.endsWith('.woff2')) return 'font/woff2';
   return 'application/octet-stream';
 }
 
@@ -135,6 +136,18 @@ try {
         );
       }
       res.writeHead(200, headers);
+      res.end(fs.readFileSync(target));
+      return;
+    }
+
+    if (pathname.startsWith('/fonts/')) {
+      const target = resolveUnder(path.join(repoRoot, 'core/fonts'), pathname.slice('/fonts/'.length));
+      if (!target || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': contentTypeFor(target), 'Access-Control-Allow-Origin': '*' });
       res.end(fs.readFileSync(target));
       return;
     }
@@ -384,8 +397,58 @@ try {
     assert.match(previewRes.files['index.html'], /Hearth Evening Menu/);
     assert.ok(!previewRes.files['index.html'].includes('data-sws-'));
 
+    // v0.3.1: Starter gallery (#97), Self-hosted OFL font picker (#98), Media library (#99).
+    await page.getByRole('button', { name: 'New from template' }).click();
+    await page.waitForSelector('dialog[open]');
+    const starterBtns = await page.locator('dialog[open] ul li button').count();
+    assert.equal(starterBtns, 10, `expected 10 starters in gallery, got ${starterBtns}`);
+    await page.getByRole('button', { name: 'Use Cedar & Steam Roasters' }).click();
+    await page.waitForSelector('dialog[open]', { state: 'detached' });
+    await page.waitForFunction(() =>
+      document.querySelector('#sws-preview-frame') &&
+      window.__swsBuilder.getState().stateSummary?.slug === 'cedar-roasters-demo',
+    );
+    assert.match(await frame.locator('h1').textContent(), /Cedar & Steam Roasters/);
+
+    // Self-hosted font preset selection updates font token cleanly.
+    await page.locator('#sws-tab-design').click();
+    await page.locator('#sws-font-body-preset').selectOption('liberation-serif');
+    await page.waitForFunction(() =>
+      (window.__swsBuilder.getState().tokens?.fonts?.body || '').includes('Liberation Serif'),
+    );
+
+    // Media library upload within #63 bounds, crop/focal metadata, and insert into page.
+    await page.locator('#sws-tab-media').click();
+    const tinyPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+    await page.locator('#sws-media-upload-alt').fill('Sample workshop photo');
+    await page.locator('#sws-media-file-input').setInputFiles({
+      name: 'sample.png',
+      mimeType: 'image/png',
+      buffer: tinyPng,
+    });
+    await page.waitForSelector('.sws-media-item');
+    await page.getByLabel('Focal X').fill('0.25');
+    await page.getByRole('button', { name: 'Save metadata' }).click();
+    await page.getByRole('button', { name: 'Insert into page' }).click();
+    await frame.locator('img.sws-media-sample').waitFor({ timeout: 5000 });
+    const imgAlt = await frame.locator('img.sws-media-sample').getAttribute('alt');
+    assert.equal(imgAlt, 'Sample workshop photo');
+
+    const builderV031Axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .exclude('#sws-preview-frame')
+      .analyze();
+    assert.equal(
+      builderV031Axe.violations.length,
+      0,
+      `v0.3.1 Builder WCAG 2.2 AA violations: ${JSON.stringify(builderV031Axe.violations, null, 2)}`,
+    );
+
     assert.deepEqual(pageErrors, []);
-    console.log('test-builder: ALL WCAG 2.2 AA, Canvas Isolation, Hospitality Editing, and CLI/MCP Round-Trip checks PASSED');
+    console.log('test-builder: ALL WCAG 2.2 AA, Canvas Isolation, Hospitality Editing, CLI/MCP Round-Trip, Starters, Fonts & Media checks PASSED');
   } finally {
     await browser.close();
     server.close();

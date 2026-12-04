@@ -278,6 +278,21 @@ pub fn list_bundled_fonts() -> String {
     serde_json::to_string(sws_compiler::fonts::BUNDLED_FONTS).unwrap_or_else(|_| "[]".to_string())
 }
 
+/// List all built-in fictional starter templates (#97).
+#[wasm_bindgen]
+pub fn list_starters() -> String {
+    serde_json::to_string(sws_compiler::starters::STARTER_CATALOG)
+        .unwrap_or_else(|_| "[]".to_string())
+}
+
+/// Serialize the canonical SiteDocument IR for a built-in starter template (#97).
+#[wasm_bindgen]
+pub fn get_starter_ir(id: &str) -> Result<String, JsValue> {
+    let doc = sws_compiler::starters::starter_document(id)
+        .ok_or_else(|| JsValue::from_str(&format!("unknown_starter: '{id}'")))?;
+    serde_json::to_string_pretty(&doc).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
 /// Opaque Rust-owned Wasm editing session (#70).
 ///
 /// Canonical IR, command reduction, undo/redo history, projections, and
@@ -350,6 +365,14 @@ impl WasmEditingSession {
 
     pub fn get_media(&self) -> Result<String, JsValue> {
         map_js_err(self.core()?.media_json())
+    }
+
+    pub fn get_starters(&self) -> String {
+        list_starters()
+    }
+
+    pub fn get_starter_ir(&self, id: &str) -> Result<String, JsValue> {
+        get_starter_ir(id)
     }
 
     pub fn get_diagnostics(&self) -> Result<String, JsValue> {

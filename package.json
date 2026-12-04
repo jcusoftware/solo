@@ -46,6 +46,9 @@
     "check:licenses": "node scripts/check-licenses.mjs",
     "check:budgets": "node scripts/check-budgets.mjs",
     "test:builder": "node scripts/test-builder-e2e.mjs",
+    "starters:update": "node scripts/check-starters.mjs --update",
+    "starters:check": "node scripts/check-starters.mjs",
+    "test:starters:e2e": "node scripts/test-starters-e2e.mjs",
     "test:export:verify": "node scripts/test-exported-site.mjs",
     "build:wasm:dev": "node scripts/build-wasm.mjs --profile dev",
     "build:wasm:release": "node scripts/build-wasm.mjs --profile release",
@@ -66,8 +69,8 @@
     "test:a11y": "playwright test",
     "test:checkout": "npm run build && playwright test --config playwright.checkout.config.mjs",
     "lhci": "lhci autorun",
-    "verify": "npm run render:check && npm run codegen:check && npm run sites:check && npm run lint:abc && npm run lint:abc:fixture-negative && npm run check:headers && npm run sites:check:headers && npm run check:toolchain && npm run check:studio:release && npm run check:canvas-bridge && npm run check:builder && npm run check:licenses && npm run test:unit && cargo test --workspace --locked && cargo test -p sws-cli --features pack-hospitality --locked && cargo test -p sws-wasm --features pack-hospitality --locked && npm run lint:clippy && cargo deny check",
-    "verify:full": "npm run render:check && npm run codegen:check && npm run sites:check && npm run lint:abc && npm run check:headers && npm run sites:check:headers && npm run check:toolchain && npm run check:studio:release && npm run check:canvas-bridge && npm run check:builder && npm run check:licenses && npm run test:unit && npm run test:agents && npm run bootstrap:devvit && npm run test:devvit && cargo test --workspace --locked && cargo test -p sws-cli --features pack-hospitality --locked && cargo test -p sws-wasm --features pack-hospitality --locked && npm run lint:clippy && cargo deny check"
+    "verify": "npm run render:check && npm run starters:check && npm run codegen:check && npm run sites:check && npm run lint:abc && npm run lint:abc:fixture-negative && npm run check:headers && npm run sites:check:headers && npm run check:toolchain && npm run check:studio:release && npm run check:canvas-bridge && npm run check:builder && npm run check:licenses && npm run test:unit && cargo test --workspace --locked && cargo test -p sws-cli --features pack-hospitality --locked && cargo test -p sws-wasm --features pack-hospitality --locked && npm run lint:clippy && cargo deny check",
+    "verify:full": "npm run render:check && npm run starters:check && npm run codegen:check && npm run sites:check && npm run lint:abc && npm run check:headers && npm run sites:check:headers && npm run check:toolchain && npm run check:studio:release && npm run check:canvas-bridge && npm run check:builder && npm run check:licenses && npm run test:unit && npm run test:agents && npm run bootstrap:devvit && npm run test:devvit && cargo test --workspace --locked && cargo test -p sws-cli --features pack-hospitality --locked && cargo test -p sws-wasm --features pack-hospitality --locked && npm run lint:clippy && cargo deny check"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",

@@ -13,6 +13,8 @@ const SYNC_OR_ASYNC_METHODS = new Set([
   'getTokens',
   'getBundledFonts',
   'getMedia',
+  'listStarters',
+  'getStarterIr',
   'getDiagnostics',
   'getPackDescriptors',
   'getData',

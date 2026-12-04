@@ -107,6 +107,20 @@ export class StudioEngine {
     return JSON.parse(this.#handle.get_media());
   }
 
+  listStarters() {
+    if (typeof this.#handle.get_starters !== 'function') {
+      return [];
+    }
+    return JSON.parse(this.#handle.get_starters());
+  }
+
+  getStarterIr(id) {
+    if (typeof this.#handle.get_starter_ir !== 'function') {
+      throw new Error('unsupported_wasm: get_starter_ir is unavailable');
+    }
+    return this.#handle.get_starter_ir(id);
+  }
+
   getDiagnostics() {
     return JSON.parse(this.#handle.get_diagnostics());
   }

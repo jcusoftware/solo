@@ -7,6 +7,7 @@ mod expand;
 pub mod fonts;
 pub mod media;
 pub mod preview;
+pub mod starters;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
