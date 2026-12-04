@@ -5,6 +5,7 @@ pub mod diagnostics;
 pub mod escape;
 mod expand;
 pub mod fonts;
+pub mod media;
 pub mod preview;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -649,6 +650,7 @@ mod tests {
                 robots_disallow: vec!["/api/".to_string()],
                 sitemap_routes: vec!["/".to_string()],
             },
+            media: BTreeMap::new(),
             scripts: Vec::new(),
             data: BTreeMap::new(),
             metadata: BTreeMap::new(),

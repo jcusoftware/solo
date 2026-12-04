@@ -11,3 +11,4 @@ export { ScheduleWidget } from './ScheduleWidget.mjs';
 export { TokenEditor } from './TokenEditor.mjs';
 export { LayerTree } from './LayerTree.mjs';
 export { DiagnosticsPanel } from './DiagnosticsPanel.mjs';
+export { MediaLibraryPanel } from './MediaLibraryPanel.mjs';

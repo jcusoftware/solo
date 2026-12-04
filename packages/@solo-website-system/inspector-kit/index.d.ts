@@ -4,6 +4,7 @@ import type {
   CompilerDiagnostic,
   ContrastCheckResult,
   DesignTokens,
+  MediaAsset,
   OutlineProjection,
   PackDescriptor,
   PackQuickFix,
@@ -82,4 +83,14 @@ export declare function DiagnosticsPanel(props: {
   compilerDiagnostics?: CompilerDiagnostic[];
   pluginDiagnostics?: PluginDiagnostic[];
   onApplyQuickFix?: ((fix: PackQuickFix) => void) | null;
+}): VNode;
+
+export declare function MediaLibraryPanel(props: {
+  media?: Record<string, MediaAsset>;
+  totalBytes?: number;
+  maxAssetBytes?: number;
+  maxSiteBytes?: number;
+  onUpsertAsset?: (asset: MediaAsset) => void;
+  onRemoveAsset?: (id: string) => void;
+  onInsertAsset?: (asset: MediaAsset) => void;
 }): VNode;

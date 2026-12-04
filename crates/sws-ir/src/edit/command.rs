@@ -6,7 +6,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::types::{IrStyleRule, Node, Page};
+use crate::types::{IrStyleRule, MediaAsset, Node, Page};
 
 /// Current (and only) command batch format version. Independent of
 /// `SiteDocument::schema_version`.
@@ -256,6 +256,15 @@ pub enum Command {
         uid: String,
         style_refs: Vec<String>,
     },
+    /// Create or update a media asset entry (`#99`).
+    UpsertMediaAsset {
+        asset: MediaAsset,
+    },
+    /// Remove a media asset entry by id (`#99`).
+    RemoveMediaAsset {
+        #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+        id: String,
+    },
 }
 
 impl Command {
@@ -275,6 +284,7 @@ impl Command {
                 | Self::SetTag { .. }
                 | Self::SetClasses { .. }
                 | Self::SetStyleRefs { .. }
+                | Self::UpsertMediaAsset { .. }
         )
     }
 }

@@ -104,6 +104,8 @@ pub(crate) fn populate_base_rules(sheet: &mut Stylesheet, doc: &SiteDocument) {
             declarations: rule.declarations.clone(),
         });
     }
+    let referenced_media = crate::media::referenced_media_ids(doc);
+    crate::media::populate_media_css(sheet, doc, &referenced_media);
 }
 
 /// Emit ONLY the `:root` CSS custom properties for `tokens`, validated by
@@ -731,6 +733,7 @@ mod tests {
                 ],
             }],
             seo: Default::default(),
+            media: BTreeMap::new(),
             scripts: Vec::new(),
             data: BTreeMap::new(),
             metadata: BTreeMap::new(),

@@ -358,6 +358,18 @@ impl EditingSessionCore {
         })
     }
 
+    /// Return committed `SiteDocument::media` map plus `#63` bounds summary (`#99`).
+    pub fn media_json(&self) -> Result<String, String> {
+        let doc = self.doc();
+        let total_bytes: u64 = doc.media.values().map(|a| a.bytes).sum();
+        serialize(&serde_json::json!({
+            "media": &doc.media,
+            "total_bytes": total_bytes,
+            "max_asset_bytes": 1_048_576u64,
+            "max_site_bytes": 52_428_800u64,
+        }))
+    }
+
     /// Full IR + WCAG 2.2 AA + pack diagnostics and contrast results for the committed document.
     pub fn diagnostics_json(&self) -> Result<String, String> {
         let doc = self.effective_doc()?;

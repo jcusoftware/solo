@@ -235,6 +235,7 @@ pub fn cmd_build(input: &Path, outdir: &Path, check: bool) -> Result<(), String>
     } else {
         write_compiled_files(outdir, &compiled.files)?;
         copy_used_bundled_fonts(&doc, input, outdir)?;
+        crate::media::materialize_referenced_media(&doc, input, outdir)?;
     }
 
     Ok(())
@@ -305,6 +306,7 @@ pub fn cmd_export_with_options(
     let public_dir = outdir.join("public");
     write_compiled_files(&public_dir, &compiled.files)?;
     copy_used_bundled_fonts(&compiled_doc, input, &public_dir)?;
+    crate::media::materialize_referenced_media(&compiled_doc, input, &public_dir)?;
 
     // Emit canonical, re-importable SiteDocument IR alongside version lock (#79).
     let ir_pretty = serde_json::to_string_pretty(&canonical_doc)

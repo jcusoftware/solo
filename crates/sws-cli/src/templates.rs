@@ -491,6 +491,7 @@ pub fn starter_site_document() -> SiteDocument {
             robots_disallow: vec!["/api/".to_string()],
             sitemap_routes: vec!["/".to_string()],
         },
+        media: BTreeMap::new(),
         scripts: vec![ScriptRef {
             src: "/js/forms.js".to_string(),
             async_load: false,

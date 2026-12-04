@@ -58,6 +58,8 @@ pub struct SiteDocument {
     pub pages: Vec<Page>,
     #[serde(default)]
     pub seo: SeoMeta,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub media: BTreeMap<String, MediaAsset>,
     #[serde(default)]
     pub scripts: Vec<ScriptRef>,
     #[serde(default)]
@@ -81,6 +83,7 @@ impl Default for SiteDocument {
             forms: BTreeMap::new(),
             pages: Vec::new(),
             seo: SeoMeta::default(),
+            media: BTreeMap::new(),
             scripts: Vec::new(),
             data: BTreeMap::new(),
             metadata: BTreeMap::new(),
@@ -359,6 +362,49 @@ pub struct ScriptRef {
     pub async_load: bool,
     #[serde(default)]
     pub defer: bool,
+}
+
+/// Normalized focal point (`0.0..=1.0`) for responsive `object-position` (#99).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct FocalPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// Normalized crop rectangle (`0.0..=1.0`) applied non-destructively at build time (#99).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct CropRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Media library image asset metadata backed by the `#63` bounded asset store (#99).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct MediaAsset {
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+    pub id: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub src: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub content_type: String,
+    pub bytes: u64,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default)]
+    pub alt: String,
+    #[serde(default)]
+    pub decorative: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focal_point: Option<FocalPoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<CropRect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sizes: Option<String>,
 }
 
 /// Renderable DOM/template node inside a [`Page`] or [`ComponentDef`].

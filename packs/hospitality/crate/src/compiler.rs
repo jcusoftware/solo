@@ -439,6 +439,7 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
             robots_disallow: vec!["/api/".to_string()],
             sitemap_routes,
         },
+        media: BTreeMap::new(),
         scripts: Vec::new(),
         data,
         metadata: BTreeMap::new(),

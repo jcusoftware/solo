@@ -100,6 +100,13 @@ export class StudioEngine {
     return JSON.parse(this.#handle.get_bundled_fonts());
   }
 
+  getMedia() {
+    if (typeof this.#handle.get_media !== 'function') {
+      return { media: {}, total_bytes: 0, max_asset_bytes: 1048576, max_site_bytes: 52428800 };
+    }
+    return JSON.parse(this.#handle.get_media());
+  }
+
   getDiagnostics() {
     return JSON.parse(this.#handle.get_diagnostics());
   }

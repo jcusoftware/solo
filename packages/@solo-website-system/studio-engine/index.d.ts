@@ -3,6 +3,7 @@ import type {
   CommandBatch,
   ContainerRef,
   DesignTokens,
+  MediaAsset,
   RoutePattern,
   Transaction,
   UpgradeReport,
@@ -111,6 +112,13 @@ export interface BundledFontFamily {
   license_file: string | null;
   copyright: string;
   faces: BundledFontFace[];
+}
+
+export interface MediaProjection {
+  media: Record<string, MediaAsset>;
+  total_bytes: number;
+  max_asset_bytes: number;
+  max_site_bytes: number;
 }
 
 export interface TokensProjection {
@@ -293,6 +301,7 @@ export interface WasmEditingSessionHandle {
   clear_selection(): string;
   get_tokens(): string;
   get_bundled_fonts?(): string;
+  get_media?(): string;
   get_diagnostics(): string;
   get_pack_descriptors?(): string;
   get_data?(): string;
@@ -348,6 +357,7 @@ export declare class StudioEngine {
   clearSelection(): SelectionProjection;
   getTokens(): TokensProjection;
   getBundledFonts(): BundledFontFamily[];
+  getMedia(): MediaProjection;
   getDiagnostics(): DiagnosticsProjection;
   getPackDescriptors(): PackDescriptor[];
   getData(): Record<string, unknown>;
@@ -378,6 +388,7 @@ export interface PortStudioEngine {
   clearSelection(): Promise<SelectionProjection>;
   getTokens(): Promise<TokensProjection>;
   getBundledFonts(): Promise<BundledFontFamily[]>;
+  getMedia(): Promise<MediaProjection>;
   getDiagnostics(): Promise<DiagnosticsProjection>;
   getPackDescriptors(): Promise<PackDescriptor[]>;
   getData(): Promise<Record<string, unknown>>;

@@ -5,6 +5,7 @@ mod commands;
 mod edit;
 mod http_client;
 mod mcp;
+mod media;
 mod preview;
 mod studio_cmd;
 mod templates;

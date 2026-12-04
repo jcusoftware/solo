@@ -348,6 +348,10 @@ impl WasmEditingSession {
         list_bundled_fonts()
     }
 
+    pub fn get_media(&self) -> Result<String, JsValue> {
+        map_js_err(self.core()?.media_json())
+    }
+
     pub fn get_diagnostics(&self) -> Result<String, JsValue> {
         map_js_err(self.core()?.diagnostics_json())
     }

@@ -391,6 +391,54 @@ fn expand_single(ctx: &mut EvalContext<'_>, node: &Node, out: &mut Vec<ExpandedN
                 }
             }
 
+            if tag.eq_ignore_ascii_case("img")
+                && let Some(raw_src) = merged_attrs.get("src").cloned()
+            {
+                if let Some(asset) = crate::media::resolve_media_asset(ctx.doc, &raw_src) {
+                    let (eff_w, eff_h) = crate::media::effective_dimensions(asset);
+                    let widths = crate::media::planned_variant_widths(eff_w);
+                    let default_w = widths.last().copied().unwrap_or(eff_w);
+                    let srcset = widths
+                        .iter()
+                        .map(|&w| format!("{} {w}w", crate::media::variant_path(asset, w)))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    merged_attrs.insert("src".to_string(), crate::media::variant_path(asset, default_w));
+                    merged_attrs.insert("srcset".to_string(), srcset);
+                    if !merged_attrs.contains_key("sizes") {
+                        merged_attrs.insert(
+                            "sizes".to_string(),
+                            asset
+                                .sizes
+                                .clone()
+                                .unwrap_or_else(|| "(max-width: 768px) 100vw, 800px".to_string()),
+                        );
+                    }
+                    merged_attrs.insert("width".to_string(), eff_w.to_string());
+                    merged_attrs.insert("height".to_string(), eff_h.to_string());
+                    if asset.decorative {
+                        merged_attrs.insert("alt".to_string(), String::new());
+                    } else if !merged_attrs
+                        .get("alt")
+                        .is_some_and(|a| !a.trim().is_empty())
+                    {
+                        merged_attrs.insert("alt".to_string(), asset.alt.clone());
+                    }
+                    merged_attrs
+                        .entry("loading".to_string())
+                        .or_insert_with(|| "lazy".to_string());
+                    merged_attrs
+                        .entry("decoding".to_string())
+                        .or_insert_with(|| "async".to_string());
+                    push_class(&format!("sws-media-{}", asset.id));
+                } else if raw_src.trim().starts_with("media:") {
+                    ctx.warn(
+                        "unresolved_media_asset",
+                        format!("image references missing media asset '{}'", raw_src.trim()),
+                    );
+                }
+            }
+
             let expanded_children = expand_nodes(ctx, children);
             out.push(ExpandedNode::Element {
                 uid: if ctx.capture_uids { uid.clone() } else { None },
