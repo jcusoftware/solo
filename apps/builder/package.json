@@ -1,0 +1,20 @@
+{
+  "name": "@solo-website-system/builder",
+  "version": "0.2.2",
+  "private": true,
+  "type": "module",
+  "description": "Local-first accessible Preact + Signals visual builder shell over the opaque Rust/Wasm Solo Website System engine and isolated canvas bridge.",
+  "license": "MIT OR Apache-2.0",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node build.mjs --check"
+  },
+  "dependencies": {
+    "@preact/signals": "^2.11.4",
+    "@solo-website-system/canvas-bridge": "0.2.2",
+    "@solo-website-system/inspector-kit": "0.2.2",
+    "@solo-website-system/studio-client": "0.2.2",
+    "@solo-website-system/studio-engine": "0.2.2",
+    "preact": "^11.2.0"
+  }
+}

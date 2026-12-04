@@ -41,6 +41,9 @@
     "build": "npm run build:wasm:release",
     "build:canvas-bridge": "node packages/@solo-website-system/canvas-bridge/build.mjs",
     "check:canvas-bridge": "node packages/@solo-website-system/canvas-bridge/build.mjs --check",
+    "build:builder": "node apps/builder/build.mjs",
+    "check:builder": "node apps/builder/build.mjs --check",
+    "test:builder": "node scripts/test-builder-e2e.mjs",
     "build:wasm:dev": "node scripts/build-wasm.mjs --profile dev",
     "build:wasm:release": "node scripts/build-wasm.mjs --profile release",
     "check:toolchain": "node core/tools/check-wasm-toolchain.mjs",
@@ -60,8 +63,8 @@
     "test:a11y": "playwright test",
     "test:checkout": "npm run build && playwright test --config playwright.checkout.config.mjs",
     "lhci": "lhci autorun",
-    "verify": "npm run render:check && npm run codegen:check && npm run sites:check && npm run lint:abc && npm run lint:abc:fixture-negative && npm run check:headers && npm run sites:check:headers && npm run check:toolchain && npm run check:studio:release && npm run check:canvas-bridge && npm run test:unit && cargo test --workspace --locked && cargo test -p sws-cli --features pack-hospitality --locked && npm run lint:clippy && cargo deny check",
-    "verify:full": "npm run render:check && npm run codegen:check && npm run sites:check && npm run lint:abc && npm run check:headers && npm run sites:check:headers && npm run check:toolchain && npm run check:studio:release && npm run check:canvas-bridge && npm run test:unit && npm run test:agents && npm run bootstrap:devvit && npm run test:devvit && cargo test --workspace --locked && cargo test -p sws-cli --features pack-hospitality --locked && npm run lint:clippy && cargo deny check"
+    "verify": "npm run render:check && npm run codegen:check && npm run sites:check && npm run lint:abc && npm run lint:abc:fixture-negative && npm run check:headers && npm run sites:check:headers && npm run check:toolchain && npm run check:studio:release && npm run check:canvas-bridge && npm run check:builder && npm run test:unit && cargo test --workspace --locked && cargo test -p sws-cli --features pack-hospitality --locked && npm run lint:clippy && cargo deny check",
+    "verify:full": "npm run render:check && npm run codegen:check && npm run sites:check && npm run lint:abc && npm run check:headers && npm run sites:check:headers && npm run check:toolchain && npm run check:studio:release && npm run check:canvas-bridge && npm run check:builder && npm run test:unit && npm run test:agents && npm run bootstrap:devvit && npm run test:devvit && cargo test --workspace --locked && cargo test -p sws-cli --features pack-hospitality --locked && npm run lint:clippy && cargo deny check"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",

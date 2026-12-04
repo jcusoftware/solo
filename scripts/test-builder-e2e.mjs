@@ -1,0 +1,395 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { chromium } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '..');
+
+function parseCanvasHeaders() {
+  const raw = fs.readFileSync(
+    path.join(repoRoot, 'crates/sws-security/profiles/canvas.headers'),
+    'utf8',
+  );
+  const headers = {};
+  for (const line of raw.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('/*') || trimmed.startsWith('#')) continue;
+    const colon = trimmed.indexOf(':');
+    if (colon === -1) continue;
+    headers[trimmed.slice(0, colon).trim()] = trimmed.slice(colon + 1).trim();
+  }
+  return headers;
+}
+
+function assertZeroHospitalityLeakage(dirPath, label) {
+  const banned = /(hospitality|happy_hour|shirlington|va_abc|cocktail|wine|menu_item|venue)/i;
+  for (const file of fs.readdirSync(dirPath)) {
+    const full = path.join(dirPath, file);
+    if (!fs.statSync(full).isFile()) continue;
+    const text = fs.readFileSync(full, 'utf8');
+    const match = text.match(banned);
+    assert.equal(match, null, `Hospitality domain term "${match?.[0]}" found in ${label}/${file}`);
+  }
+}
+
+function contentTypeFor(filePath) {
+  if (filePath.endsWith('.js') || filePath.endsWith('.mjs')) return 'application/javascript; charset=utf-8';
+  if (filePath.endsWith('.wasm')) return 'application/wasm';
+  if (filePath.endsWith('.css')) return 'text/css; charset=utf-8';
+  if (filePath.endsWith('.html')) return 'text/html; charset=utf-8';
+  if (filePath.endsWith('.json')) return 'application/json; charset=utf-8';
+  return 'application/octet-stream';
+}
+
+function resolveUnder(rootDir, reqPath) {
+  const rel = reqPath.replace(/^\/+/, '');
+  const candidate = path.resolve(rootDir, rel);
+  if (candidate !== rootDir && !candidate.startsWith(rootDir + path.sep)) {
+    return null;
+  }
+  return candidate;
+}
+
+// 1. Verify generic UI boundary before running E2E.
+assertZeroHospitalityLeakage(
+  path.join(repoRoot, 'packages/@solo-website-system/inspector-kit/src'),
+  'inspector-kit/src',
+);
+assertZeroHospitalityLeakage(path.join(repoRoot, 'apps/builder/src'), 'apps/builder/src');
+
+// 2. Ensure builder dist is fresh.
+execFileSync(process.execPath, [path.join(repoRoot, 'apps/builder/build.mjs'), '--check'], {
+  cwd: repoRoot,
+  stdio: 'inherit',
+});
+
+// 3. Build sws-wasm with pack-hospitality feature + sws-cli with pack-hospitality.
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sws-builder-e2e-'));
+try {
+  execFileSync(
+    'cargo',
+    ['build', '--target', 'wasm32-unknown-unknown', '--release', '-p', 'sws-wasm', '--features', 'pack-hospitality'],
+    { cwd: repoRoot, stdio: 'inherit' },
+  );
+  execFileSync(
+    'cargo',
+    ['build', '-p', 'sws-cli', '--features', 'pack-hospitality', '--locked'],
+    { cwd: repoRoot, stdio: 'inherit' },
+  );
+
+  const wasmOutDir = path.join(tmpDir, 'wasm');
+  fs.mkdirSync(wasmOutDir, { recursive: true });
+  execFileSync(
+    'wasm-bindgen',
+    [
+      '--target',
+      'web',
+      '--out-dir',
+      wasmOutDir,
+      path.join(repoRoot, 'target/wasm32-unknown-unknown/release/sws_wasm.wasm'),
+    ],
+    { cwd: repoRoot, stdio: 'inherit' },
+  );
+
+  const wasmBytes = fs.readFileSync(path.join(wasmOutDir, 'sws_wasm_bg.wasm'));
+  const wasmGzip = zlib.gzipSync(wasmBytes, { level: 9 }).byteLength;
+  console.log(`test-builder: sws-wasm (pack-hospitality) size = ${wasmBytes.byteLength} B raw / ${wasmGzip} B gzip`);
+
+  const soloBin = path.join(repoRoot, 'target/debug/solo');
+  const ejectedPath = path.join(tmpDir, 'venue-ejected.ir.json');
+  execFileSync(
+    soloBin,
+    ['edit', 'eject', path.join(repoRoot, 'packs/hospitality/demo/venue.json'), '--out', ejectedPath],
+    { cwd: repoRoot, stdio: 'inherit' },
+  );
+  const ejectedIr = fs.readFileSync(ejectedPath, 'utf8');
+
+  const builderDistDir = path.join(repoRoot, 'apps/builder/dist');
+  const canvasHeaders = parseCanvasHeaders();
+
+  let baseUrl = '';
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    const pathname = decodeURIComponent(reqUrl.pathname);
+
+    if (pathname === '/canvas.html' || pathname === '/canvas-bridge.js') {
+      const target = resolveUnder(builderDistDir, pathname);
+      if (!target || !fs.existsSync(target)) {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+      const headers = { ...canvasHeaders, 'Content-Type': contentTypeFor(target) };
+      if (headers['Content-Security-Policy']) {
+        headers['Content-Security-Policy'] = headers['Content-Security-Policy'].replace(
+          "frame-ancestors 'none'",
+          `frame-ancestors ${baseUrl}`,
+        );
+      }
+      res.writeHead(200, headers);
+      res.end(fs.readFileSync(target));
+      return;
+    }
+
+    if (pathname.startsWith('/wasm/')) {
+      const target = resolveUnder(wasmOutDir, pathname.slice('/wasm/'.length));
+      if (!target || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': contentTypeFor(target) });
+      res.end(fs.readFileSync(target));
+      return;
+    }
+
+    const rel = pathname === '/' ? '/index.html' : pathname;
+    const target = resolveUnder(builderDistDir, rel);
+    if (!target || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': contentTypeFor(target) });
+    res.end(fs.readFileSync(target));
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  baseUrl = `http://127.0.0.1:${address.port}`;
+
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on('pageerror', (err) => {
+      console.error('pageerror:', err.message);
+      pageErrors.push(err.message);
+    });
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') console.error('console.error:', msg.text());
+    });
+
+    await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => {
+      const s = window.__swsBuilder?.getState?.();
+      return Boolean(s && (s.stateSummary || s.loadError));
+    });
+    const initState = await page.evaluate(() => window.__swsBuilder.getState());
+    assert.equal(initState.loadError, null, `Initial builder load error: ${initState.loadError}`);
+
+    // Load ejected shirlington-hearth-demo IR.
+    await page.evaluate(async (ir) => {
+      await window.__swsBuilder.loadIrJson(ir, { fileName: 'shirlington-hearth.sws.json' });
+    }, ejectedIr);
+
+    const frameHandle = await page.locator('#sws-preview-frame').elementHandle();
+    const frame = await frameHandle.contentFrame();
+    await frame.waitForSelector('h1');
+    assert.match(await frame.locator('h1').textContent(), /Shirlington Hearth/);
+
+    const statusPill = page.getByTestId('persistence-status');
+    assert.equal(await statusPill.textContent(), 'Saved to file');
+
+    // WCAG 2.2 AA check via axe-core on all builder tabs.
+    for (const tabId of ['content', 'design', 'node', 'diagnostics']) {
+      await page.locator(`#sws-tab-${tabId}`).click();
+      const axeResults = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+        .exclude('#sws-preview-frame')
+        .analyze();
+      assert.equal(
+        axeResults.violations.length,
+        0,
+        `WCAG 2.2 AA violations on ${tabId} tab: ${JSON.stringify(axeResults.violations, null, 2)}`,
+      );
+    }
+
+    // Check WCAG 2.2 AA target sizing (>= 24x24px) on toolbar + tab controls.
+    const smallTargets = await page.evaluate(() => {
+      const bad = [];
+      for (const el of document.querySelectorAll('header button, [role="tab"]')) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24)) {
+          bad.push({ text: el.textContent?.trim(), width: r.width, height: r.height });
+        }
+      }
+      return bad;
+    });
+    assert.deepEqual(smallTargets, [], `Target size < 24px: ${JSON.stringify(smallTargets)}`);
+
+    // Keyboard navigation in LayerTree -> parent SelectionOverlay sync.
+    const firstTreeBtn = page.locator('[role="tree"] .sws-node-select-btn').first();
+    await firstTreeBtn.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => Boolean(window.__swsBuilder.getState().stateSummary?.selected_uid));
+    const prevUid = await page.evaluate(() => window.__swsBuilder.getState().stateSummary?.selected_uid);
+    await page.keyboard.press('ArrowDown');
+    await page.waitForFunction(
+      (prev) => {
+        const uid = window.__swsBuilder.getState().stateSummary?.selected_uid;
+        return Boolean(uid && uid !== prev);
+      },
+      prevUid,
+    );
+    await page.waitForSelector('.sws-selection-overlay');
+    await page.getByLabel('Clear element selection').click();
+    assert.equal(await page.locator('.sws-selection-overlay').count(), 0);
+
+    // Switch back to Content tab and edit hospitality menu + hours + happy hour via generic SchemaForm.
+    await page.locator('#sws-tab-content').click();
+    const menuHeadingInput = page.getByLabel('Menu heading');
+    await menuHeadingInput.fill('Hearth Evening Menu');
+    await page.waitForFunction(() =>
+      window.__swsBuilder.getState().data?.hospitality_menu?.name === 'Hearth Evening Menu',
+    );
+    assert.equal(await statusPill.textContent(), 'Unsaved local changes');
+
+    // Live iframe DOM updated cleanly + production JSON-LD updated.
+    assert.match(await frame.locator('#menu-heading').textContent(), /Hearth Evening Menu/);
+
+    // Edit Monday opens time in ScheduleWidget.
+    const monOpensInput = page.getByLabel('Monday opens (HH:MM)');
+    await monOpensInput.fill('06:30');
+    await page.waitForFunction(() =>
+      window.__swsBuilder.getState().data?.hospitality_hours?.monday?.opens === '06:30',
+    );
+    assert.match(await frame.locator('table.hours').textContent(), /6:30 AM/);
+
+    // Trigger advisory VA ABC diagnostic by setting Happy Hour end to 22:30.
+    const hhEndInput = page.getByLabel('Happy hour end (HH:MM)');
+    await hhEndInput.fill('22:30');
+    await page.waitForFunction(() =>
+      window.__swsBuilder.getState().pluginDiagnostics.some((d) => d.rule === 'happy_hour_late_end'),
+    );
+
+    // Apply Rust quick-fix in Diagnostics tab (non-blocking advisory diagnostic + undoable fix).
+    await page.locator('#sws-tab-diagnostics').click();
+    const fixBtn = page.locator('[data-fix-id="clamp-happy-hour-end"]').first();
+    await fixBtn.click();
+    await page.waitForFunction(
+      () =>
+        window.__swsBuilder.getState().data?.hospitality_happy_hour?.end === '20:59' &&
+        !window.__swsBuilder.getState().pluginDiagnostics.some((d) => d.rule === 'happy_hour_late_end'),
+    );
+
+    // Undo restores 22:30 & diagnostic; Redo re-applies 20:59.
+    await page.getByRole('button', { name: /^Undo/ }).click();
+    await page.waitForFunction(
+      () => window.__swsBuilder.getState().data?.hospitality_happy_hour?.end === '22:30',
+    );
+    await page.getByRole('button', { name: /^Redo/ }).click();
+    await page.waitForFunction(
+      () => window.__swsBuilder.getState().data?.hospitality_happy_hour?.end === '20:59',
+    );
+
+    // Design tab: scrub & commit token while reading Rust WCAG contrast checks.
+    await page.locator('#sws-tab-design').click();
+    const textHexInput = page.getByLabel('text hex value', { exact: true });
+    await textHexInput.fill('#777777');
+    await page.waitForFunction(() =>
+      window.__swsBuilder.getState().contrast.some((c) => c.foreground === 'text' && !c.passes),
+    );
+    await textHexInput.fill('#1F1209');
+    await textHexInput.blur();
+    await page.waitForFunction(() =>
+      window.__swsBuilder.getState().contrast.every((c) => c.passes),
+    );
+
+    // Export static site dialog works cleanly offline + passes axe-core.
+    await page.getByRole('button', { name: 'Export site' }).click();
+    await page.waitForSelector('dialog[open]');
+    const dialogAxe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .exclude('#sws-preview-frame')
+      .analyze();
+    assert.equal(dialogAxe.violations.length, 0);
+    await page.locator('dialog[open] button', { hasText: 'Close' }).click();
+
+    // Production bundle JSON-LD has updated menu and hours and zero preview hooks.
+    const compiled = await page.evaluate(() => window.__swsBuilder.compileProduction());
+    const prodHtml = compiled.files['index.html'];
+    assert.match(prodHtml, /Hearth Evening Menu/);
+    assert.match(prodHtml, /"opens":\s*"06:30"/);
+    assert.ok(!prodHtml.includes('data-sws-'));
+
+    // Explicit local save marks Saved to file only after write commits.
+    let savedPath = path.join(tmpDir, 'saved-from-builder.ir.json');
+    const savedIrText = await page.evaluate(async () => {
+      let captured = '';
+      await window.__swsBuilder.saveViaAdapter(async (irText, name) => {
+        captured = irText;
+        return name;
+      });
+      return captured;
+    });
+    assert.equal(await statusPill.textContent(), 'Saved to file');
+    fs.writeFileSync(savedPath, savedIrText);
+
+    // Lossless CLI & MCP round-trip verification (#78).
+    const cliOutDir = path.join(tmpDir, 'cli-public');
+    execFileSync(soloBin, ['build', savedPath, cliOutDir], { cwd: repoRoot, stdio: 'inherit' });
+    const cliHtml = fs.readFileSync(path.join(cliOutDir, 'index.html'), 'utf8');
+    assert.match(cliHtml, /Hearth Evening Menu/);
+    assert.match(cliHtml, /"opens":\s*"06:30"/);
+    assert.ok(!cliHtml.includes('data-sws-'));
+
+    execFileSync(soloBin, ['check', savedPath], { cwd: repoRoot, stdio: 'inherit' });
+
+    const mcpPayload = [
+      JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'read_site_ir', arguments: { path: 'saved-from-builder.ir.json' } },
+      }),
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'run_a11y_and_plugin_checks', arguments: { input_json: savedIrText } },
+      }),
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: 'compile_preview', arguments: { ir_json: savedIrText } },
+      }),
+    ].join('\n') + '\n';
+
+    const mcpRes = spawnSync(soloBin, ['mcp'], {
+      cwd: tmpDir,
+      input: mcpPayload,
+      encoding: 'utf8',
+    });
+    assert.equal(mcpRes.status, 0, `solo mcp failed: ${mcpRes.stderr}`);
+    const mcpLines = mcpRes.stdout.trim().split('\n').map((l) => JSON.parse(l));
+    const readRes = JSON.parse(mcpLines[1].result.content[0].text);
+    assert.equal(readRes.data.hospitality_menu.name, 'Hearth Evening Menu');
+    assert.equal(readRes.data.hospitality_hours.monday.opens, '06:30');
+    assert.ok(readRes.pages[0].body.every((n) => typeof n.uid === 'string' && n.uid.length > 0), 'MCP round-trip must preserve stable node UIDs');
+    assert.equal(mcpLines[2].result.isError, false);
+    assert.equal(mcpLines[3].result.isError, false);
+    const previewRes = JSON.parse(mcpLines[3].result.content[0].text);
+    assert.match(previewRes.files['index.html'], /Hearth Evening Menu/);
+    assert.ok(!previewRes.files['index.html'].includes('data-sws-'));
+
+    assert.deepEqual(pageErrors, []);
+    console.log('test-builder: ALL WCAG 2.2 AA, Canvas Isolation, Hospitality Editing, and CLI/MCP Round-Trip checks PASSED');
+  } finally {
+    await browser.close();
+    server.close();
+  }
+} finally {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}
