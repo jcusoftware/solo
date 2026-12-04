@@ -88,7 +88,7 @@ PLANE 3: PUBLISHED EDGE SITE (Cloudflare Free-Tier Edge)
         </div>
         <div class="card">
           <h3><a href="/roadmap-and-licensing/">Roadmap &amp; Licensing</a></h3>
-          <p>Planned release milestones (<code>v0.1.0</code>–<code>v0.3.0</code>), dual <code>MIT OR Apache-2.0</code> core licensing, and dependency policy.</p>
+          <p>Release milestones (<code>v0.1.0</code>–<code>v0.3.0</code> shipped, <code>v0.3.x+</code> roadmap), dual <code>MIT OR Apache-2.0</code> core licensing, and dependency policy.</p>
         </div>
       </div>`;
     },
@@ -312,8 +312,8 @@ npm run lhci</code></pre>`,
               <td>Validate IR/pack schemas, run compiler WCAG 2.2 AA and plugin lint passes, and optionally check <code>_headers</code> parity against Rust <code>SECURITY_HEADERS</code>.</td>
             </tr>
             <tr>
-              <td><code>solo export &lt;input&gt; &lt;outdir&gt;</code></td>
-              <td>Export a deployable Cloudflare Workers + Static Assets + D1 bundle (<code>public/</code>, <code>wrangler.jsonc</code>, and D1 SQL migrations).</td>
+              <td><code>solo export &lt;input&gt; &lt;outdir&gt; [--verify] [--static] [--hooks] [--ci github]</code></td>
+              <td>Export a deployable Cloudflare Workers + Static Assets + D1 bundle (or static-only bundle via <code>--static</code>) with canonical <code>site.ir.json</code>, <code>solo-export.lock.json</code>, optional Git hooks / GitHub Actions workflow, and offline verification.</td>
             </tr>
             <tr>
               <td><code>solo mcp</code></td>
@@ -333,8 +333,8 @@ solo check ./my-site/site.json --headers-file ./my-site/public/_headers --json
 # Compile deterministic static output
 solo build ./my-site/site.json ./my-site/public
 
-# Export a Cloudflare-ready bundle
-solo export ./my-site/site.json ./dist-bundle</code></pre>
+# Export a verified Cloudflare-ready bundle (zero Studio runtime dependency)
+solo export ./my-site/site.json ./dist-bundle --verify --hooks --ci github</code></pre>
 
       <h2>Stdio MCP Server (<code>solo mcp</code>)</h2>
       <p>The built-in MCP server communicates over standard input/output using JSON-RPC 2.0 so coding agents can inspect and patch site IR deterministically without hand-editing rendered HTML.</p>
@@ -840,11 +840,11 @@ npm run verify</code></pre>
         <li><strong>SQLite Durable Objects:</strong> <code>SiteSession</code> per-site command log and checkpoints (no CRDT) alongside <code>solo studio</code> CLI/MCP sync.</li>
       </ul>
 
-      <h3><code>v0.3.0</code> — Thin TypeScript Builder Shell &amp; Standalone Export</h3>
+      <h3><code>v0.3.0</code> — Visual Builder, Standalone Export &amp; Release Hardening (Shipped)</h3>
       <ul>
         <li><strong>Opaque Wasm Editing Session &amp; Isolated Canvas (<code>v0.3.0-alpha.1</code>):</strong> Rust-owned <code>WasmEditingSession</code> (<code>@solo-website-system/studio-engine</code>), incremental token CSS and keyed section deltas, and the script-free sandboxed canvas bridge (<code>@solo-website-system/canvas-bridge</code> with Constructable Stylesheets and Idiomorph).</li>
         <li><strong>Builder, Inspector &amp; Pack Hooks (<code>v0.3.0-beta.1</code>):</strong> Declarative <code>sws-plugin</code> schema/UI-hint/quick-fix hooks, <code>@solo-website-system/studio-client</code> offline/Studio transport, accessible <code>@solo-website-system/inspector-kit</code>, and the Preact + Signals <code>apps/builder</code> editor shell passing WCAG 2.2 AA and hospitality CLI/MCP round-trips.</li>
-        <li><strong>Standalone Export (<code>solo export --verify</code>):</strong> Self-contained Rust Cloudflare Worker exports with zero Studio runtime dependency and tag-only verified releases.</li>
+        <li><strong>Standalone Export &amp; Release Hardening (<code>v0.3.0</code>):</strong> Hardened <code>solo export --verify</code> with <code>--static</code>, <code>--hooks</code>, <code>--ci github</code>, and <code>--from-bundle</code>, verified GitOps artifact download (<code>docs/GITOPS_EXPORT.md</code>), Wasm/frontend/startup/license budget gates (<code>npm run check:budgets</code>), live Worker export verification (<code>npm run test:export:verify</code>), and versioned <code>@solo-website-system/*</code> npm packages alongside signed-tag CLI releases.</li>
       </ul>
 
       <h2>Licensing</h2>
