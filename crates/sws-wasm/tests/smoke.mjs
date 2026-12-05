@@ -219,6 +219,50 @@ const redone = JSON.parse(session.redo());
 assert.equal(redone.changed, true);
 assert.ok(JSON.parse(session.compile_production()).files['index.html'].length > 0);
 
+const initialForms = JSON.parse(session.get_forms());
+assert.equal(initialForms.max_fields, 32);
+assert.equal(initialForms.max_body_bytes, 16384);
+
+session.dispatch_batch(JSON.stringify({
+  version: 1,
+  commands: [
+    {
+      op: 'upsert_form_schema',
+      form: {
+        id: 'quote',
+        action: '/api/forms/quote',
+        method: 'POST',
+        turnstile_action: 'quote',
+        fields: [
+          { name: 'email', label: 'Email', kind: 'email', required: true },
+          { name: 'source_route', label: '', kind: 'route', required: false },
+        ],
+      },
+    },
+    {
+      op: 'insert_node',
+      container: { kind: 'node', uid: mainNode.uid },
+      node: {
+        uid: 'quote-form-smoke',
+        type: 'element',
+        tag: 'form',
+        id: 'quote-form',
+        attrs: { 'data-form-id': 'quote' },
+        children: [],
+      },
+    },
+  ],
+}));
+const updatedForms = JSON.parse(session.get_forms());
+assert.equal(updatedForms.forms.quote.action, '/api/forms/quote');
+assert.equal(updatedForms.placements.length, 1);
+assert.equal(updatedForms.placements[0].form_id, 'quote');
+session.dispatch_batch(JSON.stringify({
+  version: 1,
+  commands: [{ op: 'remove_form_schema', id: 'quote' }],
+}));
+assert.equal(JSON.parse(session.get_forms()).forms.quote, undefined);
+
 session.close();
 assert.equal(session.is_closed(), true);
 assert.throws(

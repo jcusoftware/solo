@@ -6,7 +6,7 @@ This document outlines the planned milestones for Solo Website System (SWS). Pri
 
 Tracked on GitHub Project #3 (`Solo Initial Launch`, `jcusoftware` organization): **37 of 138 issues closed (`Done`)**, **101 open (`Backlog`)**; **4 of 31 milestones closed**, **27 open**.
 
-Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v0.2.0` (`pack-hospitality-v0.2.0`), `v0.2.1`, `v0.2.2`, `v0.3.0` (`pack-hospitality-v0.3.0`), `v0.3.1`, and `v0.3.2`.
+Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v0.2.0` (`pack-hospitality-v0.2.0`), `v0.2.1`, `v0.2.2`, `v0.3.0` (`pack-hospitality-v0.3.0`), `v0.3.1`, `v0.3.2`, and `v0.3.3`.
 
 | Milestone | GitHub State | Issues Done | Notes |
 | --- | --- | --- | --- |
@@ -20,7 +20,8 @@ Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v
 | `v0.3.0 — Standalone Export & Release Hardening` | Closed | 5/5 | Shipped in `v0.3.0` (`#79`, `#80`, `#191`, `#81`, `#82`) |
 | `v0.3.1 — Templates, Fonts & Media Library` | Closed | 3/3 | Shipped in `v0.3.1` (`#97`, `#98`, `#99`) |
 | `v0.3.2 — Pages, Navigation & SEO` | Closed | 3/3 | Shipped in `v0.3.2` (`#100`, `#101`, `#102`) |
-| `v0.3.3` through `v1.0.0` (21 milestones) | Open (Backlog) | 0/78 | Planned milestones |
+| `v0.3.3 — Visual Form Builder` | Closed | 1/1 | Shipped in `v0.3.3` (`#103`; full `v0.3` series shipped) |
+| `v0.4.0` through `v1.0.0` (20 milestones) | Open (Backlog) | 0/77 | Planned milestones |
 | Unmilestoned (`#73`, post-launch) | Open (Backlog) | 0/1 | Post-launch evaluation |
 
 ---
@@ -183,11 +184,11 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 ### `v0.3.3` — Visual Form Builder
 
-**Status:** Open (0/1 issues closed — Backlog).
+**Status:** Closed (1/1 issues done — shipped in `v0.3.3`; full `v0.3` series shipped).
 
 **Exit:** generated forms pass the WCAG 2.2 AA gates, keep native semantics, and fail closed without Turnstile.
 
-- [ ] #103 visual form block on the existing Turnstile-protected form pipeline.
+- [x] #103 visual form block on the existing Turnstile-protected form pipeline (`sws-ir` `UpsertFormSchema`/`RemoveFormSchema` commands & bounded `16 KB` / native-input / unchecked CAN-SPAM consent validation, `sws-compiler` accessible `<form data-form-id>` rendering & diagnostics, `FORM_SCHEMAS_JSON` export mirroring with fail-closed `400 turnstile_required`, `FormBuilderPanel` & `Forms` tab in Builder, verified in `test:builder` & `test:export:verify`).
 
 ---
 

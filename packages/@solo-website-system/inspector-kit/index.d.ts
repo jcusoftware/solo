@@ -4,6 +4,8 @@ import type {
   CompilerDiagnostic,
   ContrastCheckResult,
   DesignTokens,
+  FormBlockPlacement,
+  FormsProjection,
   MediaAsset,
   OutlineProjection,
   PackDescriptor,
@@ -126,4 +128,15 @@ export declare function SeoPanel(props: {
     open_graph: PageOpenGraph | null;
   }) => void | Promise<void>;
   onSetSiteSeo?: (seo: SeoMeta) => void | Promise<void>;
+}): VNode;
+
+export declare function FormBuilderPanel(props: {
+  forms?: FormsProjection['forms'];
+  placements?: FormBlockPlacement[];
+  maxFields?: number;
+  maxBodyBytes?: number;
+  diagnostics?: CompilerDiagnostic[];
+  onUpsertForm?: (form: FormsProjection['forms'][string]) => void | Promise<void>;
+  onRemoveForm?: (id: string) => void | Promise<void>;
+  onInsertFormBlock?: (formId: string) => void | Promise<void>;
 }): VNode;

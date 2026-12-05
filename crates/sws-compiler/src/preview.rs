@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use sws_css::Stylesheet;
 use sws_ir::edit::ids::{child_lists, subtree_uids};
-use sws_ir::{DesignTokens, Node, Page, SiteDocument};
+use sws_ir::{DesignTokens, Node, Page, RoutePattern, SiteDocument};
 
-use crate::expand::{expand_nodes_for_preview, render_preview_html};
+use crate::expand::{expand_nodes_for_preview_for_route, render_preview_html};
 
 /// Ephemeral font-token overrides applied during live token scrubbing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +106,82 @@ pub(crate) fn populate_base_rules(sheet: &mut Stylesheet, doc: &SiteDocument) {
     }
     let referenced_media = crate::media::referenced_media_ids(doc);
     crate::media::populate_media_css(sheet, doc, &referenced_media);
+    if crate::forms::has_generated_form_blocks(doc) {
+        populate_generated_form_css(sheet);
+    }
+}
+
+fn populate_generated_form_css(sheet: &mut Stylesheet) {
+    let rules: &[(&str, &[(&str, &str)])] = &[
+        (
+            ".sws-form .field",
+            &[
+                ("display", "flex"),
+                ("flex-direction", "column"),
+                ("gap", "0.35rem"),
+                ("margin-bottom", "1rem"),
+            ],
+        ),
+        (
+            ".sws-form .field.checkbox",
+            &[
+                ("flex-direction", "row"),
+                ("flex-wrap", "wrap"),
+                ("align-items", "center"),
+                ("gap", "0.5rem"),
+            ],
+        ),
+        (
+            ".sws-form .field input, .sws-form .field textarea, .sws-form .field select",
+            &[
+                ("font", "inherit"),
+                ("padding", "0.6rem 0.75rem"),
+                ("border", "1px solid currentColor"),
+                ("border-radius", "0.25rem"),
+                ("min-height", "44px"),
+            ],
+        ),
+        (
+            ".sws-form .field input[type=\"checkbox\"]",
+            &[
+                ("min-width", "24px"),
+                ("min-height", "24px"),
+                ("width", "24px"),
+                ("height", "24px"),
+                ("margin", "0"),
+            ],
+        ),
+        (
+            ".sws-form .hp",
+            &[
+                ("position", "absolute"),
+                ("left", "-9999px"),
+                ("width", "1px"),
+                ("height", "1px"),
+                ("overflow", "hidden"),
+            ],
+        ),
+        (
+            ".sws-form .field-error",
+            &[("margin", "0.25rem 0 0"), ("font-weight", "600")],
+        ),
+        (
+            ".sws-form .form-status",
+            &[("margin-top", "0.75rem"), ("font-weight", "600")],
+        ),
+    ];
+    for (selector, decls) in rules {
+        let mut map = BTreeMap::new();
+        for (k, v) in *decls {
+            map.insert((*k).to_string(), (*v).to_string());
+        }
+        sheet.add_rule(sws_css::CssRule {
+            selector: (*selector).to_string(),
+            breakpoint: None,
+            pseudo: None,
+            declarations: map,
+        });
+    }
 }
 
 /// Emit ONLY the `:root` CSS custom properties for `tokens`, validated by
@@ -275,12 +351,20 @@ fn page_lang_and_title(doc: &SiteDocument, page: &Page) -> (String, String) {
     (lang, title)
 }
 
+fn page_route_str(page: &Page) -> &str {
+    match &page.route {
+        RoutePattern::Static { path } => path.as_str(),
+        RoutePattern::Dynamic { pattern, .. } => pattern.as_str(),
+    }
+}
+
 fn render_single_node_preview(
     doc: &SiteDocument,
+    page_route: &str,
     node: &Node,
     section_uids: &BTreeSet<String>,
 ) -> String {
-    let expanded = expand_nodes_for_preview(doc, std::slice::from_ref(node));
+    let expanded = expand_nodes_for_preview_for_route(doc, page_route, std::slice::from_ref(node));
     render_preview_html(&expanded.nodes, section_uids)
 }
 
@@ -290,14 +374,15 @@ fn render_full_body_and_populate_cache(
     layout: &PageSectionLayout<'_>,
     cache: &mut PreviewSessionCache,
 ) -> String {
-    let expanded_body = expand_nodes_for_preview(doc, &page.body);
+    let page_route = page_route_str(page);
+    let expanded_body = expand_nodes_for_preview_for_route(doc, page_route, &page.body);
     let body_html = render_preview_html(&expanded_body.nodes, &layout.section_uid_set);
 
     let mut section_html = BTreeMap::new();
     for (uid, node) in &layout.sections {
         section_html.insert(
             uid.clone(),
-            render_single_node_preview(doc, node, &layout.section_uid_set),
+            render_single_node_preview(doc, page_route, node, &layout.section_uid_set),
         );
     }
 
@@ -425,7 +510,15 @@ pub fn compute_preview_delta(
         .iter()
         .find(|p| p.id == page_id)
         .ok_or_else(|| format!("page '{page_id}' not found"))?;
+    let page_route = page_route_str(page);
     let layout = collect_page_section_layout(page);
+    let maybe_form_base_css = if crate::forms::has_generated_form_blocks(doc)
+        || touched.iter().any(|p| p.starts_with("forms/"))
+    {
+        Some(emit_base_rules_css(doc)?)
+    } else {
+        None
+    };
 
     if cache.page_id == page_id
         && touched
@@ -440,7 +533,7 @@ pub fn compute_preview_delta(
                 kind: PreviewDeltaKind::FullPage,
                 page_id: page_id.to_string(),
                 token_css: None,
-                base_css: None,
+                base_css: maybe_form_base_css,
                 updated_sections: Vec::new(),
                 removed_section_uids: Vec::new(),
                 full_body_html: Some(full_body_html),
@@ -455,8 +548,12 @@ pub fn compute_preview_delta(
                 (&layout.inner_container_uid, layout.inner_container_node)
                 && cache.inner_container_uid.as_deref() == Some(container_uid.as_str())
             {
-                let container_html =
-                    render_single_node_preview(doc, container_node, &layout.section_uid_set);
+                let container_html = render_single_node_preview(
+                    doc,
+                    page_route,
+                    container_node,
+                    &layout.section_uid_set,
+                );
                 let mut next_section_html = BTreeMap::new();
                 for (uid, node) in &layout.sections {
                     if let Some(prev) = cache.section_html.get(uid)
@@ -469,7 +566,12 @@ pub fn compute_preview_delta(
                     } else {
                         next_section_html.insert(
                             uid.clone(),
-                            render_single_node_preview(doc, node, &layout.section_uid_set),
+                            render_single_node_preview(
+                                doc,
+                                page_route,
+                                node,
+                                &layout.section_uid_set,
+                            ),
                         );
                     }
                 }
@@ -485,7 +587,7 @@ pub fn compute_preview_delta(
                     kind: PreviewDeltaKind::Sections,
                     page_id: page_id.to_string(),
                     token_css: None,
-                    base_css: None,
+                    base_css: maybe_form_base_css,
                     updated_sections: vec![SectionPatch {
                         uid: container_uid.clone(),
                         html: container_html,
@@ -501,7 +603,7 @@ pub fn compute_preview_delta(
                 kind: PreviewDeltaKind::FullPage,
                 page_id: page_id.to_string(),
                 token_css: None,
-                base_css: None,
+                base_css: maybe_form_base_css,
                 updated_sections: Vec::new(),
                 removed_section_uids: Vec::new(),
                 full_body_html: Some(full_body_html),
@@ -528,7 +630,8 @@ pub fn compute_preview_delta(
                 node_uses_any_component_uid(doc, node, &touched_uids)
             };
             if dirty {
-                let html = render_single_node_preview(doc, node, &layout.section_uid_set);
+                let html =
+                    render_single_node_preview(doc, page_route, node, &layout.section_uid_set);
                 cache.section_html.insert(uid.clone(), html.clone());
                 updated_sections.push(SectionPatch {
                     uid: uid.clone(),
@@ -541,7 +644,8 @@ pub fn compute_preview_delta(
                 (&layout.inner_container_uid, layout.inner_container_node)
             && touched_uids.contains(inner_uid.as_str())
         {
-            let html = render_single_node_preview(doc, inner_node, &layout.section_uid_set);
+            let html =
+                render_single_node_preview(doc, page_route, inner_node, &layout.section_uid_set);
             updated_sections.push(SectionPatch {
                 uid: inner_uid.clone(),
                 html,
@@ -566,7 +670,7 @@ pub fn compute_preview_delta(
             kind: PreviewDeltaKind::Sections,
             page_id: page_id.to_string(),
             token_css: None,
-            base_css: None,
+            base_css: maybe_form_base_css,
             updated_sections,
             removed_section_uids: Vec::new(),
             full_body_html: None,
@@ -574,7 +678,7 @@ pub fn compute_preview_delta(
         });
     }
 
-    // Fallback for `data/*`, `page:*`, `pages`, `site/*`, or cold cache.
+    // Fallback for `forms/*`, `data/*`, `page:*`, `pages`, `site/*`, or cold cache.
     let same_structure = cache.page_id == page_id
         && layout.top_level_uids == cache.top_level_uids
         && layout.inner_container_uid == cache.inner_container_uid
@@ -582,7 +686,7 @@ pub fn compute_preview_delta(
     if same_structure {
         let mut updated_sections = Vec::new();
         for (uid, node) in &layout.sections {
-            let html = render_single_node_preview(doc, node, &layout.section_uid_set);
+            let html = render_single_node_preview(doc, page_route, node, &layout.section_uid_set);
             if cache.section_html.get(uid).map(String::as_str) != Some(html.as_str()) {
                 cache.section_html.insert(uid.clone(), html.clone());
                 updated_sections.push(SectionPatch {
@@ -601,7 +705,7 @@ pub fn compute_preview_delta(
             kind,
             page_id: page_id.to_string(),
             token_css: None,
-            base_css: None,
+            base_css: maybe_form_base_css,
             updated_sections,
             removed_section_uids: Vec::new(),
             full_body_html: None,
@@ -614,7 +718,7 @@ pub fn compute_preview_delta(
         kind: PreviewDeltaKind::FullPage,
         page_id: page_id.to_string(),
         token_css: None,
-        base_css: None,
+        base_css: maybe_form_base_css,
         updated_sections: Vec::new(),
         removed_section_uids: Vec::new(),
         full_body_html: Some(full_body_html),

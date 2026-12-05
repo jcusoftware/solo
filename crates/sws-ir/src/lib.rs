@@ -21,9 +21,11 @@ pub use types::{
     ScriptRef, SeoMeta, SiteDocument,
 };
 pub use validate::{
-    IrValidationError, MAX_REDIRECT_RULES, is_valid_dynamic_route, is_valid_hex_color,
-    is_valid_https_url, is_valid_slug, is_valid_static_route, validate_ir, validate_media_asset,
-    validate_page_open_graph, validate_redirects,
+    IrValidationError, MAX_FORM_AGGREGATE_CHARS, MAX_FORM_BODY_BYTES, MAX_FORM_FIELDS,
+    MAX_FORM_FIELD_CHARS, MAX_FORM_SELECT_OPTIONS, MAX_REDIRECT_RULES, is_newsletter_form,
+    is_valid_dynamic_route, is_valid_form_field_name, is_valid_form_id, is_valid_hex_color,
+    is_valid_https_url, is_valid_slug, is_valid_static_route, validate_form_schema, validate_ir,
+    validate_media_asset, validate_page_open_graph, validate_redirects,
 };
 
 #[cfg(test)]
@@ -972,6 +974,113 @@ mod tests {
                 .iter()
                 .any(|e| e.path == "seo.redirects" && e.message.contains("exceeds")),
             "{cap_errs:?}"
+        );
+    }
+
+    #[test]
+    fn form_schema_validation_enforces_native_labels_cap_and_can_spam() {
+        let mut doc = sample_doc();
+
+        // Newsletter form missing consent checkbox or with pre-checked consent must fail.
+        doc.forms.insert(
+            "newsletter".to_string(),
+            FormSchema {
+                id: "newsletter".to_string(),
+                action: "/api/newsletter".to_string(),
+                method: "POST".to_string(),
+                turnstile_action: "newsletter".to_string(),
+                fields: vec![
+                    FormFieldSchema {
+                        name: "email".to_string(),
+                        label: "Email address".to_string(),
+                        kind: FormFieldKind::Email,
+                        required: true,
+                        placeholder: None,
+                        help_text: None,
+                        default_value: None,
+                        options: Vec::new(),
+                        max_chars: Some(254),
+                        min: None,
+                        max: None,
+                        autocomplete: Some("email".to_string()),
+                    },
+                    FormFieldSchema {
+                        name: "consent".to_string(),
+                        label: "Yes, send me updates".to_string(),
+                        kind: FormFieldKind::Checkbox,
+                        required: true,
+                        placeholder: None,
+                        help_text: None,
+                        default_value: Some("true".to_string()),
+                        options: Vec::new(),
+                        max_chars: None,
+                        min: None,
+                        max: None,
+                        autocomplete: None,
+                    },
+                ],
+            },
+        );
+        let errs = validate_ir(&doc);
+        assert!(
+            errs.iter().any(|e| e.message.contains("CAN-SPAM")),
+            "expected CAN-SPAM error: {errs:?}"
+        );
+
+        // Unchecked consent passes cleanly.
+        doc.forms.get_mut("newsletter").unwrap().fields[1].default_value = None;
+        assert!(validate_ir(&doc).is_empty(), "{:?}", validate_ir(&doc));
+
+        // Reserved field names, blank visible labels, bad action, and >12000 aggregate max_chars fail.
+        doc.forms.insert(
+            "quote".to_string(),
+            FormSchema {
+                id: "quote".to_string(),
+                action: "https://external.example/submit".to_string(),
+                method: "GET".to_string(),
+                turnstile_action: "Bad Action".to_string(),
+                fields: vec![
+                    FormFieldSchema {
+                        name: "website".to_string(),
+                        label: "".to_string(),
+                        kind: FormFieldKind::Text,
+                        required: true,
+                        placeholder: None,
+                        help_text: None,
+                        default_value: None,
+                        options: Vec::new(),
+                        max_chars: Some(7000),
+                        min: None,
+                        max: None,
+                        autocomplete: None,
+                    },
+                    FormFieldSchema {
+                        name: "details".to_string(),
+                        label: "Details".to_string(),
+                        kind: FormFieldKind::Textarea,
+                        required: false,
+                        placeholder: None,
+                        help_text: None,
+                        default_value: None,
+                        options: Vec::new(),
+                        max_chars: Some(7000),
+                        min: None,
+                        max: None,
+                        autocomplete: None,
+                    },
+                ],
+            },
+        );
+        let bad_errs = validate_ir(&doc);
+        let paths: Vec<&str> = bad_errs.iter().map(|e| e.path.as_str()).collect();
+        assert!(paths.contains(&"forms.quote.action"), "{bad_errs:?}");
+        assert!(paths.contains(&"forms.quote.method"), "{bad_errs:?}");
+        assert!(paths.contains(&"forms.quote.turnstile_action"), "{bad_errs:?}");
+        assert!(paths.contains(&"forms.quote.fields[0].name"), "{bad_errs:?}");
+        assert!(paths.contains(&"forms.quote.fields[0].label"), "{bad_errs:?}");
+        assert!(
+            bad_errs.iter().any(|e| e.message.contains("16 KB")),
+            "{bad_errs:?}"
         );
     }
 }

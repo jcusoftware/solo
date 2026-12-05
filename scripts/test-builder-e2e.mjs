@@ -214,7 +214,7 @@ try {
     assert.equal(await statusPill.textContent(), 'Saved to file');
 
     // WCAG 2.2 AA check via axe-core on all builder tabs.
-    for (const tabId of ['content', 'design', 'pages', 'seo', 'media', 'node', 'diagnostics']) {
+    for (const tabId of ['content', 'design', 'pages', 'seo', 'forms', 'media', 'node', 'diagnostics']) {
       await page.locator(`#sws-tab-${tabId}`).click();
       const axeResults = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -564,10 +564,82 @@ try {
       `v0.3.2 Builder WCAG 2.2 AA violations: ${JSON.stringify(builderV032Axe.violations, null, 2)}`,
     );
 
+    // v0.3.3: Visual Form Builder (#103) — contact + newsletter schemas, native fields, reordering,
+    // Turnstile & ARIA live status rendering, unchecked CAN-SPAM consent, undo/redo, zero data-sws-*.
+    await page.locator('#sws-tab-forms').click();
+    await page.locator('#sws-new-form-variant').selectOption('contact');
+    await page.locator('#sws-new-form-id').fill('quote');
+    await page.getByRole('button', { name: 'Create form' }).click();
+    await page.waitForFunction(() => Boolean(window.__swsBuilder.getState().formsState?.forms?.quote));
+
+    await page.locator('#sws-add-field-name').fill('package');
+    await page.locator('#sws-add-field-label').fill('Package tier');
+    await page.locator('#sws-add-field-kind').selectOption('select');
+    await page.getByRole('button', { name: 'Add field' }).click();
+
+    await page.locator('#sws-add-field-name').fill('guests');
+    await page.locator('#sws-add-field-label').fill('Guest count');
+    await page.locator('#sws-add-field-kind').selectOption('integer');
+    await page.getByRole('button', { name: 'Add field' }).click();
+
+    await page.getByRole('button', { name: 'Move up field guests' }).click();
+    await page.getByRole('button', { name: 'Save form' }).click();
+    await page.waitForFunction(() => {
+      const fields = window.__swsBuilder.getState().formsState?.forms?.quote?.fields || [];
+      const guestsIdx = fields.findIndex((f) => f.name === 'guests');
+      const pkgIdx = fields.findIndex((f) => f.name === 'package');
+      return guestsIdx !== -1 && pkgIdx !== -1 && guestsIdx < pkgIdx;
+    });
+
+    await page.getByRole('button', { name: 'Insert form block' }).click();
+    await frame.locator('form[data-form-id="quote"]').waitFor({ timeout: 5000 });
+    assert.equal(await frame.locator('label[for="form-quote-package"]').textContent(), 'Package tier');
+    assert.equal(await frame.locator('select#form-quote-package').count(), 1);
+    assert.equal(await frame.locator('input#form-quote-guests[type="number"]').count(), 1);
+    assert.equal(await frame.locator('form[data-form-id="quote"] .cf-turnstile').count(), 1);
+    assert.equal(await frame.locator('form[data-form-id="quote"] [role="status"][aria-live="polite"]').count(), 1);
+
+    // Newsletter variant keeps unchecked required CAN-SPAM consent checkbox.
+    await page.locator('#sws-new-form-variant').selectOption('newsletter');
+    await page.locator('#sws-new-form-id').fill('newsletter');
+    await page.getByRole('button', { name: 'Create form' }).click();
+    await page.waitForFunction(() => Boolean(window.__swsBuilder.getState().formsState?.forms?.newsletter));
+    await page.getByRole('button', { name: 'Insert form block' }).click();
+    await frame.locator('form[data-form-id="newsletter"]').waitFor({ timeout: 5000 });
+    assert.equal(await frame.locator('#form-newsletter-consent').isChecked(), false);
+    assert.equal(await frame.locator('form[data-form-id="newsletter"] .cf-turnstile').count(), 1);
+
+    // Undo / redo form insertion cleanly updates preview and formsState.placements.
+    await page.getByRole('button', { name: /^Undo/ }).click();
+    await page.waitForFunction(() => (window.__swsBuilder.getState().formsState?.placements || []).length === 1);
+    await frame.locator('form[data-form-id="newsletter"]').waitFor({ state: 'detached', timeout: 5000 });
+    assert.equal(await frame.locator('form[data-form-id="newsletter"]').count(), 0);
+    await page.getByRole('button', { name: /^Redo/ }).click();
+    await page.waitForFunction(() => (window.__swsBuilder.getState().formsState?.placements || []).length === 2);
+    await frame.locator('form[data-form-id="newsletter"]').waitFor({ timeout: 5000 });
+    assert.equal(await frame.locator('form[data-form-id="newsletter"]').count(), 1);
+
+    const compiledV033 = await page.evaluate(() => window.__swsBuilder.compileProduction());
+    assert.ok(compiledV033.files['js/forms.js'], 'production output must bundle js/forms.js for form blocks');
+    assert.ok(!compiledV033.files['index.html'].includes('data-sws-'), 'production HTML must contain zero data-sws-* attrs');
+    assert.match(compiledV033.files['index.html'], /<script src="\/js\/forms\.js" defer><\/script>/);
+    assert.match(compiledV033.files['index.html'], /challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/);
+    assert.match(compiledV033.files['index.html'], /id="form-newsletter-consent"/);
+
+    const builderV033Axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .exclude('#sws-preview-frame')
+      .analyze();
+    assert.equal(
+      builderV033Axe.violations.length,
+      0,
+      `v0.3.3 Builder Forms tab WCAG 2.2 AA violations: ${JSON.stringify(builderV033Axe.violations, null, 2)}`,
+    );
+
     await page.getByRole('button', { name: 'Desktop (100%)' }).click();
 
     assert.deepEqual(pageErrors, []);
-    console.log('test-builder: ALL WCAG 2.2 AA, Canvas Isolation, Hospitality Editing, CLI/MCP Round-Trip, Starters, Fonts, Media, Pages/Nav/Breakpoints & SEO/Redirects checks PASSED');
+    console.log('test-builder: ALL WCAG 2.2 AA, Canvas Isolation, Hospitality Editing, CLI/MCP Round-Trip, Starters, Fonts, Media, Pages/Nav/Breakpoints, SEO/Redirects & Visual Form Builder checks PASSED');
   } finally {
     await browser.close();
     server.close();

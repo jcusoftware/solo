@@ -6,7 +6,9 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::types::{IrStyleRule, MediaAsset, Node, Page, PageOpenGraph, RoutePattern, SeoMeta};
+use crate::types::{
+    FormSchema, IrStyleRule, MediaAsset, Node, Page, PageOpenGraph, RoutePattern, SeoMeta,
+};
 
 /// Current (and only) command batch format version. Independent of
 /// `SiteDocument::schema_version`.
@@ -289,6 +291,15 @@ pub enum Command {
         #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
         id: String,
     },
+    /// Create or replace a form schema (`#103`).
+    UpsertFormSchema {
+        form: FormSchema,
+    },
+    /// Remove a form schema by id (`#103`).
+    RemoveFormSchema {
+        #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9_-]{0,63}$")))]
+        id: String,
+    },
 }
 
 impl Command {
@@ -311,6 +322,7 @@ impl Command {
                 | Self::SetPageSeo { .. }
                 | Self::SetSiteSeo { .. }
                 | Self::UpsertMediaAsset { .. }
+                | Self::UpsertFormSchema { .. }
         )
     }
 }

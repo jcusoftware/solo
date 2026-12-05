@@ -2,7 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::types::{MediaAsset, Node, PageOpenGraph, RedirectRule, RoutePattern, SiteDocument};
+use crate::types::{
+    FormFieldKind, FormSchema, MediaAsset, Node, PageOpenGraph, RedirectRule, RoutePattern,
+    SiteDocument,
+};
 
 /// Default cardless per-asset byte limit (`#63`: 1 MiB) and site total (`50 MiB`).
 pub const CARDLESS_MAX_MEDIA_BYTES: u64 = 1_048_576;
@@ -11,6 +14,17 @@ pub const R2_MAX_MEDIA_BYTES: u64 = 5 * 1_048_576;
 pub const R2_MAX_SITE_MEDIA_BYTES: u64 = 500 * 1_048_576;
 /// Upper bound on `_redirects` rules allowed per site (`#102`).
 pub const MAX_REDIRECT_RULES: usize = 200;
+/// Upper bound on fields per [`FormSchema`] (`#103`).
+pub const MAX_FORM_FIELDS: usize = 32;
+/// Maximum HTTP request body size accepted by public form endpoints (`#103`: 16 KB).
+pub const MAX_FORM_BODY_BYTES: usize = 16 * 1024;
+/// Maximum `max_chars` allowed on a single form field (`#103`).
+pub const MAX_FORM_FIELD_CHARS: usize = 8_000;
+/// Aggregate character cap across a form's fields to stay safely within [`MAX_FORM_BODY_BYTES`]
+/// once field names, URL encoding, and the 2048-byte Turnstile token are included (`#103`).
+pub const MAX_FORM_AGGREGATE_CHARS: usize = 12_000;
+/// Maximum selectable options on a [`FormFieldKind::Select`] field (`#103`).
+pub const MAX_FORM_SELECT_OPTIONS: usize = 100;
 
 /// Single validation error with a JSON-pointer-like path and human-readable message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -405,6 +419,10 @@ pub fn validate_ir(doc: &SiteDocument) -> Vec<IrValidationError> {
         );
     }
 
+    for (form_key, form) in &doc.forms {
+        errors.extend(validate_form_schema(form_key, form));
+    }
+
     let allow_r2 = doc
         .metadata
         .get("asset_backend")
@@ -541,6 +559,318 @@ pub fn validate_media_asset(
 
 fn has_line_break_or_nul(s: &str) -> bool {
     s.bytes().any(|b| matches!(b, b'\r' | b'\n' | 0))
+}
+
+/// Return `true` if `id` matches `^[a-z0-9][a-z0-9_-]{0,63}$`.
+#[must_use]
+pub fn is_valid_form_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 64
+        && matches!(bytes[0], b'a'..=b'z' | b'0'..=b'9')
+        && bytes[1..]
+            .iter()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+}
+
+/// Return `true` if `name` is a valid non-reserved form field name
+/// (`^[a-z][a-z0-9_-]{0,63}$` and not `"website"` or `"cf-turnstile-response"`).
+#[must_use]
+pub fn is_valid_form_field_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes.len() > 64 {
+        return false;
+    }
+    if matches!(name, "website" | "cf-turnstile-response") {
+        return false;
+    }
+    bytes[0].is_ascii_lowercase()
+        && bytes[1..]
+            .iter()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+}
+
+/// Return `true` when `schema` targets the CAN-SPAM newsletter pipeline (`/api/newsletter`).
+#[must_use]
+pub fn is_newsletter_form(schema: &FormSchema) -> bool {
+    schema.action.trim() == "/api/newsletter"
+        || schema.turnstile_action.trim().eq_ignore_ascii_case("newsletter")
+}
+
+fn is_checked_default(val: &str) -> bool {
+    matches!(
+        val.trim().to_ascii_lowercase().as_str(),
+        "true" | "yes" | "on" | "1" | "checked"
+    )
+}
+
+fn default_max_chars_for_kind(kind: FormFieldKind) -> usize {
+    match kind {
+        FormFieldKind::Text => 200,
+        FormFieldKind::Textarea => 4_000,
+        FormFieldKind::Email => 254,
+        FormFieldKind::Phone => 32,
+        FormFieldKind::Date => 10,
+        FormFieldKind::Integer => 20,
+        FormFieldKind::Select => 120,
+        FormFieldKind::Checkbox => 10,
+        FormFieldKind::Hidden => 500,
+        FormFieldKind::Route => 200,
+    }
+}
+
+/// Validate a [`FormSchema`] entry against native-input, WCAG label, Turnstile,
+/// CAN-SPAM consent, and 16 KB body cap invariants (`#103`).
+#[must_use]
+pub fn validate_form_schema(key: &str, form: &FormSchema) -> Vec<IrValidationError> {
+    let mut errors = Vec::new();
+    let base = format!("forms.{key}");
+
+    if !is_valid_form_id(key) {
+        errors.push(IrValidationError::new(
+            base.clone(),
+            format!("form id '{key}' must match ^[a-z0-9][a-z0-9_-]{{0,63}}$"),
+        ));
+    }
+    if form.id != key {
+        errors.push(IrValidationError::new(
+            format!("{base}.id"),
+            format!("form.id '{}' must match map key '{key}'", form.id),
+        ));
+    }
+
+    let action = form.action.trim();
+    let action_ok = action.starts_with("/api/")
+        && action.len() > "/api/".len()
+        && action.len() <= 200
+        && !action.contains("//")
+        && !action.contains("..")
+        && !action
+            .bytes()
+            .any(|b| b <= 0x20 || b == 0x7f || matches!(b, b'\\' | b'?' | b'#'));
+    if !action_ok {
+        errors.push(IrValidationError::new(
+            format!("{base}.action"),
+            format!(
+                "form action '{}' must be a safe '/api/...' endpoint",
+                form.action
+            ),
+        ));
+    }
+
+    if !form.method.trim().eq_ignore_ascii_case("POST") {
+        errors.push(IrValidationError::new(
+            format!("{base}.method"),
+            format!("form method '{}' must be POST", form.method),
+        ));
+    }
+
+    if !is_valid_form_id(&form.turnstile_action) {
+        errors.push(IrValidationError::new(
+            format!("{base}.turnstile_action"),
+            "form turnstile_action must be a non-empty identifier matching ^[a-z0-9][a-z0-9_-]{0,63}$",
+        ));
+    }
+
+    if form.fields.is_empty() {
+        errors.push(IrValidationError::new(
+            format!("{base}.fields"),
+            "form must define at least one field",
+        ));
+        return errors;
+    }
+    if form.fields.len() > MAX_FORM_FIELDS {
+        errors.push(IrValidationError::new(
+            format!("{base}.fields"),
+            format!(
+                "form has {} fields, exceeding maximum ({MAX_FORM_FIELDS})",
+                form.fields.len()
+            ),
+        ));
+    }
+
+    let mut seen_names = BTreeSet::new();
+    let mut visible_count = 0usize;
+    let mut aggregate_chars = 0usize;
+
+    for (idx, field) in form.fields.iter().enumerate() {
+        let fpath = format!("{base}.fields[{idx}]");
+        if !is_valid_form_field_name(&field.name) {
+            errors.push(IrValidationError::new(
+                format!("{fpath}.name"),
+                format!(
+                    "field name '{}' must match ^[a-z][a-z0-9_-]{{0,63}}$ and not use reserved names ('website', 'cf-turnstile-response')",
+                    field.name
+                ),
+            ));
+        } else if !seen_names.insert(field.name.clone()) {
+            errors.push(IrValidationError::new(
+                format!("{fpath}.name"),
+                format!("duplicate field name '{}'", field.name),
+            ));
+        }
+
+        let is_visible = !matches!(field.kind, FormFieldKind::Hidden | FormFieldKind::Route);
+        if is_visible {
+            visible_count += 1;
+            let trimmed_label = field.label.trim();
+            if trimmed_label.is_empty()
+                || trimmed_label.chars().count() > 200
+                || has_line_break_or_nul(&field.label)
+            {
+                errors.push(IrValidationError::new(
+                    format!("{fpath}.label"),
+                    format!(
+                        "visible field '{}' must have a non-empty single-line label (<= 200 chars)",
+                        field.name
+                    ),
+                ));
+            }
+        }
+
+        for (attr_name, val) in [
+            ("placeholder", field.placeholder.as_deref()),
+            ("help_text", field.help_text.as_deref()),
+            ("autocomplete", field.autocomplete.as_deref()),
+        ] {
+            if let Some(s) = val
+                && has_line_break_or_nul(s)
+            {
+                errors.push(IrValidationError::new(
+                    format!("{fpath}.{attr_name}"),
+                    format!("field '{attr_name}' must not contain line breaks or NUL bytes"),
+                ));
+            }
+        }
+
+        if let Some(max_chars) = field.max_chars
+            && !(1..=MAX_FORM_FIELD_CHARS).contains(&max_chars)
+        {
+            errors.push(IrValidationError::new(
+                format!("{fpath}.max_chars"),
+                format!(
+                    "field '{}' max_chars ({max_chars}) must be between 1 and {MAX_FORM_FIELD_CHARS}",
+                    field.name
+                ),
+            ));
+        }
+
+        match field.kind {
+            FormFieldKind::Select => {
+                if field.options.is_empty() || field.options.len() > MAX_FORM_SELECT_OPTIONS {
+                    errors.push(IrValidationError::new(
+                        format!("{fpath}.options"),
+                        format!(
+                            "select field '{}' must have between 1 and {MAX_FORM_SELECT_OPTIONS} options",
+                            field.name
+                        ),
+                    ));
+                }
+                let mut seen_opt = BTreeSet::new();
+                for (o_idx, opt) in field.options.iter().enumerate() {
+                    if opt.value.trim().is_empty()
+                        || opt.value.chars().count() > 120
+                        || has_line_break_or_nul(&opt.value)
+                    {
+                        errors.push(IrValidationError::new(
+                            format!("{fpath}.options[{o_idx}].value"),
+                            "select option value must be non-empty (<= 120 chars)",
+                        ));
+                    } else if !seen_opt.insert(opt.value.clone()) {
+                        errors.push(IrValidationError::new(
+                            format!("{fpath}.options[{o_idx}].value"),
+                            format!("duplicate select option value '{}'", opt.value),
+                        ));
+                    }
+                    if opt.label.trim().is_empty()
+                        || opt.label.chars().count() > 200
+                        || has_line_break_or_nul(&opt.label)
+                    {
+                        errors.push(IrValidationError::new(
+                            format!("{fpath}.options[{o_idx}].label"),
+                            "select option label must be non-empty (<= 200 chars)",
+                        ));
+                    }
+                }
+            }
+            FormFieldKind::Integer => {
+                if let (Some(min_v), Some(max_v)) = (field.min, field.max)
+                    && min_v > max_v
+                {
+                    errors.push(IrValidationError::new(
+                        format!("{fpath}.min"),
+                        format!(
+                            "integer field '{}' min ({min_v}) must be <= max ({max_v})",
+                            field.name
+                        ),
+                    ));
+                }
+            }
+            _ => {}
+        }
+
+        let effective_chars = field
+            .max_chars
+            .unwrap_or_else(|| default_max_chars_for_kind(field.kind));
+        aggregate_chars = aggregate_chars.saturating_add(effective_chars);
+    }
+
+    if visible_count == 0 {
+        errors.push(IrValidationError::new(
+            format!("{base}.fields"),
+            "form must include at least one visible input field",
+        ));
+    }
+
+    if aggregate_chars > MAX_FORM_AGGREGATE_CHARS {
+        errors.push(IrValidationError::new(
+            format!("{base}.fields"),
+            format!(
+                "form aggregate max_chars ({aggregate_chars}) exceeds {MAX_FORM_AGGREGATE_CHARS} character cap (16 KB body limit)"
+            ),
+        ));
+    }
+
+    if is_newsletter_form(form) {
+        let email_ok = form
+            .fields
+            .iter()
+            .any(|f| f.name == "email" && f.kind == FormFieldKind::Email && f.required);
+        if !email_ok {
+            errors.push(IrValidationError::new(
+                format!("{base}.fields"),
+                "newsletter form must include a required email field named 'email'",
+            ));
+        }
+        match form.fields.iter().find(|f| f.name == "consent") {
+            None => {
+                errors.push(IrValidationError::new(
+                    format!("{base}.fields"),
+                    "newsletter form must include an unchecked required CAN-SPAM 'consent' checkbox",
+                ));
+            }
+            Some(consent) => {
+                if consent.kind != FormFieldKind::Checkbox || !consent.required {
+                    errors.push(IrValidationError::new(
+                        format!("{base}.fields"),
+                        "newsletter 'consent' field must be a required checkbox",
+                    ));
+                }
+                if consent
+                    .default_value
+                    .as_deref()
+                    .is_some_and(is_checked_default)
+                {
+                    errors.push(IrValidationError::new(
+                        format!("{base}.fields"),
+                        "CAN-SPAM requires the newsletter 'consent' checkbox to remain unchecked by default",
+                    ));
+                }
+            }
+        }
+    }
+
+    errors
 }
 
 /// Validate page Open Graph & Twitter Card metadata (`#101`).

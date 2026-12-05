@@ -163,6 +163,14 @@ export type Command =
   | {
     id: string;
     op: "remove_media_asset";
+  }
+  | {
+    form: FormSchema;
+    op: "upsert_form_schema";
+  }
+  | {
+    id: string;
+    op: "remove_form_schema";
   };
 
 /**

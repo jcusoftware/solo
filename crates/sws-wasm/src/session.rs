@@ -21,7 +21,10 @@ use sws_ir::edit::{
     COMMAND_BATCH_VERSION, Command, CommandBatch, ContainerRef, EditOptions, History, Transaction,
     checked_output, parse_and_validate_lossless, parse_batch,
 };
-use sws_ir::{DesignTokens, Node, Page, PageOpenGraph, RoutePattern, SeoMeta, SiteDocument, validate_ir};
+use sws_ir::{
+    DesignTokens, FormSchema, MAX_FORM_BODY_BYTES, MAX_FORM_FIELD_CHARS, MAX_FORM_FIELDS, Node,
+    Page, PageOpenGraph, RoutePattern, SeoMeta, SiteDocument, validate_ir,
+};
 use sws_plugin::{PluginDiagnostic, PluginRegistry};
 
 #[derive(Debug, Serialize)]
@@ -196,6 +199,22 @@ struct PageSeoSummary {
 struct SeoProjectionOutput {
     seo: SeoMeta,
     pages: Vec<PageSeoSummary>,
+}
+
+#[derive(Debug, Serialize)]
+struct FormBlockPlacement {
+    page_id: String,
+    uid: String,
+    form_id: String,
+}
+
+#[derive(Debug, Serialize)]
+struct FormsProjectionOutput {
+    forms: BTreeMap<String, FormSchema>,
+    placements: Vec<FormBlockPlacement>,
+    max_fields: usize,
+    max_body_bytes: usize,
+    max_field_chars: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -426,6 +445,22 @@ impl EditingSessionCore {
         serialize(&SeoProjectionOutput {
             seo: doc.seo.clone(),
             pages,
+        })
+    }
+
+    /// Return `SiteDocument::forms` plus placed `<form data-form-id="...">` blocks and caps (#103).
+    pub fn forms_json(&self) -> Result<String, String> {
+        let doc = self.doc();
+        let mut placements = Vec::new();
+        for page in &doc.pages {
+            collect_form_placements(&page.id, &page.body, &mut placements);
+        }
+        serialize(&FormsProjectionOutput {
+            forms: doc.forms.clone(),
+            placements,
+            max_fields: MAX_FORM_FIELDS,
+            max_body_bytes: MAX_FORM_BODY_BYTES,
+            max_field_chars: MAX_FORM_FIELD_CHARS,
         })
     }
 
@@ -917,6 +952,30 @@ fn extract_page_nav_summary(nodes: &[Node]) -> (Option<String>, Option<String>, 
     let mut links = Vec::new();
     collect_nav_links_in_subtree(nodes, false, None, &mut header_uid, &mut nav_uid, &mut links);
     (header_uid, nav_uid, links)
+}
+
+fn collect_form_placements(
+    page_id: &str,
+    nodes: &[Node],
+    out: &mut Vec<FormBlockPlacement>,
+) {
+    for node in nodes {
+        if let Node::Element {
+            tag, attrs, uid, ..
+        } = node
+            && tag == "form"
+            && let Some(form_id) = attrs.get("data-form-id").or_else(|| attrs.get("data-sws-form"))
+        {
+            out.push(FormBlockPlacement {
+                page_id: page_id.to_string(),
+                uid: uid.clone().unwrap_or_default(),
+                form_id: form_id.clone(),
+            });
+        }
+        for (_, list) in child_lists(node) {
+            collect_form_placements(page_id, list, out);
+        }
+    }
 }
 
 fn count_nodes(nodes: &[Node]) -> usize {
@@ -1442,5 +1501,131 @@ mod tests {
         let summary_undone: Value =
             serde_json::from_str(&session.state_summary_json().unwrap()).unwrap();
         assert_eq!(summary_undone["active_page_id"], "home");
+    }
+
+    #[test]
+    fn forms_projection_upsert_insert_preview_production_and_undo_work() {
+        let base_ir = upgraded_minimal_ir();
+        let mut session = EditingSessionCore::open(&base_ir).unwrap();
+
+        let initial_forms: Value = serde_json::from_str(&session.forms_json().unwrap()).unwrap();
+        assert_eq!(initial_forms["max_fields"], MAX_FORM_FIELDS);
+        assert_eq!(initial_forms["max_body_bytes"], MAX_FORM_BODY_BYTES);
+        assert_eq!(initial_forms["max_field_chars"], MAX_FORM_FIELD_CHARS);
+
+        let outline: Value = serde_json::from_str(&session.outline_json(None).unwrap()).unwrap();
+        let main_uid = outline["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["tag"] == "main")
+            .unwrap()["uid"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let upsert_batch = json!({
+            "version": 1,
+            "commands": [
+                {
+                    "op": "upsert_form_schema",
+                    "form": {
+                        "id": "quote",
+                        "action": "/api/forms/quote",
+                        "method": "POST",
+                        "turnstile_action": "quote",
+                        "fields": [
+                            {
+                                "name": "email",
+                                "label": "Work email",
+                                "kind": "email",
+                                "required": true,
+                                "autocomplete": "email",
+                                "max_chars": 254
+                            },
+                            {
+                                "name": "package",
+                                "label": "Package",
+                                "kind": "select",
+                                "required": true,
+                                "options": [
+                                    { "value": "basic", "label": "Basic" },
+                                    { "value": "pro", "label": "Pro" }
+                                ]
+                            },
+                            {
+                                "name": "source_route",
+                                "label": "",
+                                "kind": "route",
+                                "required": false
+                            }
+                        ]
+                    }
+                },
+                {
+                    "op": "insert_node",
+                    "container": { "kind": "node", "uid": main_uid },
+                    "node": {
+                        "uid": "quote-section-1",
+                        "type": "element",
+                        "tag": "section",
+                        "id": "form-quote",
+                        "attrs": { "aria-labelledby": "form-quote-heading" },
+                        "classes": ["card"],
+                        "children": [
+                            {
+                                "uid": "quote-heading-1",
+                                "type": "element",
+                                "tag": "h2",
+                                "id": "form-quote-heading",
+                                "children": [
+                                    { "uid": "quote-heading-text-1", "type": "text", "value": "Request a Quote" }
+                                ]
+                            },
+                            {
+                                "uid": "quote-form-1",
+                                "type": "element",
+                                "tag": "form",
+                                "id": "quote-form",
+                                "attrs": { "data-form-id": "quote" },
+                                "children": []
+                            }
+                        ]
+                    }
+                }
+            ]
+        })
+        .to_string();
+        let dispatched: Value =
+            serde_json::from_str(&session.dispatch_batch_json(&upsert_batch).unwrap()).unwrap();
+        assert_eq!(dispatched["history"]["undo_depth"], 1);
+
+        let forms_after: Value = serde_json::from_str(&session.forms_json().unwrap()).unwrap();
+        assert_eq!(forms_after["forms"]["quote"]["action"], "/api/forms/quote");
+        assert_eq!(forms_after["placements"].as_array().unwrap().len(), 1);
+        assert_eq!(forms_after["placements"][0]["uid"], "quote-form-1");
+        assert_eq!(forms_after["placements"][0]["form_id"], "quote");
+
+        let preview: Value =
+            serde_json::from_str(&session.render_preview_page_json(None).unwrap()).unwrap();
+        let preview_html = preview["body_html"].as_str().unwrap();
+        assert!(preview_html.contains("data-form-id=\"quote\""), "{preview_html}");
+        assert!(preview_html.contains("class=\"cf-turnstile\""), "{preview_html}");
+        assert!(preview_html.contains("aria-live=\"polite\""), "{preview_html}");
+
+        let prod: Value =
+            serde_json::from_str(&session.compile_production_json().unwrap()).unwrap();
+        assert!(prod["files"].get("js/forms.js").is_some());
+        let prod_html = prod["files"]["index.html"].as_str().unwrap();
+        assert!(!prod_html.contains("data-sws-"));
+        assert!(!prod_html.contains("quote-form-1"));
+        assert!(prod_html.contains("<script src=\"/js/forms.js\" defer></script>"));
+        assert!(prod_html.contains("https://challenges.cloudflare.com/turnstile/v0/api.js"));
+        assert!(prod_html.contains("<label for=\"form-quote-email\">Work email</label>"));
+
+        let _ = session.undo_json().unwrap();
+        let forms_undone: Value = serde_json::from_str(&session.forms_json().unwrap()).unwrap();
+        assert!(forms_undone["forms"].get("quote").is_none());
+        assert!(forms_undone["placements"].as_array().unwrap().is_empty());
     }
 }

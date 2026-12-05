@@ -25,9 +25,10 @@ use sws_security::headers::{SECURITY_HEADERS, parse_headers_block};
 #[cfg(feature = "pack-hospitality")]
 use crate::templates::starter_hospitality_venue;
 use crate::templates::{
-    EXPORT_DEV_VARS_EXAMPLE, MIGRATION_0001_INIT_SQL, render_export_cargo_toml,
-    render_export_readme, render_export_static_readme, render_export_static_wrangler_jsonc,
-    render_export_worker_lib, render_export_wrangler_jsonc, render_scaffold_github_deploy_workflow,
+    EXPORT_DEV_VARS_EXAMPLE, MIGRATION_0001_INIT_SQL, ir_forms_to_worker_schemas_json,
+    render_export_cargo_toml, render_export_readme, render_export_static_readme,
+    render_export_static_wrangler_jsonc, render_export_worker_lib,
+    render_export_wrangler_jsonc_with_forms, render_scaffold_github_deploy_workflow,
     render_scaffold_gitignore, render_scaffold_pre_commit_hook, starter_readme,
 };
 
@@ -386,10 +387,15 @@ pub fn cmd_export_with_options(
         fs::write(&migration_path, MIGRATION_0001_INIT_SQL)
             .map_err(|e| format!("failed to write '{}': {e}", migration_path.display()))?;
 
+        let form_schemas_json = ir_forms_to_worker_schemas_json(&compiled_doc.forms);
         let wrangler_path = outdir.join("wrangler.jsonc");
         fs::write(
             &wrangler_path,
-            render_export_wrangler_jsonc(&compiled_doc.slug, &compiled_doc.base_url),
+            render_export_wrangler_jsonc_with_forms(
+                &compiled_doc.slug,
+                &compiled_doc.base_url,
+                form_schemas_json.as_deref(),
+            ),
         )
         .map_err(|e| format!("failed to write '{}': {e}", wrangler_path.display()))?;
 

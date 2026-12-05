@@ -621,6 +621,43 @@
             "id"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Create or replace a form schema (`#103`).",
+          "properties": {
+            "form": {
+              "$ref": "#/$defs/FormSchema"
+            },
+            "op": {
+              "const": "upsert_form_schema",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "form"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Remove a form schema by id (`#103`).",
+          "properties": {
+            "id": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "type": "string"
+            },
+            "op": {
+              "const": "remove_form_schema",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "id"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -729,6 +766,155 @@
       "required": [
         "x",
         "y"
+      ],
+      "type": "object"
+    },
+    "FormFieldKind": {
+      "description": "Supported form field control types.",
+      "enum": [
+        "text",
+        "textarea",
+        "email",
+        "phone",
+        "date",
+        "integer",
+        "select",
+        "checkbox",
+        "hidden",
+        "route"
+      ],
+      "type": "string"
+    },
+    "FormFieldOption": {
+      "additionalProperties": false,
+      "description": "Selectable option for [`FormFieldKind::Select`].",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "label"
+      ],
+      "type": "object"
+    },
+    "FormFieldSchema": {
+      "additionalProperties": false,
+      "description": "Field specification within a [`FormSchema`].",
+      "properties": {
+        "autocomplete": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "default_value": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "help_text": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/FormFieldKind"
+        },
+        "label": {
+          "default": "",
+          "type": "string"
+        },
+        "max": {
+          "default": null,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_chars": {
+          "default": null,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "min": {
+          "default": null,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "options": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FormFieldOption"
+          },
+          "type": "array"
+        },
+        "placeholder": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "FormSchema": {
+      "additionalProperties": false,
+      "description": "Progressive-enhancement form definition bound to Turnstile and edge handlers.",
+      "properties": {
+        "action": {
+          "default": "",
+          "type": "string"
+        },
+        "fields": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FormFieldSchema"
+          },
+          "type": "array"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "method": {
+          "default": "POST",
+          "type": "string"
+        },
+        "turnstile_action": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
       ],
       "type": "object"
     },

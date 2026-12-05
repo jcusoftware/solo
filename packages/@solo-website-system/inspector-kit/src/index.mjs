@@ -14,3 +14,4 @@ export { DiagnosticsPanel } from './DiagnosticsPanel.mjs';
 export { MediaLibraryPanel } from './MediaLibraryPanel.mjs';
 export { PagesNavPanel } from './PagesNavPanel.mjs';
 export { SeoPanel } from './SeoPanel.mjs';
+export { FormBuilderPanel } from './FormBuilderPanel.mjs';

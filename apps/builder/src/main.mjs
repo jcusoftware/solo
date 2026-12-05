@@ -21,6 +21,7 @@ window.__swsBuilder = {
     contrast: store.contrast.value,
     outline: store.outline.value,
     seoState: store.seoState.value,
+    formsState: store.formsState.value,
     viewportPreset: store.viewportPreset.value,
     compilerDiagnostics: store.compilerDiagnostics.value,
     pluginDiagnostics: store.pluginDiagnostics.value,

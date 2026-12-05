@@ -371,6 +371,10 @@ impl WasmEditingSession {
         map_js_err(self.core()?.seo_json())
     }
 
+    pub fn get_forms(&self) -> Result<String, JsValue> {
+        map_js_err(self.core()?.forms_json())
+    }
+
     pub fn get_starters(&self) -> String {
         list_starters()
     }
