@@ -6,6 +6,7 @@ import type {
   DesignTokens,
   FormBlockPlacement,
   FormsProjection,
+  ImportStaticResult,
   MediaAsset,
   OutlineProjection,
   PackDescriptor,
@@ -139,4 +140,18 @@ export declare function FormBuilderPanel(props: {
   onUpsertForm?: (form: FormsProjection['forms'][string]) => void | Promise<void>;
   onRemoveForm?: (id: string) => void | Promise<void>;
   onInsertFormBlock?: (formId: string) => void | Promise<void>;
+}): VNode;
+
+export declare function ImportReviewPanel(props: {
+  importResult?: ImportStaticResult | null;
+  draftPreviews?: Record<string, string>;
+  busy?: boolean;
+  /** Clean message for a failed import attempt (v0.4.1 F-02); rendered in an
+   *  accessible `role="alert"` region above the file pickers. */
+  importError?: string | null;
+  onSelectFolder?: (fileList: FileList) => void | Promise<void>;
+  onSelectZip?: (file: File) => void | Promise<void>;
+  onOpenInBuilder?: () => void | Promise<void>;
+  onSaveProject?: () => void | Promise<void>;
+  onClose?: () => void;
 }): VNode;
