@@ -1594,6 +1594,36 @@ fn static_folder_import_edit_delete_source_build_and_export_round_trip() {
     crate::edit::cmd_edit_apply(&project_ir, &batch_path, &project_ir, None, false)
         .expect("apply edit batch");
 
+    // F-05: build/export verify referenced assets against assets-manifest.json
+    // and fail closed on missing entries, so register the editor-added swapped
+    // image alongside the imported manifest entries.
+    let manifest_path = project_dir.join("assets-manifest.json");
+    let mut manifest: Value = serde_json::from_str(
+        &fs::read_to_string(&manifest_path).expect("read assets-manifest.json"),
+    )
+    .expect("parse assets-manifest.json");
+    let manifest_total = manifest["total_bytes"].as_u64().expect("total_bytes");
+    manifest["entries"]
+        .as_array_mut()
+        .expect("entries array")
+        .push(json!({
+            "id": swapped_id,
+            "src": format!("/{swapped_rel}"),
+            "file": swapped_rel,
+            "content_type": "image/png",
+            "sha256": swapped_sha,
+            "bytes": swapped_png.len() as u64,
+            "width": 20,
+            "height": 12,
+            "source_paths": [],
+        }));
+    manifest["total_bytes"] = json!(manifest_total + swapped_png.len() as u64);
+    fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&manifest).expect("serialize manifest"),
+    )
+    .expect("write assets-manifest.json");
+
     // Delete original source folder completely before build & export.
     fs::remove_dir_all(&src_dir).unwrap();
     assert!(!src_dir.exists());
@@ -1637,4 +1667,613 @@ fn static_folder_import_edit_delete_source_build_and_export_round_trip() {
     let badge_asset = doc.media.values().find(|m| m.content_type == "image/gif").unwrap();
     let exported_gif = fs::read(export_dir.join("public").join(badge_asset.src.trim_start_matches('/'))).unwrap();
     assert_eq!(sws_assets::hash::sha256_hex(&exported_gif), badge_sha);
+}
+
+// ---------------------------------------------------------------------------
+// F-05 — manifest verification: tampered assets, unsafe paths, bad manifests
+// ---------------------------------------------------------------------------
+
+/// Minimal static source folder: one page with a single PNG `<img>`.
+///
+/// `alt_attr` empty string → no `alt` attribute at all, so the importer keeps
+/// the image as a direct `/assets/...` reference (with a `missing_image_alt`
+/// warning); otherwise the image is promoted to a media asset.
+fn importable_source_dir(parent: &Path, label: &str, alt_attr: &str) -> PathBuf {
+    let src_dir = parent.join(label);
+    fs::create_dir_all(src_dir.join("images")).expect("create source images dir");
+    let banner_png = make_test_png(16, 10, [40, 80, 120]);
+    fs::write(src_dir.join("images/banner.png"), &banner_png).expect("write banner.png");
+    let img_tag = match alt_attr {
+        "" => r#"<img src="images/banner.png">"#.to_string(),
+        alt => format!(r#"<img src="images/banner.png" alt="{alt}">"#),
+    };
+    let html = format!(
+        r#"<!doctype html><html lang="en"><head><title>Manifest Guard</title></head><body><header><nav aria-label="Primary"><ul><li><a href="index.html">Home</a></li></ul></nav></header><main><h1>Manifest Guard</h1><p>Fixture page.</p>{img_tag}</main></body></html>"#
+    );
+    fs::write(src_dir.join("index.html"), html).expect("write index.html");
+    src_dir
+}
+
+/// First `<img>` `src` found in the document (depth-first).
+fn first_img_src(doc: &SiteDocument) -> String {
+    let mut stack: Vec<&sws_ir::Node> = doc.pages[0].body.iter().collect();
+    while let Some(node) = stack.pop() {
+        if let sws_ir::Node::Element {
+            tag,
+            attrs,
+            children,
+            ..
+        } = node
+        {
+            if tag == "img"
+                && let Some(src) = attrs.get("src")
+            {
+                return src.clone();
+            }
+            stack.extend(children.iter());
+        }
+    }
+    panic!("no <img> element found in imported IR");
+}
+
+#[test]
+fn import_tampered_media_asset_fails_build_and_export_verify() {
+    let dir = TempDir::new("tamper-media");
+    let src_dir = importable_source_dir(dir.path(), "src", "Roastery counter");
+    let project_dir = dir.path().join("project");
+    assert!(
+        crate::import_cmd::cmd_import(&src_dir, Some(&project_dir), false, false)
+            .expect("cmd_import succeeds"),
+        "import with alt should succeed"
+    );
+
+    let ir_path = project_dir.join("site.ir.json");
+    let manifest: Value = serde_json::from_str(
+        &fs::read_to_string(project_dir.join("assets-manifest.json")).expect("read manifest"),
+    )
+    .expect("parse assets-manifest.json");
+    let entry = &manifest["entries"][0];
+    let entry_src = entry["src"].as_str().expect("entry src").to_string();
+    let asset_path = project_dir.join(entry_src.trim_start_matches('/'));
+    let original = fs::read(&asset_path).expect("read staged asset");
+    assert_eq!(
+        sws_assets::hash::sha256_hex(&original),
+        entry["sha256"].as_str().expect("entry sha256")
+    );
+
+    // Clean round-trip: build + `export --verify` succeed and the exported
+    // manifest carries the media entry.
+    let built_dir = dir.path().join("built");
+    cmd_build(&ir_path, &built_dir, false).expect("clean build");
+    let export_dir = dir.path().join("exported");
+    crate::commands::cmd_export_with_options(
+        &ir_path,
+        &export_dir,
+        &crate::commands::ExportOptions {
+            verify: true,
+            static_only: true,
+            ..Default::default()
+        },
+    )
+    .expect("clean export --verify");
+    let exported_manifest: Value = serde_json::from_str(
+        &fs::read_to_string(export_dir.join("assets-manifest.json")).expect("read exported manifest"),
+    )
+    .expect("parse exported manifest");
+    assert!(
+        exported_manifest["entries"]
+            .as_array()
+            .expect("entries array")
+            .iter()
+            .any(|e| e["src"] == json!(entry_src)),
+        "exported manifest must list the media asset: {exported_manifest}"
+    );
+
+    // Tamper the staged bytes while leaving the manifest intact → fail closed.
+    let mut tampered = original.clone();
+    tampered.push(b'T');
+    fs::write(&asset_path, &tampered).expect("tamper asset bytes");
+
+    let build_err = cmd_build(&ir_path, &built_dir, false).unwrap_err();
+    assert!(build_err.contains("SHA-256 mismatch"), "{build_err}");
+
+    let tampered_export = dir.path().join("exported-tampered");
+    let export_err = crate::commands::cmd_export_with_options(
+        &ir_path,
+        &tampered_export,
+        &crate::commands::ExportOptions {
+            verify: true,
+            static_only: true,
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(export_err.contains("SHA-256 mismatch"), "{export_err}");
+
+    // Restoring the original bytes makes the build pass again.
+    fs::write(&asset_path, &original).expect("restore asset bytes");
+    cmd_build(&ir_path, &built_dir, false).expect("build passes after restore");
+}
+
+#[test]
+fn import_no_alt_direct_asset_is_verified_and_listed_in_export_manifest() {
+    let dir = TempDir::new("tamper-direct");
+    let src_dir = importable_source_dir(dir.path(), "src", "");
+    let project_dir = dir.path().join("project");
+    assert!(
+        crate::import_cmd::cmd_import(&src_dir, Some(&project_dir), false, false)
+            .expect("cmd_import succeeds despite missing-alt warning"),
+        "missing alt is a warning; the import must still succeed"
+    );
+
+    let ir_path = project_dir.join("site.ir.json");
+    let doc: SiteDocument =
+        serde_json::from_str(&fs::read_to_string(&ir_path).expect("read ir")).expect("parse ir");
+    assert!(doc.media.is_empty(), "no-alt image must stay a direct reference");
+
+    // The compiler rejects visible <img> without alt (img_missing_alt error),
+    // so repair the alt the way the import e2e does — the image stays a direct
+    // `/assets/...` reference (media promotion only happens at import time).
+    let img_uid = {
+        let mut stack: Vec<&sws_ir::Node> = doc.pages[0].body.iter().collect();
+        let mut found = None;
+        while let Some(node) = stack.pop() {
+            if let sws_ir::Node::Element { tag, children, .. } = node {
+                if tag == "img" {
+                    found = node.uid().map(str::to_string);
+                    break;
+                }
+                stack.extend(children.iter());
+            }
+        }
+        found.expect("imported img uid")
+    };
+    let batch_path = dir.path().join("edit.batch.json");
+    fs::write(
+        &batch_path,
+        serde_json::to_string_pretty(&json!({
+            "version": 1,
+            "commands": [
+                { "op": "set_attr", "uid": img_uid, "attr": "alt", "value": "Fresh banner" }
+            ]
+        }))
+        .expect("serialize batch"),
+    )
+    .expect("write batch");
+    crate::edit::cmd_edit_apply(&ir_path, &batch_path, &ir_path, None, false)
+        .expect("apply missing-alt repair");
+
+    let doc: SiteDocument =
+        serde_json::from_str(&fs::read_to_string(&ir_path).expect("read repaired ir")).expect("parse repaired ir");
+    assert!(doc.media.is_empty(), "alt repair must not promote the direct reference to media");
+    let direct_src = first_img_src(&doc);
+    assert!(direct_src.starts_with("/assets/"), "{direct_src}");
+    let direct_rel = direct_src.trim_start_matches('/').to_string();
+    let asset_path = project_dir.join(&direct_rel);
+    let original = fs::read(&asset_path).expect("read direct asset");
+
+    // Clean build copies the direct asset into the output.
+    let built_dir = dir.path().join("built");
+    cmd_build(&ir_path, &built_dir, false).expect("clean build");
+    assert!(
+        built_dir.join(&direct_rel).is_file(),
+        "direct asset must be copied into build output"
+    );
+
+    // Clean export: the exported assets-manifest.json must describe the direct
+    // asset too (F-05 completeness), not only `doc.media` assets.
+    let export_dir = dir.path().join("exported");
+    crate::commands::cmd_export_with_options(
+        &ir_path,
+        &export_dir,
+        &crate::commands::ExportOptions {
+            verify: true,
+            static_only: true,
+            ..Default::default()
+        },
+    )
+    .expect("clean export --verify");
+    assert!(export_dir.join("public").join(&direct_rel).is_file());
+    let exported_manifest: Value = serde_json::from_str(
+        &fs::read_to_string(export_dir.join("assets-manifest.json"))
+            .expect("exported manifest must exist for direct assets"),
+    )
+    .expect("parse exported manifest");
+    let entry = exported_manifest["entries"]
+        .as_array()
+        .expect("entries array")
+        .iter()
+        .find(|e| e["src"] == json!(direct_src))
+        .unwrap_or_else(|| panic!("exported manifest must list the direct asset: {exported_manifest}"));
+    assert_eq!(entry["sha256"], json!(sws_assets::hash::sha256_hex(&original)));
+    assert_eq!(entry["bytes"], json!(original.len() as u64));
+    assert_eq!(entry["content_type"], json!("image/png"));
+
+    // Tamper → build and export fail closed (previously: silent copy).
+    let mut tampered = original.clone();
+    tampered.push(b'X');
+    fs::write(&asset_path, &tampered).expect("tamper direct asset");
+    let build_err = cmd_build(&ir_path, &built_dir, false).unwrap_err();
+    assert!(build_err.contains("SHA-256 mismatch"), "{build_err}");
+    let tampered_export = dir.path().join("exported-tampered");
+    let export_err = crate::commands::cmd_export_with_options(
+        &ir_path,
+        &tampered_export,
+        &crate::commands::ExportOptions {
+            verify: true,
+            static_only: true,
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(export_err.contains("SHA-256 mismatch"), "{export_err}");
+}
+
+/// Table-driven unsafe media src rejection, end-to-end through `solo build`.
+///
+/// `validate_ir` enforces the `/assets/...` media-src contract first (error
+/// level `ir_invalid` diagnostic → "compilation failed" error), so the
+/// build-level assertion is fail-closed rejection plus the validation error;
+/// [`safe_rel_asset_rejects_unsafe_paths`] pins the `unsafe asset path` string
+/// at the unit level for the same inputs.
+#[test]
+fn build_rejects_unsafe_media_src_paths_end_to_end() {
+    for (idx, bad_src) in
+        ["/../evil.png", "C:\\x.png", "..\\x.png", "/abs.png"].into_iter().enumerate()
+    {
+        let dir = TempDir::new(&format!("unsafe-media-src-{idx}"));
+        let mut doc = crate::templates::starter_site_document();
+        doc.forms.clear();
+        doc.scripts.clear();
+        doc.pages[0].scripts.clear();
+        doc.media.insert(
+            "bad1".to_string(),
+            sws_ir::MediaAsset {
+                id: "bad1".to_string(),
+                src: bad_src.to_string(),
+                content_type: "image/png".to_string(),
+                bytes: 64,
+                width: 4,
+                height: 4,
+                alt: "Unsafe reference".to_string(),
+                decorative: false,
+                focal_point: None,
+                crop: None,
+                sizes: None,
+            },
+        );
+        if let Some(sws_ir::Node::Element { children, .. }) = doc
+            .pages
+            .get_mut(0)
+            .and_then(|p| p.body.iter_mut().find(|n| matches!(n, sws_ir::Node::Element { tag, .. } if tag == "main")))
+        {
+            children.push(sws_ir::Node::Element {
+                uid: None,
+                id: None,
+                tag: "img".to_string(),
+                attrs: BTreeMap::from([("src".to_string(), "media:bad1".to_string())]),
+                classes: Vec::new(),
+                style_refs: Vec::new(),
+                children: Vec::new(),
+            });
+        }
+        let ir_path = dir.path().join("site.ir.json");
+        fs::write(&ir_path, serde_json::to_string_pretty(&doc).expect("serialize")).expect("write ir");
+
+        let err = cmd_build(&ir_path, &dir.path().join("out"), false).unwrap_err();
+        assert!(err.contains("ir_invalid"), "{bad_src}: {err}");
+        let errors = validate_ir(&doc);
+        assert!(
+            errors.iter().any(|e| e.path == "media.bad1.src"),
+            "{bad_src}: validate_ir must flag the unsafe media src: {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn safe_rel_asset_rejects_unsafe_paths() {
+    for bad in [
+        "/../evil.png",
+        "C:\\x.png",
+        "..\\x.png",
+        "/abs.png",
+        "//abs.png",
+        "assets/../../evil.png",
+    ] {
+        let err = crate::media::safe_rel_asset(bad).unwrap_err();
+        assert!(err.contains("unsafe asset path"), "{bad}: {err}");
+    }
+    assert_eq!(
+        crate::media::safe_rel_asset("assets/hero.png").expect("relative path"),
+        PathBuf::from("assets/hero.png")
+    );
+    assert_eq!(
+        crate::media::safe_rel_asset("/assets/hero.png").expect("absolute /assets/ path"),
+        PathBuf::from("assets/hero.png")
+    );
+}
+
+#[test]
+fn build_rejects_duplicate_manifest_srcs_and_total_bytes_mismatch() {
+    // A document with one direct /assets/ reference so the manifest is loaded.
+    let write_direct_ir = |dir: &Path| {
+        let mut doc = crate::templates::starter_site_document();
+        doc.forms.clear();
+        doc.scripts.clear();
+        doc.pages[0].scripts.clear();
+        if let Some(sws_ir::Node::Element { children, .. }) = doc
+            .pages
+            .get_mut(0)
+            .and_then(|p| p.body.iter_mut().find(|n| matches!(n, sws_ir::Node::Element { tag, .. } if tag == "main")))
+        {
+            children.push(sws_ir::Node::Element {
+                uid: None,
+                id: None,
+                tag: "img".to_string(),
+                attrs: BTreeMap::from([
+                    ("src".to_string(), "/assets/a.png".to_string()),
+                    ("alt".to_string(), "Manifest fixture image".to_string()),
+                ]),
+                classes: Vec::new(),
+                style_refs: Vec::new(),
+                children: Vec::new(),
+            });
+        }
+        let ir_path = dir.join("site.ir.json");
+        fs::write(&ir_path, serde_json::to_string_pretty(&doc).expect("serialize")).expect("write ir");
+        ir_path
+    };
+
+    // Duplicate src entries → deterministic error (previously: silent last-win).
+    let dir = TempDir::new("manifest-dup-src");
+    let ir_path = write_direct_ir(dir.path());
+    let dup_manifest = json!({
+        "format": "sws-asset-manifest-v1",
+        "total_bytes": 20,
+        "entries": [
+            {
+                "id": "dup1",
+                "src": "/assets/a.png",
+                "file": "assets/a.png",
+                "content_type": "image/png",
+                "sha256": "0".repeat(64),
+                "bytes": 10,
+                "width": 2,
+                "height": 2,
+                "source_paths": [],
+            },
+            {
+                "id": "dup2",
+                "src": "/assets/a.png",
+                "file": "assets/a.png",
+                "content_type": "image/png",
+                "sha256": "1".repeat(64),
+                "bytes": 10,
+                "width": 2,
+                "height": 2,
+                "source_paths": [],
+            },
+        ],
+    });
+    fs::write(dir.path().join("assets-manifest.json"), dup_manifest.to_string()).expect("write dup manifest");
+    let err = cmd_build(&ir_path, &dir.path().join("out"), false).unwrap_err();
+    assert!(err.contains("duplicate asset src"), "{err}");
+
+    // sum(entry.bytes) != total_bytes → error at load.
+    let dir2 = TempDir::new("manifest-bad-total");
+    let ir_path2 = write_direct_ir(dir2.path());
+    let bad_total = json!({
+        "format": "sws-asset-manifest-v1",
+        "total_bytes": 99,
+        "entries": [
+            {
+                "id": "only1",
+                "src": "/assets/a.png",
+                "file": "assets/a.png",
+                "content_type": "image/png",
+                "sha256": "0".repeat(64),
+                "bytes": 10,
+                "width": 2,
+                "height": 2,
+                "source_paths": [],
+            },
+        ],
+    });
+    fs::write(dir2.path().join("assets-manifest.json"), bad_total.to_string()).expect("write manifest");
+    let err = cmd_build(&ir_path2, &dir2.path().join("out"), false).unwrap_err();
+    assert!(err.contains("total_bytes"), "{err}");
+}
+
+// ---------------------------------------------------------------------------
+// F-08 — `solo import` CLI wiring (ZIP source, --dry-run, --json, bad source)
+// ---------------------------------------------------------------------------
+
+/// Bitwise CRC-32 (IEEE, reflected polynomial 0xEDB88320) — must match
+/// `sws_import::util::ieee_crc32` so stored ZIP entries pass validation.
+fn crc32_ieee(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in data {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+/// Minimal ZIP writer for stored (method 0, uncompressed) entries — enough for
+/// the bounded reader in `sws-import` without a compression dependency.
+fn build_stored_zip(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut archive = Vec::new();
+    let mut cd = Vec::new();
+    for (name, bytes) in entries {
+        let name_bytes = name.as_bytes();
+        let crc = crc32_ieee(bytes);
+        let local_offset = archive.len() as u32;
+        let size = bytes.len() as u32;
+
+        // Local file header.
+        archive.extend_from_slice(b"PK\x03\x04");
+        archive.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        archive.extend_from_slice(&0u16.to_le_bytes()); // flags
+        archive.extend_from_slice(&0u16.to_le_bytes()); // method = stored
+        archive.extend_from_slice(&0u16.to_le_bytes()); // mod time
+        archive.extend_from_slice(&0u16.to_le_bytes()); // mod date
+        archive.extend_from_slice(&crc.to_le_bytes());
+        archive.extend_from_slice(&size.to_le_bytes()); // compressed size
+        archive.extend_from_slice(&size.to_le_bytes()); // uncompressed size
+        archive.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+        archive.extend_from_slice(&0u16.to_le_bytes()); // extra length
+        archive.extend_from_slice(name_bytes);
+        archive.extend_from_slice(bytes);
+
+        // Central directory record.
+        cd.extend_from_slice(b"PK\x01\x02");
+        cd.extend_from_slice(&20u16.to_le_bytes()); // version made by (DOS)
+        cd.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        cd.extend_from_slice(&0u16.to_le_bytes()); // flags
+        cd.extend_from_slice(&0u16.to_le_bytes()); // method
+        cd.extend_from_slice(&0u16.to_le_bytes()); // mod time
+        cd.extend_from_slice(&0u16.to_le_bytes()); // mod date
+        cd.extend_from_slice(&crc.to_le_bytes());
+        cd.extend_from_slice(&size.to_le_bytes()); // compressed size
+        cd.extend_from_slice(&size.to_le_bytes()); // uncompressed size
+        cd.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+        cd.extend_from_slice(&0u16.to_le_bytes()); // extra length
+        cd.extend_from_slice(&0u16.to_le_bytes()); // comment length
+        cd.extend_from_slice(&0u16.to_le_bytes()); // disk number
+        cd.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
+        cd.extend_from_slice(&0u32.to_le_bytes()); // external attrs
+        cd.extend_from_slice(&local_offset.to_le_bytes());
+        cd.extend_from_slice(name_bytes);
+    }
+    let cd_offset = archive.len() as u32;
+    archive.extend_from_slice(&cd);
+
+    // End of central directory record.
+    let count = entries.len() as u16;
+    archive.extend_from_slice(b"PK\x05\x06");
+    archive.extend_from_slice(&0u16.to_le_bytes()); // disk number
+    archive.extend_from_slice(&0u16.to_le_bytes()); // central directory start disk
+    archive.extend_from_slice(&count.to_le_bytes()); // entries on this disk
+    archive.extend_from_slice(&count.to_le_bytes()); // total entries
+    archive.extend_from_slice(&(cd.len() as u32).to_le_bytes());
+    archive.extend_from_slice(&cd_offset.to_le_bytes());
+    archive.extend_from_slice(&0u16.to_le_bytes()); // comment length
+    archive
+}
+
+#[test]
+fn import_cmd_zip_source_stages_project_and_lists_assets() {
+    let dir = TempDir::new("import-zip");
+    let banner_png = make_test_png(16, 10, [40, 80, 120]);
+    let index_html = br#"<!doctype html><html lang="en"><head><title>Zip Import</title></head><body><header><nav aria-label="Primary"><ul><li><a href="index.html">Home</a></li></ul></nav></header><main><h1>Zip Import</h1><p>Fixture.</p><img src="images/banner.png" alt="Banner"></main></body></html>"#.to_vec();
+    let zip_path = dir.path().join("site.zip");
+    fs::write(
+        &zip_path,
+        build_stored_zip(&[
+            ("index.html".to_string(), index_html),
+            ("images/banner.png".to_string(), banner_png),
+        ]),
+    )
+    .expect("write zip");
+
+    let dest = dir.path().join("project");
+    assert!(
+        crate::import_cmd::cmd_import(&zip_path, Some(&dest), false, false)
+            .expect("cmd_import on ZIP succeeds"),
+        "zip import must report ok"
+    );
+    assert!(dest.join("site.ir.json").is_file());
+    assert!(dest.join("import-report.json").is_file());
+    let manifest: Value = serde_json::from_str(
+        &fs::read_to_string(dest.join("assets-manifest.json")).expect("read manifest"),
+    )
+    .expect("parse manifest");
+    assert_eq!(manifest["entries"].as_array().expect("entries").len(), 1);
+    let doc: SiteDocument = serde_json::from_str(
+        &fs::read_to_string(dest.join("site.ir.json")).expect("read ir"),
+    )
+    .expect("parse site.ir.json");
+    assert_eq!(doc.pages.len(), 1);
+    assert_eq!(doc.media.len(), 1);
+}
+
+#[test]
+fn import_cmd_dry_run_reports_without_writing_dest() {
+    let dir = TempDir::new("import-dry-run");
+    let src_dir = importable_source_dir(dir.path(), "src", "Banner");
+    let dest = dir.path().join("project");
+    assert!(
+        crate::import_cmd::cmd_import(&src_dir, Some(&dest), true, false)
+            .expect("dry-run with dest succeeds"),
+        "dry-run must report ok"
+    );
+    assert!(!dest.exists(), "--dry-run must not create the destination");
+    assert!(
+        crate::import_cmd::cmd_import(&src_dir, None, true, false)
+            .expect("dry-run without dest succeeds"),
+        "dry-run must not require a destination"
+    );
+    assert!(!dest.exists());
+}
+
+#[test]
+fn import_cmd_bad_source_returns_false_without_writing_dest() {
+    let dir = TempDir::new("import-bad-source");
+    let missing = dir.path().join("missing.zip");
+    let dest = dir.path().join("project");
+    let ok = crate::import_cmd::cmd_import(&missing, Some(&dest), false, false)
+        .expect("bad source yields Ok(false), not Err");
+    assert!(!ok, "missing source must not import");
+    assert!(!dest.exists(), "failed import must not create the destination");
+}
+
+/// Child-process helper for [`import_cmd_json_payload_reports_ok_and_routes`]:
+/// runs the import with `--json` output only when the parent process sets
+/// `SWS_CLI_TEST_IMPORT_SRC`; the pretty-printed report goes to stdout.
+#[test]
+fn import_cmd_json_report_child() {
+    let Ok(source) = std::env::var("SWS_CLI_TEST_IMPORT_SRC") else {
+        return; // Only meaningful as a child of the JSON wiring test.
+    };
+    let dir = TempDir::new("import-json-child");
+    let dest = dir.path().join("project");
+    assert!(
+        crate::import_cmd::cmd_import(Path::new(&source), Some(&dest), false, true)
+            .expect("child json import succeeds")
+    );
+}
+
+#[test]
+fn import_cmd_json_payload_reports_ok_and_routes() {
+    let dir = TempDir::new("import-json");
+    let src_dir = importable_source_dir(dir.path(), "src", "Banner");
+    let exe = std::env::current_exe().expect("current test executable");
+    let output = std::process::Command::new(exe)
+        .arg("--exact")
+        .arg("tests::import_cmd_json_report_child")
+        .arg("--nocapture")
+        .env("SWS_CLI_TEST_IMPORT_SRC", &src_dir)
+        .output()
+        .expect("spawn child test process");
+    assert!(
+        output.status.success(),
+        "child import failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).expect("child stdout utf8");
+    let start = stdout.find('{').expect("json payload start");
+    let end = stdout.rfind('}').expect("json payload end") + 1;
+    let payload: Value = serde_json::from_str(&stdout[start..end]).expect("parse --json payload");
+    assert_eq!(payload["ok"], json!(true));
+    assert_eq!(payload["source_kind"], json!("folder"));
+    assert_eq!(payload["blocking_errors"], json!(0));
+    let routes = payload["routes"].as_array().expect("routes array");
+    assert!(!routes.is_empty(), "imported site must report at least one route");
+    assert!(routes[0]["route"].as_str().is_some());
+    assert!(routes[0]["source_path"].as_str().is_some());
+    assert!(payload["staged"].is_object(), "staged project summary must be present");
 }
