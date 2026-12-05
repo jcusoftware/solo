@@ -183,6 +183,31 @@ try {
     'demo seo projection includes /menu -> /#menu redirect',
   );
 
+  const formsProj = engine.getForms();
+  assert.equal(formsProj.max_fields, 32);
+  assert.equal(formsProj.max_body_bytes, 16384);
+  engine.dispatchBatch({
+    version: 1,
+    commands: [
+      {
+        op: 'upsert_form_schema',
+        form: {
+          id: 'catering',
+          action: '/api/forms/catering',
+          method: 'POST',
+          turnstile_action: 'catering',
+          fields: [
+            { name: 'email', label: 'Email', kind: 'email', required: true },
+            { name: 'source_route', label: '', kind: 'route', required: false },
+          ],
+        },
+      },
+    ],
+  });
+  assert.equal(engine.getForms().forms.catering.action, '/api/forms/catering');
+  engine.undo();
+  assert.equal(engine.getForms().forms.catering, undefined);
+
   engine.close();
   assert.equal(engine.isClosed, true);
   assert.throws(() => engine.getStateSummary(), /session_closed/);
@@ -206,6 +231,9 @@ try {
 
   const portSeo = await portClient.getSeo();
   assert.equal(portSeo.pages.length, seoProj.pages.length);
+
+  const portForms = await portClient.getForms();
+  assert.equal(portForms.max_body_bytes, 16384);
 
   await assert.rejects(
     () => portClient.dispatchBatch({ version: 1, commands: [] }),

@@ -124,6 +124,19 @@ export class StudioEngine {
     return JSON.parse(this.#handle.get_seo());
   }
 
+  getForms() {
+    if (typeof this.#handle.get_forms !== 'function') {
+      return {
+        forms: {},
+        placements: [],
+        max_fields: 32,
+        max_body_bytes: 16384,
+        max_field_chars: 8000,
+      };
+    }
+    return JSON.parse(this.#handle.get_forms());
+  }
+
   listStarters() {
     if (typeof this.#handle.get_starters !== 'function') {
       return [];

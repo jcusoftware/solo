@@ -12,6 +12,7 @@ import {
 } from '../../../packages/@solo-website-system/studio-client/src/index.mjs';
 import {
   DiagnosticsPanel,
+  FormBuilderPanel,
   LayerTree,
   MediaLibraryPanel,
   PagesNavPanel,
@@ -139,6 +140,13 @@ export function createBuilderStore({
     },
     pages: [],
   });
+  const formsState = signal({
+    forms: {},
+    placements: [],
+    max_fields: 32,
+    max_body_bytes: 16384,
+    max_field_chars: 8000,
+  });
   const viewportPreset = signal('desktop');
   const data = signal({});
   const persistence = signal(persistenceMachine.snapshot());
@@ -193,6 +201,7 @@ export function createBuilderStore({
     starters.value = typeof engine.listStarters === 'function' ? engine.listStarters() : [];
     mediaState.value = typeof engine.getMedia === 'function' ? engine.getMedia() : mediaState.value;
     seoState.value = typeof engine.getSeo === 'function' ? engine.getSeo() : seoState.value;
+    formsState.value = typeof engine.getForms === 'function' ? engine.getForms() : formsState.value;
     data.value = engine.getData();
   }
 
@@ -732,6 +741,93 @@ export function createBuilderStore({
     return applyPostMutation(res, 'Saved site SEO settings');
   }
 
+  function makeUniqueDomId(baseId) {
+    const usedIds = new Set();
+    const walk = (nodes) => {
+      for (const n of nodes || []) {
+        if (n.id) usedIds.add(n.id);
+        walk(n.children);
+      }
+    };
+    walk(outline.value?.nodes);
+    if (!usedIds.has(baseId)) return baseId;
+    let idx = 2;
+    while (usedIds.has(`${baseId}-${idx}`)) idx += 1;
+    return `${baseId}-${idx}`;
+  }
+
+  async function upsertFormSchema(form) {
+    if (!engine || !form) return null;
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: `Save form ${form.id}`,
+      commands: [{ op: 'upsert_form_schema', form }],
+    });
+    return applyPostMutation(res, `Saved form ${form.id}`);
+  }
+
+  async function removeFormSchema(id) {
+    if (!engine || !id) return null;
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: `Delete form ${id}`,
+      commands: [{ op: 'remove_form_schema', id }],
+    });
+    return applyPostMutation(res, `Removed form ${id}`);
+  }
+
+  async function insertFormBlock(formId) {
+    if (!engine || !formId) return null;
+    const clean = formId.replace(/[^a-z0-9_-]/g, '-');
+    const secDomId = makeUniqueDomId(`form-${clean}`);
+    const headingDomId = `${secDomId}-heading`;
+    const formDomId = makeUniqueDomId(`${clean}-form`);
+    const secUid = nextFreeUid(`sec-form-${clean}`.slice(0, 28));
+    const headingUid = `${secUid}-h`.slice(0, 64);
+    const headingTextUid = `${secUid}-ht`.slice(0, 64);
+    const formUid = `${secUid}-f`.slice(0, 64);
+    const title = formId === 'newsletter'
+      ? 'Newsletter'
+      : formId.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    const container = findMainContainer();
+    const res = engine.dispatchBatch({
+      version: 1,
+      label: `Insert form ${formId}`,
+      commands: [
+        {
+          op: 'insert_node',
+          container,
+          node: {
+            uid: secUid,
+            type: 'element',
+            tag: 'section',
+            id: secDomId,
+            classes: ['card'],
+            attrs: { 'aria-labelledby': headingDomId },
+            children: [
+              {
+                uid: headingUid,
+                type: 'element',
+                tag: 'h2',
+                id: headingDomId,
+                children: [{ uid: headingTextUid, type: 'text', value: title }],
+              },
+              {
+                uid: formUid,
+                type: 'element',
+                tag: 'form',
+                id: formDomId,
+                attrs: { 'data-form-id': formId },
+                children: [],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    return applyPostMutation(res, `Inserted form block ${formId}`);
+  }
+
   async function moveNodeByOffset(uid, targetIndex) {
     if (!engine) return;
     const sel = engine.select(uid);
@@ -820,6 +916,7 @@ export function createBuilderStore({
     starters,
     mediaState,
     seoState,
+    formsState,
     viewportPreset,
     data,
     persistence,
@@ -853,6 +950,9 @@ export function createBuilderStore({
     removeNavLink,
     setPageSeo,
     setSiteSeo,
+    upsertFormSchema,
+    removeFormSchema,
+    insertFormBlock,
     moveNodeByOffset,
     setSelectedText,
     setSelectedClasses,
@@ -1088,6 +1188,7 @@ export function BuilderApp({ store }) {
             { id: 'design', label: 'Design' },
             { id: 'pages', label: 'Pages' },
             { id: 'seo', label: 'SEO' },
+            { id: 'forms', label: 'Forms' },
             { id: 'media', label: 'Media' },
             { id: 'node', label: 'Node' },
             { id: 'diagnostics', label: `Checks (${diagTotal})` },
@@ -1167,6 +1268,17 @@ export function BuilderApp({ store }) {
                         onSetPageSeo: (payload) => store.setPageSeo(payload),
                         onSetSiteSeo: (seo) => store.setSiteSeo(seo),
                       })
+                    : store.activeTab.value === 'forms'
+                      ? h(FormBuilderPanel, {
+                          forms: store.formsState.value?.forms || {},
+                          placements: store.formsState.value?.placements || [],
+                          maxFields: store.formsState.value?.max_fields || 32,
+                          maxBodyBytes: store.formsState.value?.max_body_bytes || 16384,
+                          diagnostics: store.compilerDiagnostics.value,
+                          onUpsertForm: (form) => store.upsertFormSchema(form),
+                          onRemoveForm: (id) => store.removeFormSchema(id),
+                          onInsertFormBlock: (formId) => store.insertFormBlock(formId),
+                        })
                     : store.activeTab.value === 'media'
                 ? h(MediaLibraryPanel, {
                     media: store.mediaState.value?.media || {},

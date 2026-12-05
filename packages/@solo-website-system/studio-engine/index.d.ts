@@ -3,6 +3,7 @@ import type {
   CommandBatch,
   ContainerRef,
   DesignTokens,
+  FormSchema,
   MediaAsset,
   PageOpenGraph,
   RoutePattern,
@@ -156,6 +157,20 @@ export interface PageSeoSummary {
 export interface SeoProjection {
   seo: SeoMeta;
   pages: PageSeoSummary[];
+}
+
+export interface FormBlockPlacement {
+  page_id: string;
+  uid: string;
+  form_id: string;
+}
+
+export interface FormsProjection {
+  forms: Record<string, FormSchema>;
+  placements: FormBlockPlacement[];
+  max_fields: number;
+  max_body_bytes: number;
+  max_field_chars: number;
 }
 
 export interface TokensProjection {
@@ -340,6 +355,7 @@ export interface WasmEditingSessionHandle {
   get_bundled_fonts?(): string;
   get_media?(): string;
   get_seo?(): string;
+  get_forms?(): string;
   get_starters?(): string;
   get_starter_ir?(id: string): string;
   get_diagnostics(): string;
@@ -399,6 +415,7 @@ export declare class StudioEngine {
   getBundledFonts(): BundledFontFamily[];
   getMedia(): MediaProjection;
   getSeo(): SeoProjection;
+  getForms(): FormsProjection;
   listStarters(): StarterMeta[];
   getStarterIr(id: string): string;
   getDiagnostics(): DiagnosticsProjection;
@@ -433,6 +450,7 @@ export interface PortStudioEngine {
   getBundledFonts(): Promise<BundledFontFamily[]>;
   getMedia(): Promise<MediaProjection>;
   getSeo(): Promise<SeoProjection>;
+  getForms(): Promise<FormsProjection>;
   listStarters(): Promise<StarterMeta[]>;
   getStarterIr(id: string): Promise<string>;
   getDiagnostics(): Promise<DiagnosticsProjection>;
