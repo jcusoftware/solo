@@ -23,6 +23,18 @@ function mergeOverrides(base, next) {
   return out;
 }
 
+function uint8ArrayToBase64(bytes) {
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(bytes).toString('base64');
+  }
+  const CHUNK = 0x8000;
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(bin);
+}
+
 export class StudioEngine {
   #handle;
   #upgradeReport;
@@ -59,6 +71,59 @@ export class StudioEngine {
     }
     const handle = new wasm.WasmEditingSession(irJson);
     return new StudioEngine(handle, null);
+  }
+
+  /**
+   * Import a static site folder payload into editable Solo IR via Rust/Wasm (#87).
+   */
+  static importStaticFiles(wasm, { sourceName = 'static-site', files = [] } = {}) {
+    if (!wasm || typeof wasm.import_static_files !== 'function') {
+      throw new TypeError('StudioEngine.importStaticFiles requires a sws-wasm module with import_static_files');
+    }
+    const normalized = Array.from(files, (entry) => {
+      if (!entry || typeof entry.path !== 'string') {
+        throw new TypeError('Each imported file must include a string path');
+      }
+      if (typeof entry.bytes_base64 === 'string') {
+        return { path: entry.path, bytes_base64: entry.bytes_base64 };
+      }
+      let bytes;
+      if (entry.bytes instanceof Uint8Array) {
+        bytes = entry.bytes;
+      } else if (entry.bytes instanceof ArrayBuffer) {
+        bytes = new Uint8Array(entry.bytes);
+      } else if (typeof entry.bytes === 'string') {
+        bytes = new TextEncoder().encode(entry.bytes);
+      } else if (ArrayBuffer.isView(entry.bytes)) {
+        bytes = new Uint8Array(entry.bytes.buffer, entry.bytes.byteOffset, entry.bytes.byteLength);
+      } else {
+        throw new TypeError(`Unsupported file bytes for '${entry.path}'`);
+      }
+      return { path: entry.path, bytes_base64: uint8ArrayToBase64(bytes) };
+    });
+    return JSON.parse(
+      wasm.import_static_files(JSON.stringify({ source_name: sourceName, files: normalized })),
+    );
+  }
+
+  /**
+   * Import a bounded static site ZIP archive into editable Solo IR via Rust/Wasm (#86, #87).
+   */
+  static importStaticZip(wasm, sourceName, zipBytes) {
+    if (!wasm || typeof wasm.import_static_zip !== 'function') {
+      throw new TypeError('StudioEngine.importStaticZip requires a sws-wasm module with import_static_zip');
+    }
+    const bytes = zipBytes instanceof Uint8Array
+      ? zipBytes
+      : zipBytes instanceof ArrayBuffer
+        ? new Uint8Array(zipBytes)
+        : ArrayBuffer.isView(zipBytes)
+          ? new Uint8Array(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength)
+          : null;
+    if (!bytes) {
+      throw new TypeError('StudioEngine.importStaticZip requires a Uint8Array or ArrayBuffer');
+    }
+    return JSON.parse(wasm.import_static_zip(sourceName || 'archive.zip', bytes));
   }
 
   get upgradeReport() {

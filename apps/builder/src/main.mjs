@@ -9,7 +9,15 @@ const store = createBuilderStore({ wasmUrl, canvasOrigin });
 
 window.__swsBuilder = {
   loadIrJson: (irJson, opts) => store.loadIrJson(irJson, opts),
-  saveViaAdapter: (fallbackSave) => store.saveLocal({ savePicker: null, fallbackSave }),
+  openLocalProject: (text, opts) => store.openLocalProject(text, opts),
+  saveViaAdapter: (fallbackSave) => store.saveLocalProject({ savePicker: null, fallbackSave }),
+  saveLocalProject: (fallbackSave) => store.saveLocalProject({ savePicker: null, fallbackSave }),
+  importStaticFiles: (payload) => store.importStaticFiles(payload),
+  importStaticZip: (sourceName, zipBytes) => store.importStaticZip(sourceName, zipBytes),
+  acceptImportDraft: (opts) => store.acceptImportDraft(opts),
+  closeImportModal: () => {
+    store.importModalOpen.value = false;
+  },
   exportIr: () => store.exportIr(),
   compileProduction: () => store.compileStaticSite(),
   getState: () => ({
@@ -26,6 +34,8 @@ window.__swsBuilder = {
     compilerDiagnostics: store.compilerDiagnostics.value,
     pluginDiagnostics: store.pluginDiagnostics.value,
     packDescriptors: store.packDescriptors.value,
+    importReview: store.importReview.value,
+    importedAssetCount: store.importedAssets.value.size,
   }),
 };
 

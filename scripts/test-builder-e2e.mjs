@@ -93,6 +93,8 @@ try {
     [
       '--target',
       'web',
+      '--remove-name-section',
+      '--remove-producers-section',
       '--out-dir',
       wasmOutDir,
       path.join(repoRoot, 'target/wasm32-unknown-unknown/release/sws_wasm.wasm'),

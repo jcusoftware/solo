@@ -38,10 +38,14 @@ function buildReleaseAssets() {
   const wasmFile = path.join(targetDir, 'wasm32-unknown-unknown/release/sws_wasm.wasm');
   const pkgDir = path.join(targetDir, 'canvas-bench-wasm');
   fs.rmSync(pkgDir, { recursive: true, force: true });
-  execFileSync('wasm-bindgen', ['--out-dir', pkgDir, '--target', 'web', wasmFile], {
-    cwd: repoRoot,
-    stdio: 'inherit',
-  });
+  execFileSync(
+    'wasm-bindgen',
+    ['--out-dir', pkgDir, '--target', 'web', '--remove-name-section', '--remove-producers-section', wasmFile],
+    {
+      cwd: repoRoot,
+      stdio: 'inherit',
+    },
+  );
   const wasmBytes = fs.readFileSync(path.join(pkgDir, 'sws_wasm_bg.wasm'));
   const wasmGzipBytes = zlib.gzipSync(wasmBytes, { level: 9 }).length;
   return { soloBin, pkgDir, wasmRawBytes: wasmBytes.length, wasmGzipBytes };

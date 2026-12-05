@@ -27,6 +27,55 @@ pub fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
+/// Decode standard Base64 (ignoring ASCII whitespace, supporting `=` padding).
+pub fn base64_decode(input: &str) -> Result<Vec<u8>, &'static str> {
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if !clean.len().is_multiple_of(4) {
+        return Err("invalid base64 length");
+    }
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for chunk in clean.chunks_exact(4) {
+        let mut vals = [0u8; 4];
+        let mut pad = 0usize;
+        for (idx, &b) in chunk.iter().enumerate() {
+            if b == b'=' {
+                if idx < 2 || (idx == 2 && chunk[3] != b'=') {
+                    return Err("invalid base64 padding");
+                }
+                pad += 1;
+                vals[idx] = 0;
+            } else {
+                if pad > 0 {
+                    return Err("invalid base64 data after padding");
+                }
+                vals[idx] = match b {
+                    b'A'..=b'Z' => b - b'A',
+                    b'a'..=b'z' => b - b'a' + 26,
+                    b'0'..=b'9' => b - b'0' + 52,
+                    b'+' => 62,
+                    b'/' => 63,
+                    _ => return Err("invalid base64 character"),
+                };
+            }
+        }
+        let n = (u32::from(vals[0]) << 18)
+            | (u32::from(vals[1]) << 12)
+            | (u32::from(vals[2]) << 6)
+            | u32::from(vals[3]);
+        out.push(((n >> 16) & 0xFF) as u8);
+        if pad < 2 {
+            out.push(((n >> 8) & 0xFF) as u8);
+        }
+        if pad < 1 {
+            out.push((n & 0xFF) as u8);
+        }
+    }
+    Ok(out)
+}
+
 /// Compute standard IEEE 802.3 CRC-32 (used by ZIP archives).
 #[must_use]
 pub fn ieee_crc32(data: &[u8]) -> u32 {

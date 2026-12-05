@@ -375,6 +375,96 @@ export interface WasmEditingSessionHandle {
 export interface SwsWasmModule {
   WasmEditingSession: new (irJson: string) => WasmEditingSessionHandle;
   upgrade_stable_ids(irJson: string): string;
+  import_static_files?(payloadJson: string): string;
+  import_static_zip?(sourceName: string, zipBytes: Uint8Array): string;
+}
+
+export interface ImportDiagnostic {
+  severity: 'error' | 'warning' | 'info';
+  code: string;
+  path: string;
+  route?: string | null;
+  message: string;
+}
+
+export interface ImportRouteSummary {
+  source_path: string;
+  page_id: string;
+  route: string;
+  is_not_found: boolean;
+  url_changed: boolean;
+  title: string;
+  blocking_errors: number;
+  warnings: number;
+}
+
+export interface ImportUrlRewrite {
+  source_page: string;
+  original_href: string;
+  rewritten_href: string;
+  target_route: string;
+}
+
+export interface ImportAssetManifestEntry {
+  id: string;
+  src: string;
+  file: string;
+  content_type: string;
+  sha256: string;
+  bytes: number;
+  width: number;
+  height: number;
+  source_paths: string[];
+}
+
+export interface ImportAssetManifest {
+  format: string;
+  total_bytes: number;
+  entries: ImportAssetManifestEntry[];
+}
+
+export interface ImportAssetPayload {
+  id: string;
+  src: string;
+  file: string;
+  content_type: string;
+  sha256: string;
+  bytes: number;
+  width: number;
+  height: number;
+  source_paths: string[];
+  bytes_base64: string;
+}
+
+export interface ImportReferencePreview {
+  source_path: string;
+  route: string;
+  srcdoc_html: string;
+  css_bytes_used: number;
+  css_truncated: boolean;
+  omitted_items: string[];
+}
+
+export interface ImportStaticResult {
+  source_kind: 'folder' | 'zip';
+  source_name: string;
+  ok: boolean;
+  blocking_errors: number;
+  warning_count: number;
+  info_count: number;
+  ir_json: string | null;
+  routes: ImportRouteSummary[];
+  url_rewrites: ImportUrlRewrite[];
+  asset_manifest: ImportAssetManifest;
+  assets: ImportAssetPayload[];
+  diagnostics: ImportDiagnostic[];
+  reference_previews: ImportReferencePreview[];
+}
+
+export interface ImportStaticFileInput {
+  path: string;
+  bytes?: Uint8Array | ArrayBuffer | ArrayBufferView | string;
+  bytes_base64?: string;
 }
 
 export interface OpenOptions {
@@ -405,6 +495,17 @@ export declare class StudioEngine {
     irJson: string,
     options?: OpenOptions,
   ): StudioEngine;
+
+  static importStaticFiles(
+    wasm: SwsWasmModule,
+    opts?: { sourceName?: string; files?: ImportStaticFileInput[] },
+  ): ImportStaticResult;
+
+  static importStaticZip(
+    wasm: SwsWasmModule,
+    sourceName: string,
+    zipBytes: Uint8Array | ArrayBuffer | ArrayBufferView,
+  ): ImportStaticResult;
 
   getStateSummary(): StateSummary;
   getOutline(pageId?: string | null): OutlineProjection;

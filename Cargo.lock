@@ -1685,6 +1685,7 @@ dependencies = [
  "serde_json",
  "sws-compiler",
  "sws-css",
+ "sws-import",
  "sws-ir",
  "sws-pack-hospitality",
  "sws-plugin",

@@ -269,6 +269,11 @@ body {
   color: #0f172a;
 }
 
+.sws-dialog-wide {
+  max-width: 980px;
+  width: 95%;
+}
+
 .sws-dialog-title {
   margin-top: 0;
   font-size: 1.05rem;

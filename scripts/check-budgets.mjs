@@ -107,7 +107,15 @@ async function main() {
     const coreOut = path.join(tmpDir, 'core');
     execFileSync(
       'wasm-bindgen',
-      ['--target', 'web', '--out-dir', coreOut, path.join(repoRoot, 'target/wasm32-unknown-unknown/release/sws_wasm.wasm')],
+      [
+        '--target',
+        'web',
+        '--remove-name-section',
+        '--remove-producers-section',
+        '--out-dir',
+        coreOut,
+        path.join(repoRoot, 'target/wasm32-unknown-unknown/release/sws_wasm.wasm'),
+      ],
       { cwd: repoRoot, stdio: 'inherit' },
     );
     await measureWasmCompile('sws-wasm (default)', path.join(coreOut, 'sws_wasm_bg.wasm'), BUDGETS.BROWSER_WASM_GZIP_BYTES);
@@ -120,7 +128,15 @@ async function main() {
     const packOut = path.join(tmpDir, 'pack');
     execFileSync(
       'wasm-bindgen',
-      ['--target', 'web', '--out-dir', packOut, path.join(repoRoot, 'target/wasm32-unknown-unknown/release/sws_wasm.wasm')],
+      [
+        '--target',
+        'web',
+        '--remove-name-section',
+        '--remove-producers-section',
+        '--out-dir',
+        packOut,
+        path.join(repoRoot, 'target/wasm32-unknown-unknown/release/sws_wasm.wasm'),
+      ],
       { cwd: repoRoot, stdio: 'inherit' },
     );
     await measureWasmCompile('sws-wasm (pack-hospitality)', path.join(packOut, 'sws_wasm_bg.wasm'), BUDGETS.BROWSER_WASM_GZIP_BYTES);

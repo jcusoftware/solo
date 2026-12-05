@@ -110,6 +110,32 @@ export declare class StudioApiClient {
   }>;
 }
 
+export declare const LOCAL_PROJECT_FORMAT = 'sws-local-project-v1';
+
+export interface LocalProjectBundle {
+  format: string;
+  irJson: string;
+  assetManifest: Record<string, unknown> | null;
+  assets: Array<Record<string, unknown>>;
+}
+
+export declare function serializeLocalProject(opts: {
+  irJson: string | Record<string, unknown>;
+  assetManifest?: Record<string, unknown> | null;
+  assets?: Array<Record<string, unknown>>;
+}): string;
+
+export declare function parseLocalProject(text: string): Promise<LocalProjectBundle>;
+
+export declare function saveProjectDirectory(opts: {
+  irJson: string | Record<string, unknown>;
+  assetManifest?: Record<string, unknown> | null;
+  assets?: Array<Record<string, unknown>>;
+  suggestedName?: string;
+  directoryPicker?: (() => Promise<FileSystemDirectoryHandle>) | null;
+  fallbackSave?: ((bundleJson: string, suggestedName: string) => Promise<string | void> | string | void) | null;
+}): Promise<{ ok: true; mode: 'directory' | 'bundle'; fileName: string }>;
+
 export declare class LocalFileAdapter {
   constructor(opts: { stateMachine: PersistenceStateMachine });
   readonly fileName: string | null;

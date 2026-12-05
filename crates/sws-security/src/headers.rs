@@ -155,6 +155,27 @@ pub const CANVAS_HEADERS: &[(&str, &str)] = &[
     ),
 ];
 
+/// The `import-reference` profile: inert Original Reference sandbox iframe (#87).
+/// Golden copy: `crates/sws-security/profiles/import-reference.headers`.
+pub const IMPORT_REFERENCE_HEADERS: &[(&str, &str)] = &[
+    (
+        "Strict-Transport-Security",
+        "max-age=63072000; includeSubDomains; preload",
+    ),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+    (
+        "Permissions-Policy",
+        "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), browsing-topics=()",
+    ),
+    ("Cross-Origin-Opener-Policy", "same-origin"),
+    ("X-Robots-Tag", "noindex, nofollow"),
+    (
+        "Content-Security-Policy",
+        "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    ),
+];
+
 /// Cache policy applied to Worker API responses (never forced onto static asset passthroughs).
 pub const API_CACHE_CONTROL: &str = "no-store";
 
@@ -171,15 +192,17 @@ pub enum HeaderProfile {
     StudioForm,
     Preview,
     Canvas,
+    ImportReference,
 }
 
 impl HeaderProfile {
-    pub const ALL: [HeaderProfile; 5] = [
+    pub const ALL: [HeaderProfile; 6] = [
         Self::Site,
         Self::Studio,
         Self::StudioForm,
         Self::Preview,
         Self::Canvas,
+        Self::ImportReference,
     ];
 
     pub fn name(self) -> &'static str {
@@ -189,11 +212,12 @@ impl HeaderProfile {
             Self::StudioForm => "studio-form",
             Self::Preview => "preview",
             Self::Canvas => "canvas",
+            Self::ImportReference => "import-reference",
         }
     }
 
-    /// The profile's static header set. For `preview` and `canvas` this is the
-    /// fail-closed form (`frame-ancestors 'none'`).
+    /// The profile's static header set. For `preview`, `canvas`, and
+    /// `import-reference` this is the fail-closed form (`frame-ancestors 'none'`).
     pub fn headers(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Self::Site => SECURITY_HEADERS,
@@ -201,16 +225,19 @@ impl HeaderProfile {
             Self::StudioForm => STUDIO_FORM_HEADERS,
             Self::Preview => PREVIEW_HEADERS,
             Self::Canvas => CANVAS_HEADERS,
+            Self::ImportReference => IMPORT_REFERENCE_HEADERS,
         }
     }
 
-    /// The header set to emit. `preview` and `canvas` allow framing by
-    /// `studio_origin` when [`frame_origin`] accepts it and stay
+    /// The header set to emit. `preview`, `canvas`, and `import-reference` allow
+    /// framing by `studio_origin` when [`frame_origin`] accepts it and stay
     /// `frame-ancestors 'none'` otherwise; `site`, `studio` and `studio-form`
     /// ignore it.
     pub fn resolve(self, studio_origin: Option<&str>) -> Vec<(String, String)> {
         let ancestor = match self {
-            Self::Preview | Self::Canvas => studio_origin.and_then(frame_origin),
+            Self::Preview | Self::Canvas | Self::ImportReference => {
+                studio_origin.and_then(frame_origin)
+            }
             Self::Site | Self::Studio | Self::StudioForm => None,
         };
         self.headers()
@@ -543,6 +570,9 @@ mod tests {
             HeaderProfile::StudioForm => Some(include_str!("../profiles/studio-form.headers")),
             HeaderProfile::Preview => Some(include_str!("../profiles/preview.headers")),
             HeaderProfile::Canvas => Some(include_str!("../profiles/canvas.headers")),
+            HeaderProfile::ImportReference => {
+                Some(include_str!("../profiles/import-reference.headers"))
+            }
         }
     }
 
@@ -570,7 +600,14 @@ mod tests {
         let names: Vec<_> = HeaderProfile::ALL.iter().map(|p| p.name()).collect();
         assert_eq!(
             names,
-            ["site", "studio", "studio-form", "preview", "canvas"]
+            [
+                "site",
+                "studio",
+                "studio-form",
+                "preview",
+                "canvas",
+                "import-reference"
+            ]
         );
         for p in HeaderProfile::ALL {
             let h = p.headers();
@@ -721,6 +758,16 @@ mod tests {
                 }
             }
         }
+        let imp_ref = owned(HeaderProfile::ImportReference.headers());
+        let imp_csp = csp(&imp_ref);
+        assert!(imp_csp.contains("script-src 'none'"));
+        assert!(imp_csp.contains("img-src data:"));
+        assert!(imp_csp.contains("style-src 'unsafe-inline'"));
+        assert!(imp_csp.contains("form-action 'none'"));
+        assert_eq!(
+            csp(&HeaderProfile::ImportReference.resolve(Some("https://Studio.Example:443"))),
+            imp_csp.replace(FRAME_ANCESTORS_NONE, "frame-ancestors https://studio.example")
+        );
     }
 
     #[test]

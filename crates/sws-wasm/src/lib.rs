@@ -40,9 +40,14 @@ pub mod session;
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sws_compiler::{CompileOptions, CompilerDiagnostic, DiagnosticLevel};
 use sws_css::{Stylesheet, parse_stylesheet};
+use sws_import::{
+    AssetManifest, ImportDiagnostic, ImportFileEntry, ImportLimits, ImportResult,
+    ImportRouteEntry, ImportSourceKind, ReferencePreview, UrlRewrite, import_entries,
+    import_zip_bytes, util::{base64_decode, base64_encode},
+};
 use sws_ir::{validate_ir, IrValidationError, SiteDocument};
 use wasm_bindgen::prelude::*;
 
@@ -291,6 +296,146 @@ pub fn get_starter_ir(id: &str) -> Result<String, JsValue> {
     let doc = sws_compiler::starters::starter_document(id)
         .ok_or_else(|| JsValue::from_str(&format!("unknown_starter: '{id}'")))?;
     serde_json::to_string_pretty(&doc).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportFilesPayload {
+    source_name: String,
+    files: Vec<ImportFilePayloadEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportFilePayloadEntry {
+    path: String,
+    bytes_base64: String,
+}
+
+#[derive(Debug, Serialize)]
+struct WasmImportedAsset {
+    id: String,
+    src: String,
+    file: String,
+    content_type: String,
+    sha256: String,
+    bytes: u64,
+    width: u32,
+    height: u32,
+    source_paths: Vec<String>,
+    bytes_base64: String,
+}
+
+#[derive(Debug, Serialize)]
+struct WasmImportOutput {
+    source_kind: ImportSourceKind,
+    source_name: String,
+    ok: bool,
+    blocking_errors: usize,
+    warning_count: usize,
+    info_count: usize,
+    ir_json: Option<String>,
+    routes: Vec<ImportRouteEntry>,
+    url_rewrites: Vec<UrlRewrite>,
+    asset_manifest: AssetManifest,
+    assets: Vec<WasmImportedAsset>,
+    diagnostics: Vec<ImportDiagnostic>,
+    reference_previews: Vec<ReferencePreview>,
+}
+
+fn serialize_import_result(result: ImportResult) -> Result<String, String> {
+    let assets = result
+        .assets
+        .into_iter()
+        .map(|a| WasmImportedAsset {
+            id: a.id,
+            src: a.src,
+            file: a.file,
+            content_type: a.content_type,
+            sha256: a.sha256,
+            bytes: a.bytes,
+            width: a.width,
+            height: a.height,
+            source_paths: a.source_paths,
+            bytes_base64: base64_encode(&a.data),
+        })
+        .collect();
+    let out = WasmImportOutput {
+        source_kind: result.source_kind,
+        source_name: result.source_name,
+        ok: result.ok,
+        blocking_errors: result.blocking_errors,
+        warning_count: result.warning_count,
+        info_count: result.info_count,
+        ir_json: result.ir_json,
+        routes: result.routes,
+        url_rewrites: result.url_rewrites,
+        asset_manifest: result.asset_manifest,
+        assets,
+        diagnostics: result.diagnostics,
+        reference_previews: result.reference_previews,
+    };
+    serde_json::to_string(&out).map_err(|e| format!("failed to serialize import output: {e}"))
+}
+
+/// Host-testable static-folder import entry point (#87).
+pub fn import_static_files_inner(payload_json: &str) -> Result<String, String> {
+    let payload: ImportFilesPayload = serde_json::from_str(payload_json)
+        .map_err(|e| format!("invalid import payload JSON: {e}"))?;
+    let limits = ImportLimits::default();
+    if payload.files.len() > limits.max_file_count {
+        let diag = ImportDiagnostic::error(
+            "file_count_exceeded",
+            &payload.source_name,
+            None,
+            format!(
+                "input contains {} files, exceeding limit of {}",
+                payload.files.len(),
+                limits.max_file_count
+            ),
+        );
+        return serialize_import_result(sws_import::error_result(
+            ImportSourceKind::Folder,
+            payload.source_name,
+            vec![diag],
+        ));
+    }
+    let mut entries = Vec::with_capacity(payload.files.len());
+    for file in payload.files {
+        let bytes = base64_decode(&file.bytes_base64)
+            .map_err(|e| format!("invalid base64 for '{}': {e}", file.path))?;
+        entries.push(ImportFileEntry {
+            path: file.path,
+            bytes,
+        });
+    }
+    let result = import_entries(
+        ImportSourceKind::Folder,
+        &payload.source_name,
+        entries,
+        &limits,
+        true,
+    );
+    serialize_import_result(result)
+}
+
+/// Host-testable bounded ZIP import entry point (#86, #87).
+pub fn import_static_zip_inner(source_name: &str, zip_bytes: &[u8]) -> Result<String, String> {
+    let limits = ImportLimits::default();
+    let result = import_zip_bytes(source_name, zip_bytes, &limits, true);
+    serialize_import_result(result)
+}
+
+/// Import a static site folder payload (JSON `{ source_name, files: [{ path, bytes_base64 }] }`).
+#[wasm_bindgen]
+pub fn import_static_files(payload_json: &str) -> Result<String, JsValue> {
+    import_static_files_inner(payload_json).map_err(|msg| JsValue::from_str(&msg))
+}
+
+/// Import a bounded static site ZIP archive (`Uint8Array`).
+#[wasm_bindgen]
+pub fn import_static_zip(source_name: &str, zip_bytes: &[u8]) -> Result<String, JsValue> {
+    import_static_zip_inner(source_name, zip_bytes).map_err(|msg| JsValue::from_str(&msg))
 }
 
 /// Opaque Rust-owned Wasm editing session (#70).
@@ -735,5 +880,97 @@ mod tests {
 
         let err = apply_command_batch_inner(&ir, &batch).unwrap_err();
         assert!(err.starts_with("not_upgraded:"), "{err}");
+    }
+
+    fn minimal_stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut central = Vec::new();
+        for (name, data) in entries {
+            let offset = out.len() as u32;
+            let crc = sws_import::util::ieee_crc32(data);
+            let name_bytes = name.as_bytes();
+            let size = data.len() as u32;
+            out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+            out.extend_from_slice(&20u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&crc.to_le_bytes());
+            out.extend_from_slice(&size.to_le_bytes());
+            out.extend_from_slice(&size.to_le_bytes());
+            out.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(name_bytes);
+            out.extend_from_slice(data);
+
+            central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+            central.extend_from_slice(&0x031eu16.to_le_bytes());
+            central.extend_from_slice(&20u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&crc.to_le_bytes());
+            central.extend_from_slice(&size.to_le_bytes());
+            central.extend_from_slice(&size.to_le_bytes());
+            central.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u32.to_le_bytes());
+            central.extend_from_slice(&offset.to_le_bytes());
+            central.extend_from_slice(name_bytes);
+        }
+        let cd_offset = out.len() as u32;
+        let cd_size = central.len() as u32;
+        out.extend_from_slice(&central);
+        let count = entries.len() as u16;
+        out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&cd_size.to_le_bytes());
+        out.extend_from_slice(&cd_offset.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out
+    }
+
+    #[test]
+    fn import_static_files_and_zip_inner_round_trip() {
+        let html = br#"<!doctype html><html lang="en"><head><title>Northwind Bakery</title></head><body><main><h1>Fresh Loaves</h1><p>Daily sourdough on Oak Ave.</p></main></body></html>"#;
+        let payload = json!({
+            "source_name": "northwind-site",
+            "files": [
+                {
+                    "path": "index.html",
+                    "bytes_base64": sws_import::util::base64_encode(html)
+                }
+            ]
+        })
+        .to_string();
+        let folder_out: Value =
+            serde_json::from_str(&import_static_files_inner(&payload).expect("folder import"))
+                .expect("folder json");
+        assert_eq!(folder_out["ok"], true);
+        let ir_json = folder_out["ir_json"].as_str().expect("ir_json");
+        assert!(ir_json.contains("Fresh Loaves"));
+        assert!(!folder_out["reference_previews"].as_array().unwrap().is_empty());
+
+        let zip = minimal_stored_zip(&[("index.html", html)]);
+        let zip_out: Value =
+            serde_json::from_str(&import_static_zip_inner("northwind-site.zip", &zip).expect("zip"))
+                .expect("zip json");
+        assert_eq!(zip_out["ok"], true);
+        assert_eq!(zip_out["ir_json"], folder_out["ir_json"]);
+
+        let bad_zip: Value = serde_json::from_str(
+            &import_static_zip_inner("broken.zip", b"not-a-zip").expect("malformed zip json"),
+        )
+        .expect("parse error payload");
+        assert_eq!(bad_zip["ok"], false);
+        assert_eq!(bad_zip["diagnostics"][0]["code"], "malformed_zip");
     }
 }
