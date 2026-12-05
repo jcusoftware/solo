@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Stripped redundant custom `name`/`producers` sections in release browser `wasm-bindgen` builds (`sws-wasm` default `413,483 B` / `pack-hospitality` `487,589 B` gzipped under the strict `600 KiB` budget).
   - Added opt-in `--check-pqc` (`checkPqcTls`) to `core/tools/check-headers.mjs` (verifies TLS 1.3 + `X25519MLKEM768` / hybrid ML-KEM key exchange on live `https://` deployments) and documented SWS's PQC posture & roadmap in `docs/ARCHITECTURE.md`.
 
+### Fixed
+
+- **Builder import previews (`#88`)**: The canvas and draft previews now resolve compiler responsive-variant URLs (`/assets/<stem>-<N>w.<ext>`) to the original imported raster bytes and drop `srcset` candidates that only exist after export resizing.
+
 ## [0.3.3] - 2026-12-05
 
 ### Added
