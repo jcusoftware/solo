@@ -55,6 +55,8 @@ solo export ./my-solo-project/site.ir.json ./export-out --static --verify
 
 `write_imported_project_atomic` stages `site.ir.json`, `assets-manifest.json`, `import-report.json`, and verified `assets/*` into a temporary sibling directory, verifies editable IR and asset SHA-256 digests, and atomically renames into place so failed imports leave zero partial output.
 
+**Adding assets after import:** `solo build`/`solo export` verify every referenced asset against `assets-manifest.json` and fail closed when the manifest exists but lacks an entry for an asset. If you add a new image to `my-solo-project/assets/` and reference it from `site.ir.json` (directly or via `solo edit apply` `upsert_media_asset`), register it in `assets-manifest.json` first — an entry with `id`, `src`, `file`, `content_type`, `sha256` (of the actual file bytes), `bytes`, `width`, `height`, `source_paths` — and bump `total_bytes` by the new file size. Imported projects always ship a manifest; projects without one keep the historical unverified (opt-in) behavior.
+
 ---
 
 ## 3. Standalone Builder Review & Inert Reference Preview (`#87`)
