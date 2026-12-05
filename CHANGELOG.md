@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-05
+
+Post-release code-review remediation of v0.4.0 "Import Static Sites" — 24 findings triaged (0 high, 6 medium, 10 low, 8 info); every actionable finding fixed with a regression test. Full findings ledger, dedup map, and won't-fix justifications in PR #204.
+
+### Fixed
+
+- **Import ingestion (`crates/sws-import`)**: ZIP local-header offsets now use `checked_add` — a crafted `local_offset` could wrap on `wasm32` and panic/abort the isolate; imported `title`/`description`/`name` meta text is capped on char boundaries; directory-index page URL changes are flagged via `url_changed`.
+- **CLI import/export (`crates/sws-cli`)**: direct (no-alt) imported assets are verified against `assets-manifest.json` and the command fails closed on manifest gaps, tampering, or traversal; `solo import` wiring covered (ZIP staging, `--dry-run`, `--json`, exit codes).
+- **Compiler (`crates/sws-compiler`)**: GIF/AVIF `og:image` no longer emits never-written responsive-variant URLs or a stray `srcset`.
+- **WASM (`crates/sws-wasm`)**: oversized base64 entries are rejected before decoding.
+- **IR (`crates/sws-ir`)**: `validate_media_asset` GIF allowlist covered positive and negative.
+- **Builder & Studio (`apps/builder`, `packages/@solo-website-system/studio-client` & `studio-engine`)**: browser imports reject oversized input before reading bytes and surface wasm errors accessibly; the import-modal state machine no longer races dismiss/accept; project save/reopen trust boundary hardened (atomic writes, abort-on-failure, manifest/`content_type`/base64 validation); pure asset-rewrite helpers extracted and unit-tested.
+- **Security (`crates/sws-security`)**: import-reference meta-CSP contract documented and pinned to the golden header profile by a parity test.
+- **Scripts & tests (`scripts`, `tests`)**: import e2e gaps closed (real file-picker wiring, oversized-archive rejection, cancel-mid-flight, delta asset-rewrite); browser-launch hangs and the budget-check stale-artifact bypass fixed.
+
+### Docs
+
+- v0.4.0 roadmap state corrected; `solo import` added to the CLI reference; ARCHITECTURE profile-table intro, the import diagnostic code (`path_case_collision`), and the PQC/HSTS wording corrected.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added
