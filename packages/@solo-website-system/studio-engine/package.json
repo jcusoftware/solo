@@ -17,13 +17,14 @@
       "import": "./src/index.mjs"
     },
     "./worker": {
-      "types": "./index.d.ts",
+      "types": "./worker.d.ts",
       "import": "./src/worker-adapter.mjs"
     }
   },
   "files": [
     "src/*.mjs",
     "index.d.ts",
+    "worker.d.ts",
     "README.md",
     "LICENSE-MIT",
     "LICENSE-APACHE"

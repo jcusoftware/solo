@@ -35,6 +35,35 @@ function uint8ArrayToBase64(bytes) {
   return btoa(bin);
 }
 
+// Browser-side mirror of the Rust `ImportLimits` defaults. Source of truth:
+// crates/sws-import/src/input.rs (`impl Default for ImportLimits`) — keep in
+// sync when the Rust defaults change. The Rust importer remains the enforcing
+// layer; these constants exist so the browser can reject oversized input
+// BEFORE reading bytes (v0.4.1 F-02). Values are byte-identical to the Rust
+// defaults (MiB/KiB computed the same way).
+export const IMPORT_LIMITS = Object.freeze({
+  /** Maximum compressed ZIP input size in bytes (20 MiB). */
+  max_archive_bytes: 20 * 1024 * 1024,
+  /** Maximum number of files accepted in a single import (500). */
+  max_file_count: 500,
+  /** Maximum relative path segment depth (12). */
+  max_path_depth: 12,
+  /** Maximum relative path byte length (256). */
+  max_path_bytes: 256,
+  /** Maximum size of any individual source file in bytes (2 MiB). */
+  max_file_bytes: 2 * 1024 * 1024,
+  /** Maximum size of an individual HTML page in bytes (1 MiB). */
+  max_html_bytes: 1024 * 1024,
+  /** Maximum aggregate local CSS size loaded for inert reference preview (256 KiB). */
+  max_css_bytes: 256 * 1024,
+  /** Maximum total expanded payload bytes across all files (50 MiB). */
+  max_total_expanded_bytes: 50 * 1024 * 1024,
+  /** Maximum ZIP uncompressed-to-compressed ratio for entries > 4 KiB (100x). */
+  max_compression_ratio: 100,
+  /** Maximum HTML pages converted into Solo pages (20; matches Solo cardless envelope). */
+  max_pages: 20,
+});
+
 export class StudioEngine {
   #handle;
   #upgradeReport;

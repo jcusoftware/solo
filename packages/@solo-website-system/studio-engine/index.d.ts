@@ -471,6 +471,27 @@ export interface OpenOptions {
   autoUpgrade?: boolean;
 }
 
+/**
+ * Browser-side mirror of the Rust `ImportLimits` defaults
+ * (crates/sws-import/src/input.rs, `impl Default for ImportLimits`). The Rust
+ * importer remains the enforcing layer; these constants let the browser reject
+ * oversized input BEFORE reading bytes.
+ */
+export interface ImportLimits {
+  readonly max_archive_bytes: number;
+  readonly max_file_count: number;
+  readonly max_path_depth: number;
+  readonly max_path_bytes: number;
+  readonly max_file_bytes: number;
+  readonly max_html_bytes: number;
+  readonly max_css_bytes: number;
+  readonly max_total_expanded_bytes: number;
+  readonly max_compression_ratio: number;
+  readonly max_pages: number;
+}
+
+export declare const IMPORT_LIMITS: ImportLimits;
+
 export interface QueueCommandOptions {
   label?: string;
   coalesceKey?: string;
@@ -539,42 +560,3 @@ export declare class StudioEngine {
   compileProduction(): CompileProductionResult;
   close(): void;
 }
-
-export interface PortStudioEngine {
-  open(irJson: string, options?: OpenOptions): Promise<{ upgradeReport: UpgradeReport | null; summary: StateSummary }>;
-  getStateSummary(): Promise<StateSummary>;
-  getOutline(pageId?: string | null): Promise<OutlineProjection>;
-  select(uid: string): Promise<SelectionProjection>;
-  getSelection(): Promise<SelectionProjection>;
-  clearSelection(): Promise<SelectionProjection>;
-  getTokens(): Promise<TokensProjection>;
-  getBundledFonts(): Promise<BundledFontFamily[]>;
-  getMedia(): Promise<MediaProjection>;
-  getSeo(): Promise<SeoProjection>;
-  getForms(): Promise<FormsProjection>;
-  listStarters(): Promise<StarterMeta[]>;
-  getStarterIr(id: string): Promise<string>;
-  getDiagnostics(): Promise<DiagnosticsProjection>;
-  getPackDescriptors(): Promise<PackDescriptor[]>;
-  getData(): Promise<Record<string, unknown>>;
-  applyQuickFix(quickFix: PackQuickFix): Promise<DispatchResult>;
-  renderPreviewPage(pageId?: string | null): Promise<PreviewPageSnapshot>;
-  dispatchBatch(batch: CommandBatch): Promise<DispatchResult>;
-  queueCommand(command: Command, options?: QueueCommandOptions): Promise<DispatchResult>;
-  flushQueue(): Promise<DispatchResult | null>;
-  scrubTokens(overrides: TokenOverrides): Promise<TokenPreviewResult>;
-  commitTokenScrub(options?: CommitTokenScrubOptions): Promise<StepResult>;
-  cancelTokenScrub(): Promise<TokenPreviewResult>;
-  undo(): Promise<StepResult>;
-  redo(): Promise<StepResult>;
-  exportIr(): Promise<string>;
-  compileProduction(): Promise<CompileProductionResult>;
-  close(): Promise<void>;
-}
-
-export declare function attachSessionHost(
-  port: MessagePort,
-  wasm: SwsWasmModule,
-): () => void;
-
-export declare function createPortEngine(port: MessagePort): PortStudioEngine;
