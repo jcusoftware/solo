@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-05
+
+### Added
+
+- Visual Form Builder (`#103`, completing the `v0.3` series) built end-to-end on the existing Turnstile-protected form pipeline:
+  - `sws-ir` & `sws-codegen`: `UpsertFormSchema` and `RemoveFormSchema` reducer commands with exact undo/redo inverses, `doc.forms` validation enforcing native-only `FormFieldKind` inputs, visible labels, `/api/...` actions, bounded field counts (`MAX_FORM_FIELDS = 32`) / character caps (`16 KB` body cap), and mandatory unchecked CAN-SPAM `consent` checkboxes on newsletter variants.
+  - `sws-compiler`, `sws-worker-site`, & `sws-cli`: deterministic accessible HTML form renderer (`crates/sws-compiler/src/forms.rs`) matching `contact_section()` semantics (`<label for>`, `aria-describedby` errors & help hints, honeypot `aria-hidden`, `<noscript>`, `.cf-turnstile`, `role="status" aria-live="polite"`, auto-bundled `js/forms.js` + Turnstile script), compiler form diagnostics (`form_missing_turnstile`, `form_missing_live_status`, `newsletter_missing_consent`, `newsletter_consent_prechecked`), `Checkbox` & signed `Integer` validation in `sws-worker-site`, and `FORM_SCHEMAS_JSON` mirroring in `solo export`'s `wrangler.jsonc` & standalone Worker `src/lib.rs`.
+  - `sws-wasm`, `@solo-website-system/studio-engine`, `@solo-website-system/inspector-kit`, & `apps/builder`: opaque `get_forms()` / `getForms()` projection, domain-agnostic `FormBuilderPanel` (contact & newsletter templates, native field add/edit/reorder/remove, block insertion onto active page), and live `Forms` tab in Builder (`npm run test:builder`, `npm run test:export:verify`).
+
 ## [0.3.2] - 2026-12-03
 
 ### Added

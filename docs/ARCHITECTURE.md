@@ -86,7 +86,7 @@ crates/                       Open-source Rust workspace (MIT OR Apache-2.0)
   sws-worker-studio/          optional studio control-plane Worker — D1 registry, request bounds, bounded D1/R2 asset store and hibernating per-site command sessions (`SiteSession` Durable Object); Queues and real auth are later issues
 
 apps/                         shipped v0.3.0-beta.1 (#77) — thin Preact + Signals Builder shell (`MIT OR Apache-2.0`)
-  builder/                    Local-first editor shell (`SchemaForm`, `LayerTree`, `TokenEditor`, `DiagnosticsPanel`, selection overlay, export dialog)
+  builder/                    Local-first editor shell (`SchemaForm`, `LayerTree`, `TokenEditor`, `PagesNavPanel`, `SeoPanel`, `FormBuilderPanel`, `MediaLibraryPanel`, `DiagnosticsPanel`, selection overlay, export dialog)
 
 packages/                     published JS/TS packages (`@solo-website-system/*`, MIT OR Apache-2.0)
   @solo-website-system/ir-types/       shipped v0.2.0-alpha.1 (#56) — generated `.d.ts` + Draft 2020-12 JSON Schema, no JS runtime
@@ -413,7 +413,7 @@ Implemented in `crates/sws-worker-studio/src/publish/` (pure: `job.rs` state mac
 | `v0.3.0` Standalone Export & Release Hardening | Verified downloadable standalone export, independent Builder/canvas/export checks, Wasm and licensing budgets, signed tag-only releases from verified squash commits |
 | `v0.3.1` Templates, Fonts & Media Library | Starter template exports pass the WCAG 2.2 AA gates; images resized at build time with no third-party font or image CDN |
 | `v0.3.2` Pages, Navigation & SEO | Sitemap and redirects verified in CI (`check:demo:seo`, `test:export:verify`); Lighthouse SEO score does not regress |
-| `v0.3.3` Visual Form Builder | Generated forms pass the WCAG 2.2 AA gates, keep native semantics and fail closed without Turnstile |
+| `v0.3.3` Visual Form Builder | Generated forms pass the WCAG 2.2 AA gates, keep native semantics, enforce unchecked CAN-SPAM consent on newsletters, mirror bounded schemas in standalone `solo export` Workers, and fail closed with `400 turnstile_required` without Turnstile (`#103`, `test:builder`, `test:export:verify`) |
 | `v0.4.0` Import Static Sites | Two-page static fixture imports, edits, saves, reopens and exports deterministically with an inert preview |
 | `v0.5.0-alpha.1` Collections & Content Model | Collections round-trip losslessly, native and Wasm output stay byte-identical, legacy files build without writes |
 | `v0.5.0-beta.1` Blog, Search & Media Content | Demo gains a blog and gallery passing the a11y and header gates |
