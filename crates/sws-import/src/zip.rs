@@ -283,8 +283,13 @@ pub fn read_zip_to_tree(
             )]);
         }
 
-        // Check local file header and extract compressed slice.
-        if local_offset + 30 > cd_offset || zip_bytes[local_offset..local_offset + 4] != LFH_SIG {
+        // Check local file header and extract compressed slice. `local_offset`
+        // is attacker-controlled, so mirror the checked arithmetic used above:
+        // a raw `+ 30` overflows `usize` (32-bit) on wasm32 and traps instead
+        // of returning the diagnostic below.
+        if !matches!(local_offset.checked_add(30), Some(end) if end <= cd_offset)
+            || zip_bytes[local_offset..local_offset + 4] != LFH_SIG
+        {
             return Err(vec![ImportDiagnostic::error(
                 "malformed_zip",
                 &norm_path,

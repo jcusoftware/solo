@@ -220,8 +220,10 @@ pub(crate) fn discover_routes(
         collect_element_ids(&doc.children, &mut element_ids);
         element_ids.insert("main".to_string());
 
-        let url_changed = source_path != "index.html"
-            && source_path.as_str() != format!("{}/index.html", route.trim_start_matches('/'));
+        // Flag every public-URL change, including directory-index pages
+        // (`about/index.html` -> `/about`); only the root `index.html` -> `/`
+        // mapping is a no-op rename (v0.4.1 review F-19).
+        let url_changed = source_path != "index.html";
 
         by_route.entry(route.clone()).or_default().push(DiscoveredPage {
             source_path: source_path.clone(),
