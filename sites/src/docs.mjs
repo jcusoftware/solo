@@ -64,7 +64,7 @@ PLANE 3: PUBLISHED EDGE SITE (Cloudflare Free-Tier Edge)
         </div>
         <div class="card">
           <h3><a href="/cli-and-mcp/">CLI &amp; MCP Reference</a></h3>
-          <p>Command reference for <code>solo</code> (<code>init</code>, <code>build</code>, <code>check</code>, <code>export</code>, <code>mcp</code>) and local workspace tools.</p>
+          <p>Command reference for <code>solo</code> (<code>init</code>, <code>build</code>, <code>check</code>, <code>export</code>, <code>import</code>, <code>mcp</code>) and local workspace tools.</p>
         </div>
         <div class="card">
           <h3><a href="/packs/">Vertical Packs</a></h3>
@@ -281,7 +281,7 @@ npm run lhci</code></pre>`,
     navTitle: 'CLI & MCP Reference',
     title: 'CLI & MCP Reference — SWS Documentation',
     description:
-      'Command-line reference for the Rust solo binary (init, build, check, export, mcp) and its stdio JSON-RPC 2.0 MCP server.',
+      'Command-line reference for the Rust solo binary (init, build, check, export, import, mcp) and its stdio JSON-RPC 2.0 MCP server.',
     renderBody: () => `      <h1>CLI &amp; MCP Reference</h1>
       <p class="docs-lead">Solo provides a unified Rust CLI (<code>solo</code>) and local <code>stdio</code> Model Context Protocol (MCP) server for deterministic builds, validation, export, and AI-assisted editing.</p>
 
@@ -315,6 +315,10 @@ npm run lhci</code></pre>`,
             <tr>
               <td><code>solo export &lt;input&gt; &lt;outdir&gt; [--verify] [--static] [--hooks] [--ci github]</code></td>
               <td>Export a deployable Cloudflare Workers + Static Assets + D1 bundle (or static-only bundle via <code>--static</code>) with canonical <code>site.ir.json</code>, <code>solo-export.lock.json</code>, optional Git hooks / GitHub Actions workflow, and offline verification.</td>
+            </tr>
+            <tr>
+              <td><code>solo import &lt;source&gt; [dest] [--dry-run] [--json]</code></td>
+              <td>Import a built static site folder or bounded ZIP archive into a new atomic Solo project directory (<code>site.ir.json</code>, <code>assets-manifest.json</code>, <code>import-report.json</code>, and verified <code>assets/*</code>). <code>dest</code> is required unless <code>--dry-run</code> is set. <code>--dry-run</code> validates and reports routes, assets and diagnostics without creating output files; <code>--json</code> emits a structured JSON import report.</td>
             </tr>
             <tr>
               <td><code>solo mcp</code></td>
