@@ -1083,4 +1083,55 @@ mod tests {
             "{bad_errs:?}"
         );
     }
+
+    fn media_asset_fixture(content_type: &str) -> MediaAsset {
+        MediaAsset {
+            id: "hero".to_string(),
+            src: "/assets/hero.bin".to_string(),
+            content_type: content_type.to_string(),
+            bytes: 1024,
+            width: 8,
+            height: 6,
+            alt: "Hero illustration".to_string(),
+            decorative: false,
+            focal_point: None,
+            crop: None,
+            sizes: None,
+        }
+    }
+
+    #[test]
+    fn validate_media_asset_accepts_every_allowlisted_content_type() {
+        // v0.4.1 review F-09: the v0.4.0 allowlist widening (image/gif, image/avif)
+        // must stay directly covered, one assertion per accepted type.
+        for content_type in ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"] {
+            let errors = validate_media_asset("hero", &media_asset_fixture(content_type), false);
+            assert!(
+                errors.is_empty(),
+                "expected {content_type} accepted, got {errors:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_media_asset_rejects_non_raster_content_types() {
+        // SVG is script-capable, HTML is not media, and "" is unclassified: all
+        // must fail with exactly the `media.<key>.content_type` error shape.
+        for content_type in ["image/svg+xml", "text/html", ""] {
+            let errors = validate_media_asset("hero", &media_asset_fixture(content_type), false);
+            assert_eq!(
+                errors.len(),
+                1,
+                "expected exactly one error for {content_type:?}, got {errors:?}"
+            );
+            assert_eq!(errors[0].path, "media.hero.content_type");
+            assert!(
+                errors[0]
+                    .message
+                    .contains(&format!("unsupported media content_type '{content_type}'")),
+                "{:?}",
+                errors[0]
+            );
+        }
+    }
 }
