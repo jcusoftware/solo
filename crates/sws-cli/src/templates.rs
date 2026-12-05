@@ -1,6 +1,5 @@
 //! Starter templates and export scaffolds for the `solo` CLI.
 
-#[cfg(feature = "pack-hospitality")]
 use std::collections::BTreeMap;
 
 use serde_json::json;
@@ -259,11 +258,111 @@ TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA\n\
 # TEST secret via `npx wrangler secret put TURNSTILE_SECRET_KEY` and must NOT set this.\n\
 DEV_MODE=true\n";
 
+/// Convert non-newsletter IR [`sws_ir::FormSchema`] entries into the
+/// `FORM_SCHEMAS_JSON` var format consumed by `sws-worker-site` and exported Workers (#103).
+#[must_use]
+pub fn ir_forms_to_worker_schemas_json(
+    forms: &BTreeMap<String, sws_ir::FormSchema>,
+) -> Option<String> {
+    let mut out = serde_json::Map::new();
+    for (id, form) in forms {
+        if sws_ir::is_newsletter_form(form) {
+            continue;
+        }
+        let mut fields_json = Vec::with_capacity(form.fields.len());
+        for f in &form.fields {
+            let kind_val = match f.kind {
+                sws_ir::FormFieldKind::Text => json!({
+                    "text": {
+                        "max_chars": f.max_chars.unwrap_or(200),
+                        "multiline": false,
+                    }
+                }),
+                sws_ir::FormFieldKind::Textarea => json!({
+                    "text": {
+                        "max_chars": f.max_chars.unwrap_or(4000),
+                        "multiline": true,
+                    }
+                }),
+                sws_ir::FormFieldKind::Email => json!("email"),
+                sws_ir::FormFieldKind::Phone => json!({
+                    "phone": {
+                        "max_chars": f.max_chars.unwrap_or(32),
+                    }
+                }),
+                sws_ir::FormFieldKind::Date => json!("date"),
+                sws_ir::FormFieldKind::Integer => json!({
+                    "integer": {
+                        "min": f.min.unwrap_or(0),
+                        "max": f.max.unwrap_or(1_000_000),
+                    }
+                }),
+                sws_ir::FormFieldKind::Select => {
+                    let opts: Vec<String> = f.options.iter().map(|o| o.value.clone()).collect();
+                    json!({ "enum": opts })
+                }
+                sws_ir::FormFieldKind::Checkbox => json!("checkbox"),
+                sws_ir::FormFieldKind::Hidden => json!({
+                    "text": {
+                        "max_chars": f.max_chars.unwrap_or(500),
+                        "multiline": false,
+                    }
+                }),
+                sws_ir::FormFieldKind::Route => json!({
+                    "route": { "allowed": null }
+                }),
+            };
+            fields_json.push(json!({
+                "name": f.name,
+                "required": f.required,
+                "kind": kind_val,
+            }));
+        }
+        out.insert(
+            id.clone(),
+            json!({
+                "id": form.id,
+                "turnstile_action": form.turnstile_action,
+                "fields": fields_json,
+            }),
+        );
+    }
+    if out.is_empty() {
+        None
+    } else {
+        serde_json::to_string(&serde_json::Value::Object(out)).ok()
+    }
+}
+
 /// Render a Cloudflare Workers `wrangler.jsonc` configuration for `solo export`.
+#[allow(dead_code)]
 #[must_use]
 pub fn render_export_wrangler_jsonc(slug: &str, base_url: &str) -> String {
+    render_export_wrangler_jsonc_with_forms(slug, base_url, None)
+}
+
+/// Render a Cloudflare Workers `wrangler.jsonc` configuration for `solo export`,
+/// embedding custom `FORM_SCHEMAS_JSON` when non-newsletter IR forms are present (#103).
+#[must_use]
+pub fn render_export_wrangler_jsonc_with_forms(
+    slug: &str,
+    base_url: &str,
+    form_schemas_json: Option<&str>,
+) -> String {
     let worker_name = sanitize_worker_name(slug);
     let host = extract_host(base_url).unwrap_or("site.example");
+    let mut vars = serde_json::Map::new();
+    vars.insert("BUILD_VERSION".into(), json!("0.1.0"));
+    vars.insert(
+        "TURNSTILE_SITE_KEY".into(),
+        json!("1x00000000000000000000AA"),
+    );
+    vars.insert("RESEND_FROM".into(), json!(format!("noreply@{host}")));
+    vars.insert("FORM_TO".into(), json!(format!("hello@{host}")));
+    vars.insert("INQUIRY_TO".into(), json!(format!("hello@{host}")));
+    if let Some(schemas_json) = form_schemas_json {
+        vars.insert("FORM_SCHEMAS_JSON".into(), json!(schemas_json));
+    }
     let config = json!({
         "name": worker_name,
         "main": "build/index.js",
@@ -288,13 +387,7 @@ pub fn render_export_wrangler_jsonc(slug: &str, base_url: &str) -> String {
                 "database_id": "00000000-0000-0000-0000-000000000000"
             }
         ],
-        "vars": {
-            "BUILD_VERSION": "0.1.0",
-            "TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
-            "RESEND_FROM": format!("noreply@{host}"),
-            "FORM_TO": format!("hello@{host}"),
-            "INQUIRY_TO": format!("hello@{host}")
-        },
+        "vars": vars,
         "observability": {
             "enabled": true
         }
@@ -870,6 +963,386 @@ pub fn form_encode(pairs: &[(&str, &str)]) -> String {{
 }}
 
 #[must_use]
+pub fn is_explicit_consent(raw: Option<&str>) -> bool {{
+    raw.map(|s| s.trim().to_ascii_lowercase())
+        .is_some_and(|s| matches!(s.as_str(), "true" | "yes" | "on" | "1"))
+}}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExportFieldKind {{
+    Text {{ max_chars: usize, multiline: bool }},
+    Email,
+    Phone {{ max_chars: usize }},
+    Date,
+    Integer {{ min: i64, max: i64 }},
+    Enum(Vec<String>),
+    Checkbox,
+    Route {{ allowed: Option<Vec<String>> }},
+}}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportFieldRule {{
+    pub name: String,
+    pub required: bool,
+    pub kind: ExportFieldKind,
+}}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportFormSchema {{
+    pub id: String,
+    pub turnstile_action: String,
+    pub fields: Vec<ExportFieldRule>,
+}}
+
+#[must_use]
+pub fn default_form_schemas() -> BTreeMap<String, ExportFormSchema> {{
+    let mut schemas = BTreeMap::new();
+    schemas.insert(
+        "contact".to_string(),
+        ExportFormSchema {{
+            id: "contact".to_string(),
+            turnstile_action: "contact".to_string(),
+            fields: vec![
+                ExportFieldRule {{
+                    name: "name".to_string(),
+                    required: true,
+                    kind: ExportFieldKind::Text {{ max_chars: 100, multiline: false }},
+                }},
+                ExportFieldRule {{
+                    name: "email".to_string(),
+                    required: true,
+                    kind: ExportFieldKind::Email,
+                }},
+                ExportFieldRule {{
+                    name: "phone".to_string(),
+                    required: false,
+                    kind: ExportFieldKind::Phone {{ max_chars: 32 }},
+                }},
+                ExportFieldRule {{
+                    name: "message".to_string(),
+                    required: true,
+                    kind: ExportFieldKind::Text {{ max_chars: 4000, multiline: true }},
+                }},
+                ExportFieldRule {{
+                    name: "source_route".to_string(),
+                    required: false,
+                    kind: ExportFieldKind::Route {{ allowed: None }},
+                }},
+            ],
+        }},
+    );
+    schemas.insert(
+        "inquire".to_string(),
+        ExportFormSchema {{
+            id: "inquire".to_string(),
+            turnstile_action: "inquire".to_string(),
+            fields: vec![
+                ExportFieldRule {{
+                    name: "kind".to_string(),
+                    required: true,
+                    kind: ExportFieldKind::Enum(vec!["private_event".to_string(), "contact".to_string()]),
+                }},
+                ExportFieldRule {{
+                    name: "name".to_string(),
+                    required: true,
+                    kind: ExportFieldKind::Text {{ max_chars: 100, multiline: false }},
+                }},
+                ExportFieldRule {{
+                    name: "email".to_string(),
+                    required: true,
+                    kind: ExportFieldKind::Email,
+                }},
+                ExportFieldRule {{
+                    name: "phone".to_string(),
+                    required: false,
+                    kind: ExportFieldKind::Phone {{ max_chars: 32 }},
+                }},
+                ExportFieldRule {{
+                    name: "event_date".to_string(),
+                    required: false,
+                    kind: ExportFieldKind::Date,
+                }},
+                ExportFieldRule {{
+                    name: "guest_count".to_string(),
+                    required: false,
+                    kind: ExportFieldKind::Integer {{ min: 1, max: 1000 }},
+                }},
+                ExportFieldRule {{
+                    name: "message".to_string(),
+                    required: true,
+                    kind: ExportFieldKind::Text {{ max_chars: 4000, multiline: true }},
+                }},
+                ExportFieldRule {{
+                    name: "source_route".to_string(),
+                    required: false,
+                    kind: ExportFieldKind::Route {{ allowed: None }},
+                }},
+            ],
+        }},
+    );
+    schemas
+}}
+
+fn parse_field_kind(val: &Value) -> Option<ExportFieldKind> {{
+    if let Some(s) = val.as_str() {{
+        return match s {{
+            "email" => Some(ExportFieldKind::Email),
+            "date" => Some(ExportFieldKind::Date),
+            "checkbox" => Some(ExportFieldKind::Checkbox),
+            _ => None,
+        }};
+    }}
+    let obj = val.as_object()?;
+    if let Some(t) = obj.get("text").and_then(Value::as_object) {{
+        let max_chars = t.get("max_chars").and_then(Value::as_u64)? as usize;
+        let multiline = t.get("multiline").and_then(Value::as_bool).unwrap_or(false);
+        return Some(ExportFieldKind::Text {{ max_chars, multiline }});
+    }}
+    if let Some(p) = obj.get("phone").and_then(Value::as_object) {{
+        let max_chars = p.get("max_chars").and_then(Value::as_u64)? as usize;
+        return Some(ExportFieldKind::Phone {{ max_chars }});
+    }}
+    if let Some(i) = obj.get("integer").and_then(Value::as_object) {{
+        let min = i.get("min").and_then(Value::as_i64)?;
+        let max = i.get("max").and_then(Value::as_i64)?;
+        return Some(ExportFieldKind::Integer {{ min, max }});
+    }}
+    if let Some(arr) = obj.get("enum").and_then(Value::as_array) {{
+        let mut opts = Vec::with_capacity(arr.len());
+        for item in arr {{
+            opts.push(item.as_str()?.to_string());
+        }}
+        return Some(ExportFieldKind::Enum(opts));
+    }}
+    if let Some(r) = obj.get("route").and_then(Value::as_object) {{
+        let allowed = match r.get("allowed") {{
+            Some(Value::Array(arr)) => {{
+                let mut list = Vec::with_capacity(arr.len());
+                for item in arr {{
+                    list.push(item.as_str()?.to_string());
+                }}
+                Some(list)
+            }}
+            _ => None,
+        }};
+        return Some(ExportFieldKind::Route {{ allowed }});
+    }}
+    None
+}}
+
+#[must_use]
+pub fn load_form_schemas(json_override: Option<&str>) -> BTreeMap<String, ExportFormSchema> {{
+    let mut schemas = default_form_schemas();
+    let Some(raw) = json_override.map(str::trim).filter(|s| !s.is_empty()) else {{
+        return schemas;
+    }};
+    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) else {{
+        return schemas;
+    }};
+    for (key, val) in map {{
+        if !is_valid_form_id(&key) {{
+            continue;
+        }}
+        let Some(obj) = val.as_object() else {{
+            continue;
+        }};
+        let id = obj.get("id").and_then(Value::as_str).unwrap_or("");
+        let resolved_id = if id.is_empty() {{ key.as_str() }} else if id == key {{ id }} else {{ continue }};
+        let turnstile_action = obj
+            .get("turnstile_action")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(resolved_id)
+            .to_string();
+        let Some(fields_arr) = obj.get("fields").and_then(Value::as_array) else {{
+            continue;
+        }};
+        let mut rules = Vec::with_capacity(fields_arr.len());
+        let mut ok = true;
+        for fval in fields_arr {{
+            let Some(fobj) = fval.as_object() else {{ ok = false; break; }};
+            let Some(name) = fobj.get("name").and_then(Value::as_str) else {{ ok = false; break; }};
+            let required = fobj.get("required").and_then(Value::as_bool).unwrap_or(false);
+            let Some(kind) = fobj.get("kind").and_then(parse_field_kind) else {{ ok = false; break; }};
+            rules.push(ExportFieldRule {{
+                name: name.to_string(),
+                required,
+                kind,
+            }});
+        }}
+        if ok {{
+            schemas.insert(
+                key.clone(),
+                ExportFormSchema {{
+                    id: resolved_id.to_string(),
+                    turnstile_action,
+                    fields: rules,
+                }},
+            );
+        }}
+    }}
+    schemas
+}}
+
+pub fn get_trimmed<'a>(fields: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {{
+    fields.get(key).map(|s| s.trim()).filter(|s| !s.is_empty())
+}}
+
+pub fn validate_form_submission(
+    schema: &ExportFormSchema,
+    fields: &BTreeMap<String, String>,
+) -> Result<(String, serde_json::Map<String, Value>), (&'static str, serde_json::Map<String, Value>)> {{
+    if get_trimmed(fields, HONEYPOT_FIELD).is_some() {{
+        return Err(("submission_rejected", serde_json::Map::new()));
+    }}
+
+    let mut errs = serde_json::Map::new();
+    let mut values = serde_json::Map::new();
+    let mut source_route: Option<String> = None;
+
+    for rule in &schema.fields {{
+        match &rule.kind {{
+            ExportFieldKind::Text {{ max_chars, multiline }} => match get_trimmed(fields, &rule.name) {{
+                None => {{
+                    if rule.required {{
+                        errs.insert(rule.name.clone(), json!("required"));
+                    }}
+                }}
+                Some(v) if v.chars().count() > *max_chars => {{
+                    errs.insert(rule.name.clone(), json!("too_long"));
+                }}
+                Some(v) if has_disallowed_control(v, *multiline) => {{
+                    errs.insert(rule.name.clone(), json!("invalid_characters"));
+                }}
+                Some(v) => {{
+                    values.insert(rule.name.clone(), json!(v));
+                }}
+            }},
+            ExportFieldKind::Email => match get_trimmed(fields, &rule.name) {{
+                None => {{
+                    if rule.required {{
+                        errs.insert(rule.name.clone(), json!("required"));
+                    }}
+                }}
+                Some(e) if !is_valid_email(e) => {{
+                    errs.insert(rule.name.clone(), json!("invalid"));
+                }}
+                Some(e) => {{
+                    values.insert(rule.name.clone(), json!(e.to_ascii_lowercase()));
+                }}
+            }},
+            ExportFieldKind::Phone {{ max_chars }} => match get_trimmed(fields, &rule.name) {{
+                None => {{
+                    if rule.required {{
+                        errs.insert(rule.name.clone(), json!("required"));
+                    }}
+                }}
+                Some(p) if p.chars().count() > *max_chars => {{
+                    errs.insert(rule.name.clone(), json!("too_long"));
+                }}
+                Some(p) if !is_valid_phone(p) => {{
+                    errs.insert(rule.name.clone(), json!("invalid"));
+                }}
+                Some(p) => {{
+                    values.insert(rule.name.clone(), json!(p));
+                }}
+            }},
+            ExportFieldKind::Date => match get_trimmed(fields, &rule.name) {{
+                None => {{
+                    if rule.required {{
+                        errs.insert(rule.name.clone(), json!("required"));
+                    }}
+                }}
+                Some(d) if d.chars().count() > 10 => {{
+                    errs.insert(rule.name.clone(), json!("too_long"));
+                }}
+                Some(d) if !is_valid_date(d) => {{
+                    errs.insert(rule.name.clone(), json!("invalid"));
+                }}
+                Some(d) => {{
+                    values.insert(rule.name.clone(), json!(d));
+                }}
+            }},
+            ExportFieldKind::Integer {{ min, max }} => match get_trimmed(fields, &rule.name) {{
+                None => {{
+                    if rule.required {{
+                        errs.insert(rule.name.clone(), json!("required"));
+                    }}
+                }}
+                Some(raw) => match raw.parse::<i64>() {{
+                    Ok(n) if (*min..=*max).contains(&n) => {{
+                        values.insert(rule.name.clone(), json!(n));
+                    }}
+                    _ => {{
+                        errs.insert(rule.name.clone(), json!("invalid"));
+                    }}
+                }},
+            }},
+            ExportFieldKind::Enum(allowed) => match get_trimmed(fields, &rule.name) {{
+                None => {{
+                    if rule.required {{
+                        errs.insert(rule.name.clone(), json!("required"));
+                    }}
+                }}
+                Some(v) if allowed.iter().any(|a| a == v) => {{
+                    values.insert(rule.name.clone(), json!(v));
+                }}
+                Some(_) => {{
+                    errs.insert(rule.name.clone(), json!("invalid"));
+                }}
+            }},
+            ExportFieldKind::Checkbox => {{
+                let raw = get_trimmed(fields, &rule.name);
+                if is_explicit_consent(raw) {{
+                    values.insert(rule.name.clone(), json!(true));
+                }} else if rule.required {{
+                    errs.insert(rule.name.clone(), json!("required"));
+                }} else if raw.is_some() {{
+                    values.insert(rule.name.clone(), json!(false));
+                }}
+            }}
+            ExportFieldKind::Route {{ allowed }} => match get_trimmed(fields, &rule.name) {{
+                None => {{
+                    if rule.required {{
+                        errs.insert(rule.name.clone(), json!("required"));
+                    }}
+                }}
+                Some(r) => {{
+                    let ok = is_valid_route(r)
+                        && allowed.as_ref().is_none_or(|list| list.iter().any(|a| a == r));
+                    if ok {{
+                        if rule.name == "source_route" {{
+                            source_route = Some(r.to_string());
+                        }}
+                        values.insert(rule.name.clone(), json!(r));
+                    }} else {{
+                        errs.insert(rule.name.clone(), json!("invalid"));
+                    }}
+                }}
+            }},
+        }}
+    }}
+
+    if let Some(tok) = get_trimmed(fields, TURNSTILE_FIELD)
+        && tok.len() > MAX_TURNSTILE_TOKEN
+    {{
+        errs.insert(TURNSTILE_FIELD.to_string(), json!("too_long"));
+    }}
+
+    if !errs.is_empty() {{
+        return Err(("validation_failed", errs));
+    }}
+
+    let resolved_route = source_route.unwrap_or_else(|| {{
+        get_trimmed(fields, "source_route")
+            .filter(|r| is_valid_route(r))
+            .map(str::to_string)
+            .unwrap_or_else(|| "/".to_string())
+    }});
+    Ok((resolved_route, values))
+}}
+
+#[must_use]
 pub fn iso8601_utc(millis: u64) -> String {{
     let secs = millis / 1000;
     let ms = millis % 1000;
@@ -936,9 +1409,9 @@ mod wasm {{
 
     use super::{{
         API_CACHE_CONTROL, HONEYPOT_FIELD, MAX_BODY_BYTES, MAX_TURNSTILE_TOKEN, Route,
-        SECURITY_HEADERS, TURNSTILE_FIELD, form_encode, has_disallowed_control, health_body,
-        is_turnstile_test_secret, is_valid_date, is_valid_email, is_valid_phone, is_valid_route,
-        iso8601_utc, parse_content_type, parse_fields, route,
+        SECURITY_HEADERS, TURNSTILE_FIELD, form_encode, get_trimmed, has_disallowed_control,
+        health_body, is_turnstile_test_secret, is_valid_email, is_valid_route, iso8601_utc,
+        load_form_schemas, parse_content_type, parse_fields, route, validate_form_submission,
     }};
 
     const SITEVERIFY_URL: &str = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -1275,104 +1748,39 @@ mod wasm {{
         form_id: &str,
         compat_inquire: bool,
     ) -> Result<Response> {{
+        let mut schemas = load_form_schemas(var(env, "FORM_SCHEMAS_JSON").as_deref());
+        let Some(schema) = schemas.remove(form_id) else {{
+            return json_response(404, &json!({{ "ok": false, "error": "unknown_form" }}));
+        }};
+
         let fields = match read_body_fields(req).await? {{
             Ok(f) => f,
             Err(r) => return Ok(r),
         }};
-        if fields.get(HONEYPOT_FIELD).is_some_and(|v| !v.trim().is_empty()) {{
-            return json_response(400, &json!({{ "ok": false, "error": "submission_rejected" }}));
-        }}
 
-        let name = fields.get("name").map(|s| s.trim()).unwrap_or("");
-        let email = fields.get("email").map(|s| s.trim()).unwrap_or("");
-        let phone = fields.get("phone").map(|s| s.trim()).filter(|s| !s.is_empty());
-        let message = fields.get("message").map(|s| s.trim()).unwrap_or("");
-        let source_route = fields.get("source_route").map(|s| s.trim()).unwrap_or("/");
-        let kind = fields.get("kind").map(|s| s.trim()).filter(|s| !s.is_empty());
-        let event_date = fields.get("event_date").map(|s| s.trim()).filter(|s| !s.is_empty());
-        let guest_count_raw = fields.get("guest_count").map(|s| s.trim()).filter(|s| !s.is_empty());
-        let token = fields.get(TURNSTILE_FIELD).map(|s| s.trim()).filter(|s| !s.is_empty());
+        let (source_route, payload_obj) = match validate_form_submission(&schema, &fields) {{
+            Ok(res) => res,
+            Err(("submission_rejected", _)) => {{
+                return json_response(400, &json!({{ "ok": false, "error": "submission_rejected" }}));
+            }}
+            Err((_, errs)) => {{
+                return json_response(
+                    400,
+                    &json!({{ "ok": false, "error": "validation_failed", "fields": errs }}),
+                );
+            }}
+        }};
 
-        let mut errs = serde_json::Map::new();
-        if name.is_empty() {{
-            errs.insert("name".into(), json!("required"));
-        }} else if name.chars().count() > 100 {{
-            errs.insert("name".into(), json!("too_long"));
-        }} else if has_disallowed_control(name, false) {{
-            errs.insert("name".into(), json!("invalid_characters"));
-        }}
-        if !is_valid_email(email) {{
-            errs.insert("email".into(), json!(if email.is_empty() {{ "required" }} else {{ "invalid" }}));
-        }}
-        if let Some(p) = phone
-            && !is_valid_phone(p)
-        {{
-            errs.insert("phone".into(), json!("invalid"));
-        }}
-        if message.is_empty() {{
-            errs.insert("message".into(), json!("required"));
-        }} else if message.chars().count() > 4000 {{
-            errs.insert("message".into(), json!("too_long"));
-        }} else if has_disallowed_control(message, true) {{
-            errs.insert("message".into(), json!("invalid_characters"));
-        }}
-        if !is_valid_route(source_route) {{
-            errs.insert("source_route".into(), json!("invalid"));
-        }}
-        let mut guest_count_num: Option<u32> = None;
-        if compat_inquire {{
-            if let Some(k) = kind
-                && !matches!(k, "private_event" | "contact")
-            {{
-                errs.insert("kind".into(), json!("invalid"));
-            }}
-            if let Some(d) = event_date
-                && !is_valid_date(d)
-            {{
-                errs.insert("event_date".into(), json!("invalid"));
-            }}
-            if let Some(gc) = guest_count_raw {{
-                match gc.parse::<u32>() {{
-                    Ok(n) if (1..=1000).contains(&n) => guest_count_num = Some(n),
-                    _ => {{
-                        errs.insert("guest_count".into(), json!("invalid"));
-                    }}
-                }}
-            }}
-        }}
-        if token.is_some_and(|t| t.len() > MAX_TURNSTILE_TOKEN) {{
-            errs.insert(TURNSTILE_FIELD.into(), json!("too_long"));
-        }}
-        if !errs.is_empty() {{
-            return json_response(
-                400,
-                &json!({{ "ok": false, "error": "validation_failed", "fields": errs }}),
-            );
-        }}
-
-        let expected_action = if compat_inquire {{ "inquire" }} else {{ form_id }};
+        let token = get_trimmed(&fields, TURNSTILE_FIELD);
+        let expected_action = if compat_inquire {{
+            "inquire"
+        }} else {{
+            schema.turnstile_action.as_str()
+        }};
         if let Some(resp) = verify_turnstile(env, req, token, expected_action).await? {{
             return Ok(resp);
         }}
 
-        let mut payload_obj = serde_json::Map::new();
-        payload_obj.insert("name".into(), json!(name));
-        payload_obj.insert("email".into(), json!(email.to_ascii_lowercase()));
-        if let Some(p) = phone {{
-            payload_obj.insert("phone".into(), json!(p));
-        }}
-        payload_obj.insert("message".into(), json!(message));
-        if compat_inquire {{
-            if let Some(k) = kind {{
-                payload_obj.insert("kind".into(), json!(k));
-            }}
-            if let Some(d) = event_date {{
-                payload_obj.insert("event_date".into(), json!(d));
-            }}
-            if let Some(n) = guest_count_num {{
-                payload_obj.insert("guest_count".into(), json!(n));
-            }}
-        }}
         let payload_json = serde_json::Value::Object(payload_obj).to_string();
 
         let stmt = env
@@ -1384,7 +1792,7 @@ mod wasm {{
             .bind(&[
                 JsValue::from_str(form_id),
                 JsValue::from_str(&payload_json),
-                JsValue::from_str(source_route),
+                JsValue::from_str(&source_route),
             ])?;
         let id = match stmt.first::<f64>(Some("id")).await {{
             Ok(Some(id)) => id as i64,
@@ -1519,6 +1927,47 @@ mod tests {{
         assert!(is_turnstile_test_secret("1x0000000000000000000000000000000AA"));
         assert!(!is_turnstile_test_secret("0x4AAAAAALiveSecret"));
         assert_eq!(SECURITY_HEADERS.len(), 7);
+
+        let over_cap = vec![b'a'; MAX_BODY_BYTES + 1];
+        assert_eq!(
+            parse_fields(Some("application/x-www-form-urlencoded"), &over_cap),
+            Err("payload_too_large")
+        );
+
+        let custom_json = json!({{
+            "quote": {{
+                "id": "quote",
+                "turnstile_action": "quote",
+                "fields": [
+                    {{ "name": "email", "required": true, "kind": "email" }},
+                    {{ "name": "tier", "required": true, "kind": {{ "enum": ["basic", "pro"] }} }},
+                    {{ "name": "seats", "required": true, "kind": {{ "integer": {{ "min": 1, "max": 50 }} }} }},
+                    {{ "name": "terms", "required": true, "kind": "checkbox" }}
+                ]
+            }}
+        }}).to_string();
+        let schemas = load_form_schemas(Some(&custom_json));
+        let quote = &schemas["quote"];
+        let mut bad = BTreeMap::new();
+        bad.insert("email".into(), "sam@example.test".into());
+        bad.insert("tier".into(), "enterprise".into());
+        bad.insert("seats".into(), "99".into());
+        let (_, errs) = validate_form_submission(quote, &bad).unwrap_err();
+        assert_eq!(errs["tier"], json!("invalid"));
+        assert_eq!(errs["seats"], json!("invalid"));
+        assert_eq!(errs["terms"], json!("required"));
+
+        let mut ok_fields = BTreeMap::new();
+        ok_fields.insert("email".into(), "Sam@Example.test".into());
+        ok_fields.insert("tier".into(), "pro".into());
+        ok_fields.insert("seats".into(), "12".into());
+        ok_fields.insert("terms".into(), "yes".into());
+        ok_fields.insert("source_route".into(), "/quote".into());
+        let (route_out, vals) = validate_form_submission(quote, &ok_fields).unwrap();
+        assert_eq!(route_out, "/quote");
+        assert_eq!(vals["email"], json!("sam@example.test"));
+        assert_eq!(vals["seats"], json!(12));
+        assert_eq!(vals["terms"], json!(true));
     }}
 }}
 "#

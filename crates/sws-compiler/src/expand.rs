@@ -20,6 +20,7 @@ pub(crate) struct ExpandedBody {
     pub(crate) nodes: Vec<ExpandedNode>,
     pub(crate) limit_exceeded: bool,
     pub(crate) warnings: Vec<EvalWarning>,
+    pub(crate) has_generated_form: bool,
 }
 
 /// A non-fatal evaluation finding collected during template expansion.
@@ -57,6 +58,7 @@ enum ScopeVal {
 
 struct EvalContext<'a> {
     doc: &'a SiteDocument,
+    page_route: &'a str,
     scopes: Vec<BTreeMap<String, ScopeVal>>,
     slot_stack: Vec<BTreeMap<String, Vec<ExpandedNode>>>,
     depth: usize,
@@ -66,12 +68,14 @@ struct EvalContext<'a> {
     limit_exceeded: bool,
     warnings: Vec<EvalWarning>,
     capture_uids: bool,
+    has_generated_form: bool,
 }
 
 impl<'a> EvalContext<'a> {
-    fn new(doc: &'a SiteDocument, capture_uids: bool) -> Self {
+    fn new(doc: &'a SiteDocument, page_route: &'a str, capture_uids: bool) -> Self {
         Self {
             doc,
+            page_route,
             scopes: vec![doc
                 .data
                 .iter()
@@ -85,6 +89,7 @@ impl<'a> EvalContext<'a> {
             limit_exceeded: false,
             warnings: Vec::new(),
             capture_uids,
+            has_generated_form: false,
         }
     }
 
@@ -303,22 +308,36 @@ fn value_to_string(val: &Value) -> String {
 }
 
 pub(crate) fn expand_page_body(doc: &SiteDocument, nodes: &[Node]) -> ExpandedBody {
-    let mut ctx = EvalContext::new(doc, false);
+    expand_page_body_for_route(doc, "/", nodes)
+}
+
+pub(crate) fn expand_page_body_for_route(
+    doc: &SiteDocument,
+    page_route: &str,
+    nodes: &[Node],
+) -> ExpandedBody {
+    let mut ctx = EvalContext::new(doc, page_route, false);
     let expanded = expand_nodes(&mut ctx, nodes);
     ExpandedBody {
         nodes: expanded,
         limit_exceeded: ctx.limit_exceeded,
         warnings: ctx.warnings,
+        has_generated_form: ctx.has_generated_form,
     }
 }
 
-pub(crate) fn expand_nodes_for_preview(doc: &SiteDocument, nodes: &[Node]) -> ExpandedBody {
-    let mut ctx = EvalContext::new(doc, true);
+pub(crate) fn expand_nodes_for_preview_for_route(
+    doc: &SiteDocument,
+    page_route: &str,
+    nodes: &[Node],
+) -> ExpandedBody {
+    let mut ctx = EvalContext::new(doc, page_route, true);
     let expanded = expand_nodes(&mut ctx, nodes);
     ExpandedBody {
         nodes: expanded,
         limit_exceeded: ctx.limit_exceeded,
         warnings: ctx.warnings,
+        has_generated_form: ctx.has_generated_form,
     }
 }
 
@@ -439,7 +458,36 @@ fn expand_single(ctx: &mut EvalContext<'_>, node: &Node, out: &mut Vec<ExpandedN
                 }
             }
 
-            let expanded_children = expand_nodes(ctx, children);
+            let expanded_children = if tag.eq_ignore_ascii_case("form")
+                && children.is_empty()
+                && let Some(form_id) = merged_attrs.get("data-form-id").cloned()
+            {
+                if let Some(schema) = ctx.doc.forms.get(&form_id) {
+                    merged_attrs.insert("method".to_string(), "post".to_string());
+                    merged_attrs.insert("action".to_string(), schema.action.clone());
+                    if !merged_attrs.contains_key("data-success") {
+                        let msg = if sws_ir::is_newsletter_form(schema) {
+                            "Thank you for subscribing."
+                        } else {
+                            "Thank you. Your submission was received."
+                        };
+                        merged_attrs.insert("data-success".to_string(), msg.to_string());
+                    }
+                    push_class("js-api-form");
+                    push_class("sws-form");
+                    ctx.has_generated_form = true;
+                    let site_key = crate::forms::form_turnstile_site_key(ctx.doc);
+                    crate::forms::render_form_children(schema, ctx.page_route, &site_key)
+                } else {
+                    ctx.warn(
+                        "unresolved_form_schema",
+                        format!("form block references missing form schema '{form_id}'"),
+                    );
+                    expand_nodes(ctx, children)
+                }
+            } else {
+                expand_nodes(ctx, children)
+            };
             out.push(ExpandedNode::Element {
                 uid: if ctx.capture_uids { uid.clone() } else { None },
                 tag: tag.clone(),

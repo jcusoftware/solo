@@ -8,7 +8,7 @@ use sws_ir::{DesignTokens, RoutePattern, SiteDocument, validate_ir};
 use sws_plugin::{DiagnosticSeverity, PluginRegistry};
 
 use crate::expand::{
-    ExpandedBody, ExpandedNode, EvalWarning, expand_page_body, is_forbidden_attr,
+    ExpandedBody, ExpandedNode, EvalWarning, expand_page_body_for_route, is_forbidden_attr,
     is_forbidden_body_tag, is_safe_script_src, is_safe_tag_name, is_safe_url_attr_value,
     is_safe_url_list_attr_value, is_url_attr, is_url_list_attr,
 };
@@ -100,6 +100,17 @@ struct ControlRecord {
     path: String,
 }
 
+struct FormRecord {
+    path: String,
+    action: String,
+    form_id: Option<String>,
+    is_js_api_form: bool,
+    has_turnstile: bool,
+    has_live_status: bool,
+    has_required_consent: bool,
+    consent_prechecked: bool,
+}
+
 #[derive(Default)]
 struct PageDomStats {
     headings: Vec<(u8, String)>,
@@ -112,6 +123,7 @@ struct PageDomStats {
     id_attrs: BTreeSet<String>,
     links: Vec<(String, String)>,
     controls: Vec<ControlRecord>,
+    forms: Vec<FormRecord>,
     images_missing_alt: Vec<String>,
     overlay_hits: Vec<(String, &'static str)>,
     unsafe_elements: Vec<(String, String)>,
@@ -167,6 +179,7 @@ fn collect_dom_stats(
     base_path: &str,
     in_aria_hidden: bool,
     in_label: bool,
+    active_form: Option<usize>,
     stats: &mut PageDomStats,
 ) {
     for (idx, node) in nodes.iter().enumerate() {
@@ -188,6 +201,63 @@ fn collect_dom_stats(
             .is_some_and(|v| v.eq_ignore_ascii_case("true"));
         let hidden = in_aria_hidden || self_aria_hidden;
         let next_in_label = in_label || tag_lower == "label";
+        let mut next_active_form = active_form;
+
+        if tag_lower == "form" {
+            let action = attrs.get("action").map(|s| s.trim().to_string()).unwrap_or_default();
+            let form_id = attrs
+                .get("data-form-id")
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let is_js_api_form = classes.iter().any(|c| c == "js-api-form");
+            let form_idx = stats.forms.len();
+            stats.forms.push(FormRecord {
+                path: path.clone(),
+                action,
+                form_id,
+                is_js_api_form,
+                has_turnstile: false,
+                has_live_status: false,
+                has_required_consent: false,
+                consent_prechecked: false,
+            });
+            next_active_form = Some(form_idx);
+        }
+
+        if let Some(form_idx) = next_active_form {
+            let form = &mut stats.forms[form_idx];
+            if classes.iter().any(|c| c == "cf-turnstile") {
+                form.has_turnstile = true;
+            }
+            let has_status_role = attrs
+                .get("role")
+                .is_some_and(|r| r.eq_ignore_ascii_case("status"));
+            let has_aria_live = attrs
+                .get("aria-live")
+                .is_some_and(|l| matches!(l.trim().to_ascii_lowercase().as_str(), "polite" | "assertive"));
+            if has_status_role || has_aria_live {
+                form.has_live_status = true;
+            }
+            if tag_lower == "input"
+                && attrs
+                    .get("type")
+                    .is_some_and(|t| t.eq_ignore_ascii_case("checkbox"))
+                && attrs.get("name").is_some_and(|n| n == "consent")
+            {
+                let req = attrs
+                    .get("required")
+                    .is_some_and(|v| !v.eq_ignore_ascii_case("false"));
+                let prechecked = attrs
+                    .get("checked")
+                    .is_some_and(|v| !v.eq_ignore_ascii_case("false"));
+                if req {
+                    form.has_required_consent = true;
+                }
+                if prechecked {
+                    form.consent_prechecked = true;
+                }
+            }
+        }
 
         if !is_safe_tag_name(tag) || is_forbidden_body_tag(&tag_lower) {
             stats.unsafe_elements.push((path.clone(), tag_lower.clone()));
@@ -303,7 +373,7 @@ fn collect_dom_stats(
             _ => {}
         }
 
-        collect_dom_stats(children, &path, hidden, next_in_label, stats);
+        collect_dom_stats(children, &path, hidden, next_in_label, next_active_form, stats);
     }
 }
 
@@ -320,7 +390,13 @@ pub fn run_diagnostics(
     let expanded_bodies: Vec<ExpandedBody> = doc
         .pages
         .iter()
-        .map(|page| expand_page_body(doc, &page.body))
+        .map(|page| {
+            let page_route = match &page.route {
+                RoutePattern::Static { path } => path.as_str(),
+                RoutePattern::Dynamic { pattern, .. } => pattern.as_str(),
+            };
+            expand_page_body_for_route(doc, page_route, &page.body)
+        })
         .collect();
     run_diagnostics_with_expanded(doc, raw_input, registry, &expanded_bodies)
 }
@@ -652,6 +728,7 @@ pub(crate) fn run_diagnostics_with_expanded(
             &format!("{page_path}.body"),
             false,
             false,
+            None,
             &mut stats,
         );
 
@@ -786,6 +863,52 @@ pub(crate) fn run_diagnostics_with_expanded(
                     ctrl.path,
                     format!("<{}> control is missing an accessible label", ctrl.tag),
                 ));
+            }
+        }
+
+        // Public forms must include Turnstile, aria-live status region, and unchecked CAN-SPAM consent (#103).
+        for form in stats.forms {
+            let is_public_api = form.action.starts_with("/api/") || form.is_js_api_form || form.form_id.is_some();
+            if is_public_api && !form.has_turnstile {
+                diags.push(CompilerDiagnostic::error(
+                    "form_missing_turnstile",
+                    form.path.clone(),
+                    "public form is missing a mandatory .cf-turnstile verification container",
+                ));
+            }
+            let needs_live_status = form.is_js_api_form
+                || form.form_id.is_some()
+                || form.action.starts_with("/api/forms/")
+                || form.action == "/api/inquire"
+                || form.action == "/api/newsletter";
+            if needs_live_status && !form.has_live_status {
+                diags.push(CompilerDiagnostic::error(
+                    "form_missing_live_status",
+                    form.path.clone(),
+                    "form is missing an aria-live / role=\"status\" feedback region",
+                ));
+            }
+            let is_newsletter = form.action == "/api/newsletter"
+                || form
+                    .form_id
+                    .as_deref()
+                    .and_then(|fid| doc.forms.get(fid))
+                    .is_some_and(sws_ir::is_newsletter_form);
+            if is_newsletter {
+                if !form.has_required_consent {
+                    diags.push(CompilerDiagnostic::error(
+                        "newsletter_missing_consent",
+                        form.path.clone(),
+                        "newsletter form must include a required CAN-SPAM consent checkbox",
+                    ));
+                }
+                if form.consent_prechecked {
+                    diags.push(CompilerDiagnostic::error(
+                        "newsletter_consent_prechecked",
+                        form.path.clone(),
+                        "CAN-SPAM requires the newsletter consent checkbox to remain unchecked by default",
+                    ));
+                }
             }
         }
 

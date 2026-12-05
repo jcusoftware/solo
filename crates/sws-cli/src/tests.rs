@@ -1209,3 +1209,268 @@ fn init_template_supports_all_ten_starters_and_auto_static_detection() {
     .unwrap_err();
     assert!(err.contains("unknown template"), "{err}");
 }
+
+#[test]
+fn export_mirrors_custom_form_schemas_into_wrangler_and_renders_accessible_forms() {
+    use sws_ir::{FormFieldKind, FormFieldOption, FormFieldSchema, FormSchema, Node};
+
+    let dir = TempDir::new("export-custom-forms");
+    let mut doc = sws_compiler::starters::starter_document("cedar-roasters")
+        .expect("cedar-roasters starter");
+    doc.pages[0].title = "Starter Demo — Quotes & Newsletter".to_string();
+    doc.pages[0].description = Some(
+        "Demonstration site with a custom quote intake form and CAN-SPAM newsletter form."
+            .to_string(),
+    );
+    doc.forms.clear();
+    doc.forms.insert(
+        "quote".to_string(),
+        FormSchema {
+            id: "quote".to_string(),
+            action: "/api/forms/quote".to_string(),
+            method: "POST".to_string(),
+            turnstile_action: "quote".to_string(),
+            fields: vec![
+                FormFieldSchema {
+                    name: "name".to_string(),
+                    label: "Your name".to_string(),
+                    kind: FormFieldKind::Text,
+                    required: true,
+                    placeholder: None,
+                    help_text: Some("Full name for the quote response.".to_string()),
+                    default_value: None,
+                    options: Vec::new(),
+                    max_chars: Some(120),
+                    min: None,
+                    max: None,
+                    autocomplete: Some("name".to_string()),
+                },
+                FormFieldSchema {
+                    name: "email".to_string(),
+                    label: "Email".to_string(),
+                    kind: FormFieldKind::Email,
+                    required: true,
+                    placeholder: None,
+                    help_text: None,
+                    default_value: None,
+                    options: Vec::new(),
+                    max_chars: Some(254),
+                    min: None,
+                    max: None,
+                    autocomplete: Some("email".to_string()),
+                },
+                FormFieldSchema {
+                    name: "package".to_string(),
+                    label: "Package".to_string(),
+                    kind: FormFieldKind::Select,
+                    required: true,
+                    placeholder: None,
+                    help_text: None,
+                    default_value: None,
+                    options: vec![
+                        FormFieldOption {
+                            value: "basic".to_string(),
+                            label: "Basic".to_string(),
+                        },
+                        FormFieldOption {
+                            value: "pro".to_string(),
+                            label: "Pro".to_string(),
+                        },
+                    ],
+                    max_chars: None,
+                    min: None,
+                    max: None,
+                    autocomplete: None,
+                },
+                FormFieldSchema {
+                    name: "guests".to_string(),
+                    label: "Guest count".to_string(),
+                    kind: FormFieldKind::Integer,
+                    required: true,
+                    placeholder: None,
+                    help_text: None,
+                    default_value: None,
+                    options: Vec::new(),
+                    max_chars: None,
+                    min: Some(1),
+                    max: Some(50),
+                    autocomplete: None,
+                },
+                FormFieldSchema {
+                    name: "terms".to_string(),
+                    label: "I understand this is a quote request.".to_string(),
+                    kind: FormFieldKind::Checkbox,
+                    required: true,
+                    placeholder: None,
+                    help_text: None,
+                    default_value: None,
+                    options: Vec::new(),
+                    max_chars: None,
+                    min: None,
+                    max: None,
+                    autocomplete: None,
+                },
+                FormFieldSchema {
+                    name: "source_route".to_string(),
+                    label: String::new(),
+                    kind: FormFieldKind::Route,
+                    required: false,
+                    placeholder: None,
+                    help_text: None,
+                    default_value: None,
+                    options: Vec::new(),
+                    max_chars: None,
+                    min: None,
+                    max: None,
+                    autocomplete: None,
+                },
+            ],
+        },
+    );
+    doc.forms.insert(
+        "newsletter".to_string(),
+        FormSchema {
+            id: "newsletter".to_string(),
+            action: "/api/newsletter".to_string(),
+            method: "POST".to_string(),
+            turnstile_action: "newsletter".to_string(),
+            fields: vec![
+                FormFieldSchema {
+                    name: "email".to_string(),
+                    label: "Email".to_string(),
+                    kind: FormFieldKind::Email,
+                    required: true,
+                    placeholder: None,
+                    help_text: None,
+                    default_value: None,
+                    options: Vec::new(),
+                    max_chars: Some(254),
+                    min: None,
+                    max: None,
+                    autocomplete: Some("email".to_string()),
+                },
+                FormFieldSchema {
+                    name: "consent".to_string(),
+                    label: "I agree to receive email updates and can unsubscribe anytime."
+                        .to_string(),
+                    kind: FormFieldKind::Checkbox,
+                    required: true,
+                    placeholder: None,
+                    help_text: None,
+                    default_value: None,
+                    options: Vec::new(),
+                    max_chars: None,
+                    min: None,
+                    max: None,
+                    autocomplete: None,
+                },
+                FormFieldSchema {
+                    name: "source_route".to_string(),
+                    label: String::new(),
+                    kind: FormFieldKind::Route,
+                    required: false,
+                    placeholder: None,
+                    help_text: None,
+                    default_value: None,
+                    options: Vec::new(),
+                    max_chars: None,
+                    min: None,
+                    max: None,
+                    autocomplete: None,
+                },
+            ],
+        },
+    );
+
+    // Newsletter is handled separately from FORM_SCHEMAS_JSON.
+    let worker_schemas_json = crate::templates::ir_forms_to_worker_schemas_json(&doc.forms)
+        .expect("custom form schemas json");
+    let worker_schemas: Value = serde_json::from_str(&worker_schemas_json).expect("valid json");
+    assert!(worker_schemas.get("quote").is_some());
+    assert!(worker_schemas.get("newsletter").is_none());
+    assert_eq!(worker_schemas["quote"]["fields"][2]["kind"]["enum"][0], "basic");
+    assert_eq!(worker_schemas["quote"]["fields"][3]["kind"]["integer"]["max"], 50);
+    assert_eq!(worker_schemas["quote"]["fields"][4]["kind"], "checkbox");
+
+    if let Some(Node::Element { children, .. }) = doc
+        .pages
+        .get_mut(0)
+        .and_then(|p| p.body.iter_mut().find(|n| matches!(n, Node::Element { tag, .. } if tag == "main")))
+    {
+        children.push(Node::Element {
+            uid: None,
+            id: Some("quote-section".to_string()),
+            tag: "section".to_string(),
+            attrs: BTreeMap::new(),
+            classes: vec!["card".to_string()],
+            style_refs: Vec::new(),
+            children: vec![Node::Element {
+                uid: None,
+                id: Some("quote-form".to_string()),
+                tag: "form".to_string(),
+                attrs: BTreeMap::from([("data-form-id".to_string(), "quote".to_string())]),
+                classes: Vec::new(),
+                style_refs: Vec::new(),
+                children: Vec::new(),
+            }],
+        });
+        children.push(Node::Element {
+            uid: None,
+            id: Some("newsletter-section".to_string()),
+            tag: "section".to_string(),
+            attrs: BTreeMap::new(),
+            classes: vec!["card".to_string()],
+            style_refs: Vec::new(),
+            children: vec![Node::Element {
+                uid: None,
+                id: Some("newsletter-form".to_string()),
+                tag: "form".to_string(),
+                attrs: BTreeMap::from([("data-form-id".to_string(), "newsletter".to_string())]),
+                classes: Vec::new(),
+                style_refs: Vec::new(),
+                children: Vec::new(),
+            }],
+        });
+    }
+
+    let ir_path = dir.path().join("site.ir.json");
+    fs::write(&ir_path, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+
+    let out_dir = dir.path().join("exported");
+    crate::commands::cmd_export_with_options(
+        &ir_path,
+        &out_dir,
+        &crate::commands::ExportOptions {
+            verify: true,
+            ..Default::default()
+        },
+    )
+    .expect("export custom forms");
+
+    let wrangler = fs::read_to_string(out_dir.join("wrangler.jsonc")).expect("read wrangler.jsonc");
+    assert!(wrangler.contains("FORM_SCHEMAS_JSON"), "{wrangler}");
+    assert!(wrangler.contains("quote"), "{wrangler}");
+
+    let html = fs::read_to_string(out_dir.join("public/index.html")).expect("read index.html");
+    assert!(
+        html.contains(r#"<form id="quote-form" class="js-api-form sws-form" action="/api/forms/quote" data-form-id="quote""#),
+        "{html}"
+    );
+    assert!(
+        html.contains(r#"<form id="newsletter-form" class="js-api-form sws-form" action="/api/newsletter" data-form-id="newsletter""#),
+        "{html}"
+    );
+    assert!(html.contains(r#"<label for="form-quote-package">"#), "{html}");
+    assert!(html.contains(r#"class="cf-turnstile""#), "{html}");
+    assert!(html.contains(r#"role="status""#), "{html}");
+    assert!(html.contains(r#"aria-live="polite""#), "{html}");
+    assert!(
+        html.contains(r#"<input id="form-newsletter-consent" name="consent" required type="checkbox" value="yes">"#),
+        "{html}"
+    );
+    assert!(!html.contains(" checked"), "consent must never be prechecked: {html}");
+    assert!(html.contains(r#"src="/js/forms.js""#), "{html}");
+    assert!(html.contains("https://challenges.cloudflare.com/turnstile/v0/api.js"), "{html}");
+    assert!(!html.contains("data-sws-"), "{html}");
+    assert!(out_dir.join("public/js/forms.js").is_file());
+}

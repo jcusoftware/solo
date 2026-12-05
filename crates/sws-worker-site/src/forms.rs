@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sws_security::validate::{
-    FieldErrors, Fields, HONEYPOT_FIELD, ValidationError, get_trimmed, is_valid_date,
-    is_valid_email, is_valid_phone, is_valid_route, validate_email_field, validate_text_field,
-    validate_token_field,
+    FieldErrors, Fields, HONEYPOT_FIELD, ValidationError, get_trimmed, is_explicit_consent,
+    is_valid_date, is_valid_email, is_valid_phone, is_valid_route, validate_email_field,
+    validate_text_field, validate_token_field,
 };
 
 use crate::routes::is_valid_form_id;
@@ -45,10 +45,11 @@ pub enum FieldKind {
     },
     Date,
     Integer {
-        min: u32,
-        max: u32,
+        min: i64,
+        max: i64,
     },
     Enum(Vec<String>),
+    Checkbox,
     Route {
         #[serde(default)]
         allowed: Option<Vec<String>>,
@@ -149,7 +150,7 @@ pub fn validate_submission(
                         errs.push((rule.name.clone(), "required"));
                     }
                 }
-                Some(raw) => match raw.parse::<u32>() {
+                Some(raw) => match raw.parse::<i64>() {
                     Ok(n) if (*min..=*max).contains(&n) => {
                         values.insert(rule.name.clone(), Value::Number(n.into()));
                     }
@@ -171,6 +172,16 @@ pub fn validate_submission(
                     errs.push((rule.name.clone(), "invalid"));
                 }
             },
+            FieldKind::Checkbox => {
+                let raw = get_trimmed(fields, &rule.name);
+                if is_explicit_consent(raw) {
+                    values.insert(rule.name.clone(), Value::Bool(true));
+                } else if rule.required {
+                    errs.push((rule.name.clone(), "required"));
+                } else if raw.is_some() {
+                    values.insert(rule.name.clone(), Value::Bool(false));
+                }
+            }
             FieldKind::Route { allowed } => match get_trimmed(fields, &rule.name) {
                 None => {
                     if rule.required {
@@ -671,5 +682,35 @@ mod tests {
                     && d.message.contains("other_form")),
             "{mismatch_diags:?}"
         );
+    }
+
+    #[test]
+    fn checkbox_and_signed_integer_fields_validate_strictly() {
+        let json = r#"{
+            "rsvp": {
+                "id": "rsvp",
+                "turnstile_action": "rsvp",
+                "fields": [
+                    { "name": "seats", "required": true, "kind": { "integer": { "min": -5, "max": 20 } } },
+                    { "name": "terms", "required": true, "kind": "checkbox" },
+                    { "name": "updates", "required": false, "kind": "checkbox" }
+                ]
+            }
+        }"#;
+        let (schemas, diags) = load_form_schemas(Some(json));
+        assert!(diags.is_empty(), "{diags:?}");
+        let rsvp = &schemas["rsvp"];
+
+        let missing_terms = fields(&[("seats", "-2"), ("terms", "false")]);
+        let ValidationError::Fields(errs) = validate_submission(rsvp, &missing_terms).unwrap_err() else {
+            panic!("expected FieldErrors");
+        };
+        assert!(errs.contains(&("terms".to_string(), "required")), "{errs:?}");
+
+        let ok_fields = fields(&[("seats", "-2"), ("terms", "yes")]);
+        let sub = validate_submission(rsvp, &ok_fields).unwrap();
+        assert_eq!(sub.values["seats"], serde_json::json!(-2));
+        assert_eq!(sub.values["terms"], serde_json::json!(true));
+        assert!(!sub.values.contains_key("updates"));
     }
 }

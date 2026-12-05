@@ -5,6 +5,7 @@ pub mod diagnostics;
 pub mod escape;
 mod expand;
 pub mod fonts;
+pub mod forms;
 pub mod media;
 pub mod preview;
 pub mod starters;
@@ -164,7 +165,13 @@ fn compile_site_internal(
     let expanded_bodies: Vec<expand::ExpandedBody> = doc
         .pages
         .iter()
-        .map(|page| expand::expand_page_body(doc, &page.body))
+        .map(|page| {
+            let page_route = match &page.route {
+                RoutePattern::Static { path } => path.as_str(),
+                RoutePattern::Dynamic { pattern, .. } => pattern.as_str(),
+            };
+            expand::expand_page_body_for_route(doc, page_route, &page.body)
+        })
         .collect();
     let mut diagnostics = diagnostics::run_diagnostics_with_expanded(
         doc,
@@ -204,7 +211,9 @@ fn compile_site_internal(
         let Some(out_path) = output_path_for_page(page) else {
             continue;
         };
-        if page.scripts.iter().any(|s| s.src == "/js/forms.js") {
+        if page.scripts.iter().any(|s| s.src == "/js/forms.js")
+            || expanded_bodies[p_idx].has_generated_form
+        {
             needs_forms_js = true;
         }
         if files.contains_key(&out_path) {
@@ -391,11 +400,27 @@ fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::Expanded
         .or_else(|| doc.tokens.colors.get("bg"))
         .map(String::as_str);
 
-    let mut merged_scripts: Vec<&ScriptRef> = Vec::new();
-    let mut seen_srcs = BTreeSet::new();
+    let mut merged_scripts: Vec<ScriptRef> = Vec::new();
+    let mut seen_srcs: BTreeSet<String> = BTreeSet::new();
     for s in doc.scripts.iter().chain(page.scripts.iter()) {
-        if seen_srcs.insert(s.src.as_str()) {
-            merged_scripts.push(s);
+        if seen_srcs.insert(s.src.clone()) {
+            merged_scripts.push(s.clone());
+        }
+    }
+    if expanded.has_generated_form {
+        if seen_srcs.insert(forms::FORMS_JS_SRC.to_string()) {
+            merged_scripts.push(ScriptRef {
+                src: forms::FORMS_JS_SRC.to_string(),
+                async_load: false,
+                defer: true,
+            });
+        }
+        if seen_srcs.insert(forms::TURNSTILE_SCRIPT_SRC.to_string()) {
+            merged_scripts.push(ScriptRef {
+                src: forms::TURNSTILE_SCRIPT_SRC.to_string(),
+                async_load: true,
+                defer: true,
+            });
         }
     }
 
@@ -578,7 +603,7 @@ fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::Expanded
         );
     }
 
-    for s in merged_scripts {
+    for s in &merged_scripts {
         if !expand::is_safe_script_src(&s.src) {
             continue;
         }
@@ -2142,5 +2167,307 @@ mod tests {
         short_doc.pages[0].title = "   ".to_string();
         let err = compile_site(&short_doc, None, &CompileOptions::default()).unwrap_err();
         assert!(err.diagnostics.iter().any(|d| d.code == "seo_missing_title"));
+    }
+
+    #[test]
+    fn generated_form_blocks_render_accessible_native_inputs_and_newsletter_consent() {
+        let mut doc = base_doc();
+        doc.pages[0].title = "Acme Studio Forms".to_string();
+        doc.pages[0].description = Some(
+            "Accessible native contact and newsletter forms rendered with Turnstile verification."
+                .to_string(),
+        );
+        doc.forms.insert(
+            "quote".to_string(),
+            FormSchema {
+                id: "quote".to_string(),
+                action: "/api/forms/quote".to_string(),
+                method: "POST".to_string(),
+                turnstile_action: "quote".to_string(),
+                fields: vec![
+                    FormFieldSchema {
+                        name: "full_name".to_string(),
+                        label: "Full name".to_string(),
+                        kind: FormFieldKind::Text,
+                        required: true,
+                        placeholder: Some("Alex Rivera".to_string()),
+                        help_text: Some("Enter your preferred contact name.".to_string()),
+                        default_value: None,
+                        options: Vec::new(),
+                        max_chars: Some(100),
+                        min: None,
+                        max: None,
+                        autocomplete: Some("name".to_string()),
+                    },
+                    FormFieldSchema {
+                        name: "email".to_string(),
+                        label: "Email".to_string(),
+                        kind: FormFieldKind::Email,
+                        required: true,
+                        placeholder: None,
+                        help_text: None,
+                        default_value: None,
+                        options: Vec::new(),
+                        max_chars: Some(254),
+                        min: None,
+                        max: None,
+                        autocomplete: Some("email".to_string()),
+                    },
+                    FormFieldSchema {
+                        name: "phone".to_string(),
+                        label: "Phone".to_string(),
+                        kind: FormFieldKind::Phone,
+                        required: false,
+                        placeholder: None,
+                        help_text: None,
+                        default_value: None,
+                        options: Vec::new(),
+                        max_chars: Some(32),
+                        min: None,
+                        max: None,
+                        autocomplete: Some("tel".to_string()),
+                    },
+                    FormFieldSchema {
+                        name: "event_date".to_string(),
+                        label: "Preferred date".to_string(),
+                        kind: FormFieldKind::Date,
+                        required: false,
+                        placeholder: None,
+                        help_text: None,
+                        default_value: None,
+                        options: Vec::new(),
+                        max_chars: None,
+                        min: None,
+                        max: None,
+                        autocomplete: None,
+                    },
+                    FormFieldSchema {
+                        name: "guests".to_string(),
+                        label: "Party size".to_string(),
+                        kind: FormFieldKind::Integer,
+                        required: true,
+                        placeholder: None,
+                        help_text: None,
+                        default_value: Some("10".to_string()),
+                        options: Vec::new(),
+                        max_chars: None,
+                        min: Some(1),
+                        max: Some(100),
+                        autocomplete: None,
+                    },
+                    FormFieldSchema {
+                        name: "service".to_string(),
+                        label: "Service".to_string(),
+                        kind: FormFieldKind::Select,
+                        required: true,
+                        placeholder: None,
+                        help_text: None,
+                        default_value: Some("design".to_string()),
+                        options: vec![
+                            sws_ir::FormFieldOption {
+                                value: "design".to_string(),
+                                label: "Design".to_string(),
+                            },
+                            sws_ir::FormFieldOption {
+                                value: "audit".to_string(),
+                                label: "Audit".to_string(),
+                            },
+                        ],
+                        max_chars: None,
+                        min: None,
+                        max: None,
+                        autocomplete: None,
+                    },
+                    FormFieldSchema {
+                        name: "notes".to_string(),
+                        label: "Project notes".to_string(),
+                        kind: FormFieldKind::Textarea,
+                        required: true,
+                        placeholder: Some("Share key goals".to_string()),
+                        help_text: None,
+                        default_value: None,
+                        options: Vec::new(),
+                        max_chars: Some(1000),
+                        min: None,
+                        max: None,
+                        autocomplete: None,
+                    },
+                    FormFieldSchema {
+                        name: "terms".to_string(),
+                        label: "Accept project terms".to_string(),
+                        kind: FormFieldKind::Checkbox,
+                        required: false,
+                        placeholder: None,
+                        help_text: None,
+                        default_value: None,
+                        options: Vec::new(),
+                        max_chars: None,
+                        min: None,
+                        max: None,
+                        autocomplete: None,
+                    },
+                    FormFieldSchema {
+                        name: "campaign".to_string(),
+                        label: "".to_string(),
+                        kind: FormFieldKind::Hidden,
+                        required: false,
+                        placeholder: None,
+                        help_text: None,
+                        default_value: Some("spring".to_string()),
+                        options: Vec::new(),
+                        max_chars: None,
+                        min: None,
+                        max: None,
+                        autocomplete: None,
+                    },
+                    FormFieldSchema {
+                        name: "source_route".to_string(),
+                        label: "".to_string(),
+                        kind: FormFieldKind::Route,
+                        required: true,
+                        placeholder: None,
+                        help_text: None,
+                        default_value: Some("/".to_string()),
+                        options: Vec::new(),
+                        max_chars: None,
+                        min: None,
+                        max: None,
+                        autocomplete: None,
+                    },
+                ],
+            },
+        );
+        doc.forms.insert(
+            "newsletter".to_string(),
+            FormSchema {
+                id: "newsletter".to_string(),
+                action: "/api/newsletter".to_string(),
+                method: "POST".to_string(),
+                turnstile_action: "newsletter".to_string(),
+                fields: vec![
+                    FormFieldSchema {
+                        name: "email".to_string(),
+                        label: "Newsletter email".to_string(),
+                        kind: FormFieldKind::Email,
+                        required: true,
+                        placeholder: Some("you@example.test".to_string()),
+                        help_text: None,
+                        default_value: None,
+                        options: Vec::new(),
+                        max_chars: Some(254),
+                        min: None,
+                        max: None,
+                        autocomplete: Some("email".to_string()),
+                    },
+                    FormFieldSchema {
+                        name: "consent".to_string(),
+                        label: "I agree to receive email updates.".to_string(),
+                        kind: FormFieldKind::Checkbox,
+                        required: true,
+                        placeholder: None,
+                        help_text: None,
+                        default_value: None,
+                        options: Vec::new(),
+                        max_chars: None,
+                        min: None,
+                        max: None,
+                        autocomplete: None,
+                    },
+                ],
+            },
+        );
+
+        let quote_form_node = Node::Element {
+            uid: None,
+            id: Some("quote-form".to_string()),
+            tag: "form".to_string(),
+            attrs: BTreeMap::from([("data-form-id".to_string(), "quote".to_string())]),
+            classes: Vec::new(),
+            style_refs: Vec::new(),
+            children: Vec::new(),
+        };
+        let nl_form_node = Node::Element {
+            uid: None,
+            id: Some("newsletter-form".to_string()),
+            tag: "form".to_string(),
+            attrs: BTreeMap::from([("data-form-id".to_string(), "newsletter".to_string())]),
+            classes: Vec::new(),
+            style_refs: Vec::new(),
+            children: Vec::new(),
+        };
+        if let Node::Element { children, .. } = &mut doc.pages[0].body[2] {
+            children.push(elem("h2", BTreeMap::new(), vec![text("Contact & Updates")]));
+            children.push(quote_form_node);
+            children.push(nl_form_node);
+        }
+
+        let compiled = compile_site(&doc, None, &CompileOptions::default()).expect("compiles");
+        assert!(compiled.diagnostics.is_empty(), "{:?}", compiled.diagnostics);
+        assert!(compiled.files.contains_key("js/forms.js"));
+        let html = compiled.files.get("index.html").expect("index.html");
+        assert!(!html.contains("data-sws-"), "preview hook leaked: {html}");
+        assert!(html.contains("<script src=\"/js/forms.js\" defer></script>"));
+        assert!(html.contains("<script src=\"https://challenges.cloudflare.com/turnstile/v0/api.js\" async defer></script>"));
+        assert!(html.contains("<label for=\"form-quote-full_name\">Full name</label>"));
+        assert!(html.contains("aria-describedby=\"form-quote-full_name-help\""));
+        assert!(html.contains("id=\"form-quote-full_name-help\""));
+        assert!(html.contains("<select id=\"form-quote-service\" name=\"service\" required>"));
+        assert!(html.contains("type=\"number\""));
+        assert!(html.contains("type=\"date\""));
+        assert!(html.contains("type=\"tel\""));
+        assert!(html.contains("class=\"cf-turnstile\""));
+        assert!(html.contains("<noscript><p>This form requires JavaScript"));
+        assert!(html.contains("role=\"status\""));
+        assert!(html.contains("aria-live=\"polite\""));
+
+        // Newsletter consent checkbox must be required and NEVER pre-checked.
+        let consent_start = html.find("id=\"form-newsletter-consent\"").expect("consent input");
+        let consent_tag_end = html[consent_start..].find('>').unwrap() + consent_start;
+        let consent_tag = &html[consent_start..consent_tag_end];
+        assert!(consent_tag.contains("required"), "{consent_tag}");
+        assert!(!consent_tag.contains("checked"), "CAN-SPAM violation: {consent_tag}");
+        assert!(html.contains("name=\"consent_text\""));
+    }
+
+    #[test]
+    fn form_diagnostics_detect_missing_turnstile_status_and_newsletter_consent() {
+        let mut doc = base_doc();
+        doc.pages[0].title = "Form Diagnostics Fixture".to_string();
+        doc.pages[0].description = Some(
+            "Fixture verifying compiler diagnostics for Turnstile, live status, and consent."
+                .to_string(),
+        );
+        let bad_contact = elem(
+            "form",
+            BTreeMap::from([("action".to_string(), "/api/forms/contact".to_string())]),
+            vec![],
+        );
+        let bad_newsletter = elem(
+            "form",
+            BTreeMap::from([("action".to_string(), "/api/newsletter".to_string())]),
+            vec![elem(
+                "input",
+                BTreeMap::from([
+                    ("id".to_string(), "bad-consent".to_string()),
+                    ("type".to_string(), "checkbox".to_string()),
+                    ("name".to_string(), "consent".to_string()),
+                    ("checked".to_string(), "checked".to_string()),
+                    ("aria-label".to_string(), "Subscribe".to_string()),
+                ]),
+                vec![],
+            )],
+        );
+        if let Node::Element { children, .. } = &mut doc.pages[0].body[2] {
+            children.push(elem("h1", BTreeMap::new(), vec![text("Forms")]));
+            children.push(bad_contact);
+            children.push(bad_newsletter);
+        }
+
+        let diags = check_site_diagnostics(&doc, None, None, &CompileOptions::default());
+        let codes: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
+        assert!(codes.contains(&"form_missing_turnstile"), "{codes:?}");
+        assert!(codes.contains(&"form_missing_live_status"), "{codes:?}");
+        assert!(codes.contains(&"newsletter_missing_consent"), "{codes:?}");
+        assert!(codes.contains(&"newsletter_consent_prechecked"), "{codes:?}");
     }
 }
