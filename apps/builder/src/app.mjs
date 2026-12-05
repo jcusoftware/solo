@@ -182,13 +182,29 @@ export function createBuilderStore({
     return map;
   }
 
+  // Compiler emits responsive variants (`/assets/<stem>-<N>w.<ext>`) that only exist after export
+  // resizing; in-memory previews resolve them back to the original imported bytes.
+  function lookupImportedAsset(assetMap, rel) {
+    const key = `/${rel}`;
+    const exact = assetMap.get(key);
+    if (exact) return exact;
+    const variant = key.match(/^(.+)-\d+w(\.[A-Za-z0-9]+)$/);
+    return variant ? assetMap.get(`${variant[1]}${variant[2]}`) || null : null;
+  }
+
   function rewriteHtmlWithAssetMap(html, assetMap) {
     if (typeof html !== 'string' || !html || !assetMap || assetMap.size === 0) return html;
-    return html.replace(/(src|href)=(["'])\/?(assets\/[A-Za-z0-9._-]+)\2/gi, (full, attr, quote, rel) => {
-      const entry = assetMap.get(`/${rel}`);
-      if (!entry) return full;
-      return `${attr}=${quote}data:${entry.content_type};base64,${entry.bytes_base64}${quote}`;
-    });
+    return html
+      .replace(/\s(?:srcset|imagesrcset)=(["'])([^"']*)\1/gi, (full, _quote, value) => {
+        const urls = value.match(/\/?assets\/[A-Za-z0-9._-]+/g) || [];
+        const imported = urls.some((u) => lookupImportedAsset(assetMap, u.replace(/^\//, '')));
+        return imported ? '' : full;
+      })
+      .replace(/(src|href)=(["'])\/?(assets\/[A-Za-z0-9._-]+)\2/gi, (full, attr, quote, rel) => {
+        const entry = lookupImportedAsset(assetMap, rel);
+        if (!entry) return full;
+        return `${attr}=${quote}data:${entry.content_type};base64,${entry.bytes_base64}${quote}`;
+      });
   }
 
   function rewriteSnapshotForCanvas(snap) {

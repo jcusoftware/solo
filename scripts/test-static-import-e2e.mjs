@@ -545,7 +545,7 @@ try {
   const previewFrame = page.frameLocator('#sws-preview-frame');
   await previewFrame.locator('img[alt="Crusty sourdough boule"]').waitFor();
   const canvasImgSrc = await previewFrame.locator('img[alt="Crusty sourdough boule"]').getAttribute('src');
-  assert.ok(canvasImgSrc && canvasImgSrc.startsWith('data:image/png;base64,'), 'canvas preview resolves copied raster asset');
+  assert.ok(canvasImgSrc && canvasImgSrc.startsWith('data:image/png;base64,'), `canvas preview resolves copied raster asset (got ${String(canvasImgSrc).slice(0, 80)})`);
 
   let savedProjectJson = null;
   await page.evaluate(async () => {
