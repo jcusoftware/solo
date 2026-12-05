@@ -40,11 +40,20 @@
 //!   styles, fonts and images from `'self'`, images also `data:`) and
 //!   `base-uri 'none'`, since it is a Solo-controlled shell, not arbitrary
 //!   compiled output.
+//! * `import-reference` ([`IMPORT_REFERENCE_HEADERS`]): the inert Original
+//!   Reference preview (#87). Documents the meta-CSP contract enforced inside
+//!   the `sandbox=""` srcdoc iframe — `INERT_REFERENCE_CSP` in
+//!   `crates/sws-import/src/reference.rs` as a `<meta http-equiv>` tag, plus
+//!   `frame-ancestors 'none'` in this header copy. No Worker emits this
+//!   profile today; the reference frame is client-side, so the profile is a
+//!   checked-in contract copy kept parity-tested against the meta CSP.
 //!
-//! `preview` and `canvas` carry `frame-ancestors 'none'` in their consts (fail
-//! closed). [`HeaderProfile::resolve`] replaces that source with the configured
-//! Studio origin only after [`frame_origin`] validates it (scheme, host and
-//! optional port; `http` only for loopback); anything else stays `'none'`.
+//! `preview`, `canvas` and `import-reference` carry `frame-ancestors 'none'` in
+//! their consts (fail closed). [`HeaderProfile::resolve`] replaces that source
+//! with the configured Studio origin only after [`frame_origin`] validates it
+//! (scheme, host and optional port; `http` only for loopback); anything else
+//! stays `'none'`. Only `preview` and `canvas` have runtime application points
+//! today; `import-reference` documents the srcdoc iframe contract (see above).
 
 /// Security headers applied to every response: static assets via `_headers`,
 /// Worker responses via [`with_security_headers`]. This is the `site` profile.
@@ -850,7 +859,11 @@ mod tests {
             "https:/studio.example",
         ] {
             assert_eq!(frame_origin(bad), None, "{bad:?}");
-            for p in [HeaderProfile::Preview, HeaderProfile::Canvas] {
+            for p in [
+                HeaderProfile::Preview,
+                HeaderProfile::Canvas,
+                HeaderProfile::ImportReference,
+            ] {
                 assert_eq!(p.resolve(Some(bad)), owned(p.headers()), "{bad:?}");
             }
         }
