@@ -416,6 +416,11 @@ fn expand_single(ctx: &mut EvalContext<'_>, node: &Node, out: &mut Vec<ExpandedN
                 if let Some(asset) = crate::media::resolve_media_asset(ctx.doc, &raw_src) {
                     let (eff_w, eff_h) = crate::media::effective_dimensions(asset);
                     if matches!(asset.content_type.as_str(), "image/gif" | "image/avif") {
+                        // GIF/AVIF pass through untouched and never get -Nw variant
+                        // files, so drop any author-supplied srcset/imagesrcset that
+                        // would point at candidates that are never written.
+                        merged_attrs.remove("srcset");
+                        merged_attrs.remove("imagesrcset");
                         merged_attrs.insert("src".to_string(), asset.src.clone());
                     } else {
                         let widths = crate::media::planned_variant_widths(eff_w);

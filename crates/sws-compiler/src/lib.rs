@@ -499,10 +499,20 @@ fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::Expanded
         let resolved_og_image = og_image_raw.and_then(|raw| {
             if let Some(media_id) = raw.strip_prefix("media:") {
                 doc.media.get(media_id).map(|asset| {
-                    let (eff_w, _) = media::effective_dimensions(asset);
-                    let widths = media::planned_variant_widths(eff_w);
-                    let default_w = widths.last().copied().unwrap_or(eff_w);
-                    format!("{base_trimmed}{}", media::variant_path(asset, default_w))
+                    if matches!(asset.content_type.as_str(), "image/gif" | "image/avif") {
+                        // GIF/AVIF pass through untouched: no -Nw variant files are ever
+                        // written (sws-cli skips variant generation for them), so og:image
+                        // must point at the original src, mirroring the guard in expand.rs.
+                        format!(
+                            "{base_trimmed}/{}",
+                            asset.src.trim().trim_start_matches('/')
+                        )
+                    } else {
+                        let (eff_w, _) = media::effective_dimensions(asset);
+                        let widths = media::planned_variant_widths(eff_w);
+                        let default_w = widths.last().copied().unwrap_or(eff_w);
+                        format!("{base_trimmed}{}", media::variant_path(asset, default_w))
+                    }
                 })
             } else if raw.starts_with('/') {
                 Some(format!("{base_trimmed}{raw}"))
@@ -720,7 +730,7 @@ mod tests {
     use serde_json::json;
     use sws_ir::{
         ComponentDef, ContrastPair, DesignTokens, FormFieldKind, FormFieldSchema, FormSchema,
-        FontTokens, IrStyleRule, JsonLdBlock, Node, PropKind, PropSpec, SeoMeta,
+        FontTokens, IrStyleRule, JsonLdBlock, MediaAsset, Node, PropKind, PropSpec, SeoMeta,
     };
     use sws_plugin::{
         DiagnosticSeverity, PluginComponent, PluginDiagnostic, PluginError, PluginFormSchema,
@@ -2167,6 +2177,76 @@ mod tests {
         short_doc.pages[0].title = "   ".to_string();
         let err = compile_site(&short_doc, None, &CompileOptions::default()).unwrap_err();
         assert!(err.diagnostics.iter().any(|d| d.code == "seo_missing_title"));
+    }
+
+    #[test]
+    fn og_image_media_gif_and_avif_point_at_original_src_not_variants() {
+        let mut doc = base_doc();
+        doc.media.insert(
+            "logo".to_string(),
+            MediaAsset {
+                id: "logo".to_string(),
+                src: "/assets/logo.gif".to_string(),
+                content_type: "image/gif".to_string(),
+                bytes: 4_096,
+                width: 600,
+                height: 600,
+                alt: "Acme mark".to_string(),
+                decorative: false,
+                focal_point: None,
+                crop: None,
+                sizes: None,
+            },
+        );
+        doc.media.insert(
+            "badge".to_string(),
+            MediaAsset {
+                id: "badge".to_string(),
+                src: "/assets/badge.avif".to_string(),
+                content_type: "image/avif".to_string(),
+                bytes: 8_192,
+                width: 320,
+                height: 320,
+                alt: "Acme badge".to_string(),
+                decorative: false,
+                focal_point: None,
+                crop: None,
+                sizes: None,
+            },
+        );
+
+        // GIF/AVIF never get -Nw variant files (sws-cli skips variant generation for
+        // them), so og:image must resolve to the original src URL under base_url.
+        doc.pages[0].open_graph = Some(sws_ir::PageOpenGraph {
+            image: Some("media:logo".to_string()),
+            ..Default::default()
+        });
+        let compiled =
+            compile_site(&doc, None, &CompileOptions::default()).expect("compiles cleanly");
+        let index_html = compiled.files.get("index.html").expect("index.html");
+        assert!(
+            index_html.contains(
+                "<meta property=\"og:image\" content=\"https://acme.example/assets/logo.gif\">"
+            ),
+            "{index_html}"
+        );
+        assert!(index_html.contains("<meta property=\"og:image:alt\" content=\"Acme mark\">"));
+        assert!(!index_html.contains("logo-"), "{index_html}");
+
+        doc.pages[0].open_graph = Some(sws_ir::PageOpenGraph {
+            image: Some("media:badge".to_string()),
+            ..Default::default()
+        });
+        let compiled =
+            compile_site(&doc, None, &CompileOptions::default()).expect("compiles cleanly");
+        let index_html = compiled.files.get("index.html").expect("index.html");
+        assert!(
+            index_html.contains(
+                "<meta property=\"og:image\" content=\"https://acme.example/assets/badge.avif\">"
+            ),
+            "{index_html}"
+        );
+        assert!(!index_html.contains("badge-"), "{index_html}");
     }
 
     #[test]
