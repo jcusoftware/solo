@@ -2321,3 +2321,146 @@ fn rename_page_and_seo_commands_keep_uids_and_round_trip() {
     history.redo().expect("redo rename_page");
     assert_eq!(uid_of(history.document(), "pages[0].body[0]"), orig_uid);
 }
+
+#[test]
+fn form_schema_commands_round_trip_and_enforce_strict_invariants() {
+    use crate::types::{FormFieldKind, FormFieldOption, FormFieldSchema, FormSchema};
+
+    let doc = upgraded();
+    let orig_canonical = canonical_json(&doc);
+    let mut history = History::new(doc).expect("editable history");
+
+    let contact_form = FormSchema {
+        id: "quote".to_string(),
+        action: "/api/forms/quote".to_string(),
+        method: "POST".to_string(),
+        turnstile_action: "quote".to_string(),
+        fields: vec![
+            FormFieldSchema {
+                name: "email".to_string(),
+                label: "Work email".to_string(),
+                kind: FormFieldKind::Email,
+                required: true,
+                placeholder: Some("you@company.example".to_string()),
+                help_text: Some("We reply within one business day.".to_string()),
+                default_value: None,
+                options: Vec::new(),
+                max_chars: Some(254),
+                min: None,
+                max: None,
+                autocomplete: Some("email".to_string()),
+            },
+            FormFieldSchema {
+                name: "tier".to_string(),
+                label: "Plan tier".to_string(),
+                kind: FormFieldKind::Select,
+                required: true,
+                placeholder: None,
+                help_text: None,
+                default_value: Some("standard".to_string()),
+                options: vec![
+                    FormFieldOption {
+                        value: "standard".to_string(),
+                        label: "Standard".to_string(),
+                    },
+                    FormFieldOption {
+                        value: "pro".to_string(),
+                        label: "Pro".to_string(),
+                    },
+                ],
+                max_chars: None,
+                min: None,
+                max: None,
+                autocomplete: None,
+            },
+        ],
+    };
+
+    let tx1 = history
+        .apply(&CommandBatch::new(vec![Command::UpsertFormSchema {
+            form: contact_form.clone(),
+        }]))
+        .expect("insert form schema");
+    assert_eq!(tx1.touched, vec!["forms/quote"]);
+    assert_eq!(history.document().forms["quote"], contact_form);
+
+    // Overwrite same form schema in place.
+    let mut updated_form = contact_form.clone();
+    updated_form.fields[0].label = "Business email".to_string();
+    history
+        .apply(&CommandBatch::new(vec![Command::UpsertFormSchema {
+            form: updated_form.clone(),
+        }]))
+        .expect("update form schema");
+    assert_eq!(history.document().forms["quote"].fields[0].label, "Business email");
+
+    // Pre-checked CAN-SPAM newsletter consent must fail in strict mode without mutating doc.
+    let bad_newsletter = FormSchema {
+        id: "newsletter".to_string(),
+        action: "/api/newsletter".to_string(),
+        method: "POST".to_string(),
+        turnstile_action: "newsletter".to_string(),
+        fields: vec![
+            FormFieldSchema {
+                name: "email".to_string(),
+                label: "Email".to_string(),
+                kind: FormFieldKind::Email,
+                required: true,
+                placeholder: None,
+                help_text: None,
+                default_value: None,
+                options: Vec::new(),
+                max_chars: Some(254),
+                min: None,
+                max: None,
+                autocomplete: Some("email".to_string()),
+            },
+            FormFieldSchema {
+                name: "consent".to_string(),
+                label: "Send updates".to_string(),
+                kind: FormFieldKind::Checkbox,
+                required: true,
+                placeholder: None,
+                help_text: None,
+                default_value: Some("yes".to_string()),
+                options: Vec::new(),
+                max_chars: None,
+                min: None,
+                max: None,
+                autocomplete: None,
+            },
+        ],
+    };
+    let err = history
+        .apply(&CommandBatch::new(vec![Command::UpsertFormSchema {
+            form: bad_newsletter,
+        }]))
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidValue);
+    assert!(!history.document().forms.contains_key("newsletter"));
+
+    // Remove form schema, then undo all 3 steps back to exact initial document.
+    history
+        .apply(&CommandBatch::new(vec![Command::RemoveFormSchema {
+            id: "quote".to_string(),
+        }]))
+        .expect("remove form schema");
+    assert!(!history.document().forms.contains_key("quote"));
+
+    history.undo().expect("undo remove");
+    assert_eq!(history.document().forms["quote"], updated_form);
+    history.undo().expect("undo update");
+    assert_eq!(history.document().forms["quote"], contact_form);
+    history.undo().expect("undo insert");
+    assert_eq!(canonical_json(history.document()), orig_canonical);
+
+    history.redo().expect("redo insert");
+    assert_eq!(history.document().forms["quote"], contact_form);
+
+    let err = history
+        .apply(&CommandBatch::new(vec![Command::RemoveFormSchema {
+            id: "missing".to_string(),
+        }]))
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::NotFound);
+}

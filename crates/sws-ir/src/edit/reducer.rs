@@ -14,8 +14,8 @@ use crate::patch::{IrError, IrPatch, apply_patch};
 use crate::types::{Node, RoutePattern, SiteDocument};
 use crate::validate::{
     CARDLESS_MAX_SITE_MEDIA_BYTES, R2_MAX_SITE_MEDIA_BYTES, is_valid_dynamic_route,
-    is_valid_https_url, is_valid_static_route, validate_media_asset, validate_page_open_graph,
-    validate_redirects,
+    is_valid_https_url, is_valid_static_route, validate_form_schema, validate_media_asset,
+    validate_page_open_graph, validate_redirects,
 };
 
 type Applied = (Command, Vec<String>);
@@ -876,6 +876,31 @@ fn apply_command(
             Ok((
                 Command::UpsertMediaAsset { asset: previous },
                 vec![format!("media/{id}")],
+            ))
+        }
+        Command::UpsertFormSchema { form } => {
+            if mode == Mode::Strict {
+                let issues = validate_form_schema(&form.id, form);
+                if let Some(first) = issues.first() {
+                    return Err(err(ErrorCode::InvalidValue, first.message.clone())
+                        .with_paths(vec![first.path.clone()]));
+                }
+            }
+            let id = form.id.clone();
+            let previous = doc.forms.insert(id.clone(), form.clone());
+            let inverse = match previous {
+                Some(prev) => Command::UpsertFormSchema { form: prev },
+                None => Command::RemoveFormSchema { id: id.clone() },
+            };
+            Ok((inverse, vec![format!("forms/{id}")]))
+        }
+        Command::RemoveFormSchema { id } => {
+            let Some(previous) = doc.forms.remove(id) else {
+                return Err(not_found("form schema", id));
+            };
+            Ok((
+                Command::UpsertFormSchema { form: previous },
+                vec![format!("forms/{id}")],
             ))
         }
     }

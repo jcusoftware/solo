@@ -216,6 +216,40 @@ fn batches(doc: &Value) -> Vec<Value> {
                 }
             }
         ] }),
+        json!({ "version": 1, "commands": [
+            {
+                "op": "upsert_form_schema",
+                "form": {
+                    "id": "quote",
+                    "action": "/api/forms/quote",
+                    "method": "POST",
+                    "turnstile_action": "quote",
+                    "fields": [
+                        {
+                            "name": "email",
+                            "label": "Email",
+                            "kind": "email",
+                            "required": true,
+                            "max_chars": 254,
+                            "autocomplete": "email"
+                        },
+                        {
+                            "name": "topic",
+                            "label": "Topic",
+                            "kind": "select",
+                            "required": true,
+                            "options": [
+                                { "value": "general", "label": "General" }
+                            ]
+                        }
+                    ]
+                }
+            },
+            {
+                "op": "remove_form_schema",
+                "id": "quote"
+            }
+        ] }),
     ]
 }
 
@@ -259,7 +293,7 @@ fn batches_transactions_and_inverses_from_the_reducer_validate() {
         })
         .collect();
     assert_eq!(ops, schema_ops, "ops exercised vs ops in the schema");
-    assert_eq!(schema_ops.len(), 27);
+    assert_eq!(schema_ops.len(), 29);
 }
 
 #[test]
