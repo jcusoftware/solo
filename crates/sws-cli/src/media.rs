@@ -30,14 +30,39 @@ fn load_manifest_near(input_path: &Path) -> Result<Option<BTreeMap<String, Asset
     let manifest: AssetManifest = serde_json::from_str(&text)
         .map_err(|e| format!("invalid assets-manifest.json '{}': {e}", manifest_path.display()))?;
     let mut by_src = BTreeMap::new();
+    let mut entry_bytes_sum = 0u64;
     for entry in manifest.entries {
+        if by_src.contains_key(&entry.src) {
+            return Err(format!(
+                "duplicate asset src '{}' in assets-manifest.json '{}'",
+                entry.src,
+                manifest_path.display()
+            ));
+        }
+        entry_bytes_sum = entry_bytes_sum.checked_add(entry.bytes).ok_or_else(|| {
+            format!("assets-manifest.json '{}' entry byte sum overflows u64", manifest_path.display())
+        })?;
         by_src.insert(entry.src.clone(), entry);
+    }
+    if entry_bytes_sum != manifest.total_bytes {
+        return Err(format!(
+            "assets-manifest.json '{}' total_bytes {} does not match entry bytes sum {entry_bytes_sum}",
+            manifest_path.display(),
+            manifest.total_bytes
+        ));
     }
     Ok(Some(by_src))
 }
 
-fn safe_rel_asset(rel: &str) -> Result<PathBuf, String> {
-    let trimmed = rel.trim().trim_start_matches('/');
+/// Resolve an asset reference to a safe relative path. Absolute references must
+/// live under the `/assets/` namespace — the same contract `validate_ir` enforces
+/// for media src — instead of being silently rebased onto the project root.
+pub(crate) fn safe_rel_asset(rel: &str) -> Result<PathBuf, String> {
+    let raw = rel.trim();
+    if raw.starts_with('/') && !raw.starts_with("/assets/") {
+        return Err(format!("unsafe asset path '{rel}'"));
+    }
+    let trimmed = raw.trim_start_matches('/');
     if trimmed.is_empty() || trimmed.contains('\\') || trimmed.contains(':') {
         return Err(format!("unsafe asset path '{rel}'"));
     }
@@ -72,6 +97,13 @@ fn find_asset_file_near(raw_src: &str, id_hint: &str, input_path: &Path) -> Resu
         roots.push(cwd);
     }
     for root in roots {
+        // Candidate order matters: the full relative path wins first. The bare
+        // `.solo` staging fallbacks may substitute a same-named file from a
+        // different directory; that is deliberate and safe because
+        // `verify_against_manifest` enforces byte identity (SHA-256 +
+        // content-type) whenever a project manifest exists, so a substituted
+        // file can only pass when it is identical to the verified asset.
+        // Manifest-less projects keep the pre-#84 opt-in (unverified) behavior.
         for candidate in [
             root.join(&rel_from_assets),
             root.join(".solo").join("assets").join(&filename),
@@ -94,38 +126,49 @@ fn find_media_source(asset: &MediaAsset, input_path: &Path) -> Result<PathBuf, S
     find_asset_file_near(&asset.src, &asset.id, input_path)
 }
 
+/// Verify raw asset bytes against the project `assets-manifest.json`.
+///
+/// A missing manifest keeps the historical opt-in behavior (no verification).
+/// When a manifest EXISTS, verification fails closed: the asset must have an
+/// entry, and SHA-256, content-type, and magic-byte sniff must all agree
+/// (F-05). `declared_content_type` is `Some` for `doc.media` assets (cross-checked
+/// against the entry) and `None` for direct `/assets/...` references, where the
+/// manifest entry is the only content-type declaration.
 fn verify_against_manifest(
-    asset: &MediaAsset,
+    src: &str,
+    declared_content_type: Option<&str>,
     raw: &[u8],
     manifest: Option<&BTreeMap<String, AssetManifestEntry>>,
 ) -> Result<(), String> {
     let Some(map) = manifest else {
         return Ok(());
     };
-    let Some(entry) = map.get(&asset.src) else {
-        return Ok(());
+    let Some(entry) = map.get(src) else {
+        return Err(format!(
+            "asset '{src}' has no entry in assets-manifest.json; refusing to copy unverified asset bytes"
+        ));
     };
     let actual_sha = sha256_hex(raw);
     if actual_sha != entry.sha256 {
         return Err(format!(
-            "asset '{}' SHA-256 mismatch against assets-manifest.json (expected {}, got {actual_sha})",
-            asset.src, entry.sha256
+            "asset '{src}' SHA-256 mismatch against assets-manifest.json (expected {}, got {actual_sha})",
+            entry.sha256
         ));
     }
-    if entry.content_type != asset.content_type {
+    if let Some(declared) = declared_content_type
+        && declared != entry.content_type
+    {
         return Err(format!(
-            "asset '{}' content_type mismatch against assets-manifest.json",
-            asset.src
+            "asset '{src}' content_type mismatch against assets-manifest.json"
         ));
     }
     if let Some(sniffed) = sniff(raw)
-        && sniffed.mime() != asset.content_type
+        && sniffed.mime() != entry.content_type
     {
         return Err(format!(
-            "asset '{}' magic bytes ({}) do not match declared content_type '{}'",
-            asset.src,
+            "asset '{src}' magic bytes ({}) do not match declared content_type '{}'",
             sniffed.mime(),
-            asset.content_type
+            entry.content_type
         ));
     }
     Ok(())
@@ -167,7 +210,12 @@ pub fn materialize_referenced_media(
         let src_path = find_media_source(asset, input_path)?;
         let raw = fs::read(&src_path)
             .map_err(|e| format!("failed to read media '{}': {e}", src_path.display()))?;
-        verify_against_manifest(asset, &raw, manifest.as_ref())?;
+        verify_against_manifest(
+            &asset.src,
+            Some(&asset.content_type),
+            &raw,
+            manifest.as_ref(),
+        )?;
 
         // Always copy the exact original raster asset to `<out_public>/<asset.src>` so byte
         // identity is preserved across build & export.
@@ -238,9 +286,13 @@ pub fn materialize_referenced_media(
     }
 
     for rel_path in direct_paths {
+        // Manifest `src` keys are absolute (`/assets/...`); direct references
+        // arrive with the leading slash trimmed.
+        let manifest_src = format!("/{rel_path}");
         let src_path = find_asset_file_near(&rel_path, &rel_path, input_path)?;
         let raw = fs::read(&src_path)
             .map_err(|e| format!("failed to read direct asset '{}': {e}", src_path.display()))?;
+        verify_against_manifest(&manifest_src, None, &raw, manifest.as_ref())?;
         let safe_rel = safe_rel_asset(&rel_path)?;
         let dst = out_public.join(&safe_rel);
         if let Some(parent) = dst.parent() {
@@ -279,7 +331,12 @@ pub fn copy_referenced_project_assets(
         let src_path = find_media_source(asset, input_path)?;
         let raw = fs::read(&src_path)
             .map_err(|e| format!("failed to read project media '{}': {e}", src_path.display()))?;
-        verify_against_manifest(asset, &raw, existing_manifest.as_ref())?;
+        verify_against_manifest(
+            &asset.src,
+            Some(&asset.content_type),
+            &raw,
+            existing_manifest.as_ref(),
+        )?;
 
         let rel = safe_rel_asset(&asset.src)?;
         let dst = export_outdir.join(&rel);
@@ -312,9 +369,16 @@ pub fn copy_referenced_project_assets(
     }
 
     for rel_path in direct_paths {
+        let manifest_src = format!("/{rel_path}");
+        if entries.iter().any(|e| e.src == manifest_src) {
+            // Already exported as referenced media with the same src; emitting
+            // it twice would produce a manifest with duplicate src entries.
+            continue;
+        }
         let src_path = find_asset_file_near(&rel_path, &rel_path, input_path)?;
         let raw = fs::read(&src_path)
             .map_err(|e| format!("failed to read direct asset '{}': {e}", src_path.display()))?;
+        verify_against_manifest(&manifest_src, None, &raw, existing_manifest.as_ref())?;
         let rel = safe_rel_asset(&rel_path)?;
         let dst = export_outdir.join(&rel);
         if let Some(parent) = dst.parent() {
@@ -323,6 +387,19 @@ pub fn copy_referenced_project_assets(
         if fs::canonicalize(&src_path).ok() != fs::canonicalize(&dst).ok() {
             fs::write(&dst, &raw)
                 .map_err(|e| format!("failed to write '{}': {e}", dst.display()))?;
+        }
+        // The exported manifest must describe direct assets too (#84). Only
+        // carry over entries the project manifest already vouches for; a
+        // manifest-less project stays opt-in and emits no manifest.
+        if let Some(existing) = existing_manifest
+            .as_ref()
+            .and_then(|m| m.get(&manifest_src))
+        {
+            let mut entry = existing.clone();
+            entry.sha256 = sha256_hex(&raw);
+            entry.bytes = raw.len() as u64;
+            total_bytes += entry.bytes;
+            entries.push(entry);
         }
     }
 

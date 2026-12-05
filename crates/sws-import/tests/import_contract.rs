@@ -654,3 +654,115 @@ fn issue_87_inert_reference_preview_strips_scripts_forms_links_and_external_urls
     assert!(preview.srcdoc_html.contains("data:image/png;base64,"));
     assert!(!preview.omitted_items.is_empty());
 }
+
+#[test]
+fn issue_86_zip_local_header_offset_overflow_is_malformed_not_panic() {
+    let html = br#"<!doctype html><html lang="en"><head><title>Overflow</title></head><body><main><h1>Hi</h1></main></body></html>"#;
+    let mut zip = build_zip(&[ZipSpec {
+        path: "index.html",
+        bytes: html,
+        method: 0,
+        flags: 0,
+        ext_attrs: 0,
+        ver_made: 0x031E,
+        override_uncomp_size: None,
+    }]);
+
+    // Patch the single central-directory record's local file header offset
+    // (CD record offset + 42) to a value whose `+ 30` overflows `usize` on
+    // wasm32 (32-bit): 0xFFFFFFF7 + 30 wraps there (v0.4.1 review F-01). The
+    // reader must return the same `malformed_zip` diagnostic instead of
+    // panicking at the add (debug) or slicing out of bounds (release).
+    let cd_pos = 30 + "index.html".len() + html.len();
+    let bad_local_offset = u32::MAX - 8;
+    zip[cd_pos + 42..cd_pos + 46].copy_from_slice(&bad_local_offset.to_le_bytes());
+
+    let res = import_zip_bytes("overflow.zip", &zip, &ImportLimits::default(), false);
+    assert!(
+        !res.ok,
+        "overflow-inducing local_offset must block the import, not panic"
+    );
+    assert!(
+        res.diagnostics
+            .iter()
+            .any(|d| d.code == "malformed_zip" && d.message.contains("corrupt local header")),
+        "{:?}",
+        res.diagnostics
+    );
+}
+
+#[test]
+fn imported_title_and_description_are_capped_on_char_boundaries() {
+    // v0.4.1 review F-07: untrusted <title> / <meta description> must be capped
+    // at import time (256 chars / 2 KiB), truncated on char boundaries, and
+    // `SiteDocument.name` (derived from the first page title) inherits the cap.
+    let big_title = "T".repeat(100 * 1024);
+    // 3-byte chars so the 2 KiB byte cap lands mid-character and must back off.
+    let big_description = "\u{20AC}".repeat(1000); // 3000 bytes
+    let html = format!(
+        r#"<!doctype html><html lang="en"><head><title>{big_title}</title><meta name="description" content="{big_description}"></head><body><main><h1>Caps</h1></main></body></html>"#
+    );
+    let res = import_entries(
+        ImportSourceKind::Folder,
+        "caps",
+        vec![ImportFileEntry {
+            path: "index.html".into(),
+            bytes: html.into_bytes(),
+        }],
+        &ImportLimits::default(),
+        false,
+    );
+    assert!(res.ok, "{:?}", res.diagnostics);
+    let doc = res.document.as_ref().expect("imported document");
+    let page = &doc.pages[0];
+    assert_eq!(page.title, "T".repeat(256));
+    assert_eq!(
+        doc.name.chars().count(),
+        256,
+        "site name derives from the first page title and must inherit the cap"
+    );
+    let description = page.description.as_deref().expect("description");
+    assert_eq!(description.chars().count(), 682); // floor(2048 / 3)
+    assert_eq!(description.len(), 2046); // backed off to a char boundary
+}
+
+#[test]
+fn directory_index_pages_flag_url_changed() {
+    // v0.4.1 review F-19: `about/index.html` -> `/about` changes the public URL
+    // and must be flagged (`route_normalized`), while the root `index.html` ->
+    // `/` mapping stays unflagged.
+    let about = br#"<!doctype html><html lang="en"><head><title>About</title></head><body><main><h1>About</h1></main></body></html>"#;
+    let res = import_entries(
+        ImportSourceKind::Folder,
+        "dir-index",
+        vec![
+            ImportFileEntry {
+                path: "index.html".into(),
+                bytes: b"<h1>Home</h1>".to_vec(),
+            },
+            ImportFileEntry {
+                path: "about/index.html".into(),
+                bytes: about.to_vec(),
+            },
+        ],
+        &ImportLimits::default(),
+        false,
+    );
+    assert!(res.ok, "{:?}", res.diagnostics);
+    let route_flags: Vec<(&str, bool)> = res
+        .routes
+        .iter()
+        .map(|r| (r.source_path.as_str(), r.url_changed))
+        .collect();
+    assert_eq!(
+        route_flags,
+        vec![("index.html", false), ("about/index.html", true)]
+    );
+    assert!(
+        res.diagnostics
+            .iter()
+            .any(|d| d.code == "route_normalized" && d.path == "about/index.html"),
+        "{:?}",
+        res.diagnostics
+    );
+}

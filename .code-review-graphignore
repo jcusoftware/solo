@@ -1,0 +1,19 @@
+# Build artifacts
+node_modules/**
+target/**
+dist/**
+**/build/**
+.wrangler/tmp/**
+.lighthouseci/**
+
+# Generated output
+core/public/**
+sites/*/public/**
+apps/builder/dist/**
+
+# Private zone (off-limits)
+private/**
+
+# Misc
+.dev.vars
+*.log

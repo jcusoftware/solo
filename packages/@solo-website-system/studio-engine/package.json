@@ -1,6 +1,6 @@
 {
   "name": "@solo-website-system/studio-engine",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "type": "module",
   "description": "Typed TypeScript/ESM wrapper and MessagePort adapter over the opaque Rust/Wasm Solo Website System editing session.",
   "license": "MIT OR Apache-2.0",
@@ -17,13 +17,14 @@
       "import": "./src/index.mjs"
     },
     "./worker": {
-      "types": "./index.d.ts",
+      "types": "./worker.d.ts",
       "import": "./src/worker-adapter.mjs"
     }
   },
   "files": [
     "src/*.mjs",
     "index.d.ts",
+    "worker.d.ts",
     "README.md",
     "LICENSE-MIT",
     "LICENSE-APACHE"

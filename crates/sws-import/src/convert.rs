@@ -13,6 +13,11 @@ use crate::input::{ImportDiagnostic, ImportInputTree};
 use crate::routes::{DiscoveredPage, RouteTable, rewrite_anchor_href};
 use crate::util::sanitize_slug_segment;
 
+/// Maximum imported page title length in Unicode scalar values (ingest cap, v0.4.1 review F-07).
+const MAX_TITLE_CHARS: usize = 256;
+/// Maximum imported page description length in UTF-8 bytes (2 KiB, ingest cap, v0.4.1 review F-07).
+const MAX_DESCRIPTION_BYTES: usize = 2 * 1024;
+
 struct ConvertCtx<'a> {
     tree: &'a ImportInputTree,
     table: &'a RouteTable,
@@ -249,6 +254,26 @@ struct PageMeta {
     has_external_css: bool,
 }
 
+/// Truncate `text` to at most `max_chars` Unicode scalars, ending on a char boundary.
+fn cap_text_chars(text: &str, max_chars: usize) -> String {
+    match text.char_indices().nth(max_chars) {
+        Some((byte_idx, _)) => text[..byte_idx].to_string(),
+        None => text.to_string(),
+    }
+}
+
+/// Truncate `text` to at most `max_bytes` UTF-8 bytes, backing off to a char boundary.
+fn cap_text_bytes(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_string();
+    }
+    let mut end = max_bytes;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_string()
+}
+
 fn extract_page_meta(doc: &HtmlDocument, _source_path: &str) -> PageMeta {
     let mut meta = PageMeta {
         title: String::new(),
@@ -258,6 +283,13 @@ fn extract_page_meta(doc: &HtmlDocument, _source_path: &str) -> PageMeta {
         has_external_css: false,
     };
     walk_meta(&doc.children, &mut meta);
+    // Cap untrusted ingest dimensions once, here: titles and descriptions flow
+    // into IR JSON, `SiteDocument.name` (derived from the first page title),
+    // and the compiled `<title>`, so the caps cover all of them transitively.
+    meta.title = cap_text_chars(&meta.title, MAX_TITLE_CHARS);
+    if let Some(description) = meta.description.as_deref() {
+        meta.description = Some(cap_text_bytes(description, MAX_DESCRIPTION_BYTES));
+    }
     meta
 }
 

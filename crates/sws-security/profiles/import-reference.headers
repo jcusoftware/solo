@@ -1,8 +1,14 @@
 # Golden copy of the `import-reference` security-header profile
 # (IMPORT_REFERENCE_HEADERS in crates/sws-security/src/headers.rs). Not served
-# as a static file; `cargo test -p sws-security` asserts exact two-way parity.
-# `frame-ancestors 'none'` is the fail-closed default; HeaderProfile::resolve
-# replaces it with a validated Studio origin at the application point.
+# as a static file; `cargo test -p sws-security` asserts exact two-way parity,
+# and tests/unit/check-headers.test.mjs asserts the Content-Security-Policy
+# below equals INERT_REFERENCE_CSP in crates/sws-import/src/reference.rs plus
+# frame-ancestors 'none'.
+# No Worker emits this profile today: the Original Reference preview (#87) is
+# a client-side <iframe sandbox=""> srcdoc whose enforcement is the embedded
+# <meta http-equiv> CSP (INERT_REFERENCE_CSP). This file documents that
+# meta-CSP contract — with the header-only frame-ancestors 'none' fail-closed
+# default — so any future application point stays parity-checked.
 /*
   Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
   X-Content-Type-Options: nosniff

@@ -21,7 +21,7 @@ Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v
 | `v0.3.1 — Templates, Fonts & Media Library` | Closed | 3/3 | Shipped in `v0.3.1` (`#97`, `#98`, `#99`) |
 | `v0.3.2 — Pages, Navigation & SEO` | Closed | 3/3 | Shipped in `v0.3.2` (`#100`, `#101`, `#102`) |
 | `v0.3.3 — Visual Form Builder` | Closed | 1/1 | Shipped in `v0.3.3` (`#103`; full `v0.3` series shipped) |
-| `v0.4.0 — Import Static Sites` | Closed | 6/6 | Shipped in `v0.4.0` (`#83`–`#88`; bounded folder/ZIP import, inert reference preview, portable rasters, E2E + docs) |
+| `v0.4.0 — Import Static Sites` | Open | 6/6 | All 6 issues done; milestone still open on GitHub. Shipped in `v0.4.0` (`#83`–`#88`; bounded folder/ZIP import, inert reference preview, portable rasters, E2E + docs) |
 | `v0.5.0` through `v1.0.0` (19 milestones) | Open (Backlog) | 0/71 | Planned milestones |
 | Unmilestoned (`#73`, post-launch) | Open (Backlog) | 0/1 | Post-launch evaluation |
 
@@ -195,7 +195,7 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 ## `v0.4.0` — Import Static Sites
 
-**Status:** Shipped (`v0.4.0`); GitHub milestone `v0.4.0 — Import Static Sites` is **closed (6/6 issues done)**.
+**Status:** Shipped (`v0.4.0`) — all 6 issues done; the GitHub milestone `v0.4.0 — Import Static Sites` is still open on GitHub.
 
 **Goal:** Import built static HTML, CSS and local assets from a folder or ZIP in the standalone Builder, show a best-effort inert reference, and produce an editable native Solo draft with a migration report (#83 to #88). No Studio account or network is required.
 

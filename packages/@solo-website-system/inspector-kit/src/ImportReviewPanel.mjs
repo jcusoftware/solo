@@ -7,6 +7,7 @@ export function ImportReviewPanel({
   importResult,
   draftPreviews = {},
   busy = false,
+  importError = null,
   onSelectFolder,
   onSelectZip,
   onOpenInBuilder,
@@ -37,7 +38,14 @@ export function ImportReviewPanel({
     let errors = 0;
     let warnings = 0;
     for (const d of diagnostics) {
-      if (d.route === route || (activeRouteEntry && d.path === activeRouteEntry.source_path && d.route === route)) {
+      // TSEN-6: route-tagged diagnostics match directly; route-less diagnostics
+      // (emitted by crates/sws-import/src/routes.rs for source-level or
+      // blocked-page issues, where `route` is None) are attributed via the
+      // active route entry's source path.
+      const matches =
+        d.route === route ||
+        (d.route == null && activeRouteEntry && d.path === activeRouteEntry.source_path);
+      if (matches) {
         if (d.severity === 'error') errors += 1;
         else warnings += 1;
       }
@@ -58,6 +66,14 @@ export function ImportReviewPanel({
         'Inspect the inert Original reference beside your Editable Solo draft. Zero scripts execute, zero forms submit, and zero network requests leave your browser.',
       ),
     ),
+    importError
+      ? h(
+          'section',
+          { class: 'sws-import-diags', role: 'alert', 'data-testid': 'import-error' },
+          h('h3', { class: 'sws-import-pane-title' }, 'Import error'),
+          h('p', { class: 'sws-diag-item sws-sev-error' }, importError),
+        )
+      : null,
     h(
       'div',
       { class: 'sws-import-pickers' },
@@ -296,6 +312,9 @@ export function ImportReviewPanel({
           type: 'button',
           class: 'sws-btn',
           'data-testid': 'import-close-btn',
+          // BUILDER-1: dismissal is blocked while an import is in flight so a
+          // completing import can never fight the user over the dialog.
+          disabled: busy,
           onClick: () => typeof onClose === 'function' && onClose(),
         },
         'Close',

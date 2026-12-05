@@ -10,7 +10,7 @@ Both the native CLI (`solo import`) and the browser Builder (`sws-wasm` -> `Stud
 
 1. **Normalized Input (`input.rs`, `zip.rs`, `fs_io.rs`)**:
    - Unwraps a single top-level wrapper directory automatically so equivalent folders and ZIP archives produce **byte-identical** `site.ir.json`, `assets-manifest.json`, and copied `assets/<id>.<ext>` files.
-   - Rejects unsafe relative paths (`..`, leading `/` or `\`, Windows drive letters, NUL bytes, control chars), symlinks (`fs::symlink_metadata` + POSIX ZIP `0o120000`), duplicate paths, and case-insensitive path collisions (`case_path_collision`).
+   - Rejects unsafe relative paths (`..`, leading `/` or `\`, Windows drive letters, NUL bytes, control chars), symlinks (`fs::symlink_metadata` + POSIX ZIP `0o120000`), duplicate paths, and case-insensitive path collisions (`path_case_collision`).
    - Enforces hard complexity caps (`ImportLimits::default()`):
      - Compressed ZIP archive: `20 MiB` (`max_archive_bytes`)
      - File count: `500` (`max_file_count`)
@@ -55,13 +55,15 @@ solo export ./my-solo-project/site.ir.json ./export-out --static --verify
 
 `write_imported_project_atomic` stages `site.ir.json`, `assets-manifest.json`, `import-report.json`, and verified `assets/*` into a temporary sibling directory, verifies editable IR and asset SHA-256 digests, and atomically renames into place so failed imports leave zero partial output.
 
+**Adding assets after import:** `solo build`/`solo export` verify every referenced asset against `assets-manifest.json` and fail closed when the manifest exists but lacks an entry for an asset. If you add a new image to `my-solo-project/assets/` and reference it from `site.ir.json` (directly or via `solo edit apply` `upsert_media_asset`), register it in `assets-manifest.json` first — an entry with `id`, `src`, `file`, `content_type`, `sha256` (of the actual file bytes), `bytes`, `width`, `height`, `source_paths` — and bump `total_bytes` by the new file size. Imported projects always ship a manifest; projects without one keep the historical unverified (opt-in) behavior.
+
 ---
 
 ## 3. Standalone Builder Review & Inert Reference Preview (`#87`)
 
 In the offline Preact + Signals Builder (`apps/builder`), clicking **Import static site** opens `ImportReviewPanel`:
 
-- **Original reference (left)**: Renders untrusted HTML + session-only bounded local CSS + `data:` inlined allowlisted rasters inside `<iframe id="sws-import-reference-frame" sandbox="" referrerpolicy="no-referrer">` with hardened `INERT_REFERENCE_CSP` (`default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`), backed by `HeaderProfile::ImportReference` (`crates/sws-security/profiles/import-reference.headers`). Scripts cannot execute, forms cannot submit, links cannot navigate out, and zero external requests occur.
+- **Original reference (left)**: Renders untrusted HTML + session-only bounded local CSS + `data:` inlined allowlisted rasters inside `<iframe id="sws-import-reference-frame" sandbox="" referrerpolicy="no-referrer">` with hardened `INERT_REFERENCE_CSP` (`default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`) embedded as a `<meta http-equiv="Content-Security-Policy">` tag. The `import-reference` profile (`crates/sws-security/profiles/import-reference.headers`) is the checked-in contract copy of that CSP plus `frame-ancestors 'none'`; no Worker emits it today because the frame is client-side, and `sandbox=""` is strictly stronger than any header set. Scripts cannot execute, forms cannot submit, links cannot navigate out, and zero external requests occur.
 - **Editable Solo draft (right)**: Compiles the converted Solo IR draft offline via `sws-wasm` (`WasmEditingSession::render_preview_page`) with copied rasters resolved in preview memory only.
 - **Blocking vs Warning separation**: Blocking errors (such as route collisions, traversal attempts, oversized/corrupted ZIPs, or exceeded page/file limits) disable **Open in Builder** and **Save new project**, while publish-readiness warnings (such as missing `alt` text or omitted SVGs/forms) remain editable in the Builder without blocking draft creation.
 - **Portable Local Project (`sws-local-project-v1`)**: Saving an imported project in the browser either writes `site.ir.json`, `assets-manifest.json`, and `assets/*` via directory picker or downloads a self-contained JSON bundle (`sws-local-project-v1`) with Web Crypto SHA-256 verification on reopen — surviving complete deletion of the original folder/ZIP.

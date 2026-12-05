@@ -24,6 +24,42 @@ async function sha256Hex(bytes) {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Canonical media content_type allowlist (mirrors crates/sws-ir/src/validate.rs).
+const ALLOWED_ASSET_CONTENT_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+]);
+
+// Standard base64 alphabet with at most two trailing '=' padding characters.
+const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+
+// Asset names destined for the assets/ subdirectory must stay flat, relative,
+// and free of traversal, backslashes, and NUL/control characters.
+function isSafeAssetRelName(name) {
+  return Boolean(name)
+    && !name.includes('/')
+    && !name.includes('\\')
+    && !name.includes('..')
+    && !/[\x00-\x1F\x7F]/.test(name);
+}
+
+// Mirror LocalFileAdapter.save: abort the stream on failure so a mid-sequence
+// error never leaves a half-open writable behind.
+async function writeAndClose(writable, data) {
+  try {
+    await writable.write(data);
+    await writable.close();
+  } catch (err) {
+    if (typeof writable.abort === 'function') {
+      await writable.abort().catch(() => {});
+    }
+    throw err;
+  }
+}
+
 export function serializeLocalProject({ irJson, assetManifest = null, assets = [] }) {
   const ir = typeof irJson === 'string' ? JSON.parse(irJson) : irJson;
   return JSON.stringify(
@@ -52,6 +88,16 @@ export async function parseLocalProject(text) {
       if (!asset || typeof asset.bytes_base64 !== 'string' || typeof asset.sha256 !== 'string') {
         throw new Error('invalid_project: asset entry missing bytes_base64 or sha256');
       }
+      if (!ALLOWED_ASSET_CONTENT_TYPES.has(asset.content_type)) {
+        throw new Error(
+          `invalid_project: asset '${asset.file || asset.src || asset.id || 'asset'}' has unsupported content_type '${asset.content_type}'`,
+        );
+      }
+      if (!BASE64_RE.test(asset.bytes_base64) || asset.bytes_base64.length % 4 !== 0) {
+        throw new Error(
+          `invalid_project: asset '${asset.file || asset.src || asset.id || 'asset'}' has non-base64 bytes_base64`,
+        );
+      }
       const bytes = decodeBase64(asset.bytes_base64);
       const actualHex = await sha256Hex(bytes);
       if (actualHex !== asset.sha256.toLowerCase()) {
@@ -60,10 +106,37 @@ export async function parseLocalProject(text) {
         );
       }
     }
+    // Cross-check manifest entries (keyed by src) against the asset payloads so a
+    // tampered bundle cannot swap bytes under a stale manifest. Fail closed, like
+    // the Rust writer in crates/sws-import/src/fs_io.rs.
+    const manifest = parsed.asset_manifest || { format: 'sws-asset-manifest-v1', total_bytes: 0, entries: [] };
+    const manifestEntries = Array.isArray(manifest.entries) ? manifest.entries : [];
+    if (manifestEntries.length > 0) {
+      const assetBySrc = new Map();
+      for (const asset of assets) {
+        if (typeof asset.src === 'string' && asset.src) {
+          assetBySrc.set(asset.src, asset);
+        }
+      }
+      for (const entry of manifestEntries) {
+        const label = entry && typeof entry.src === 'string' ? entry.src : 'asset';
+        const asset = entry && typeof entry.src === 'string' ? assetBySrc.get(entry.src) : undefined;
+        if (!asset) {
+          throw new Error(`invalid_project: manifest entry '${label}' has no matching asset in assets[]`);
+        }
+        const entrySha = typeof entry.sha256 === 'string' ? entry.sha256.toLowerCase() : '';
+        if (entrySha !== asset.sha256.toLowerCase() || entry.bytes !== asset.bytes) {
+          throw new Error(
+            `invalid_project: manifest entry '${label}' sha256/bytes do not match assets[] ` +
+              `(manifest ${entry.sha256}/${entry.bytes}, asset ${asset.sha256}/${asset.bytes})`,
+          );
+        }
+      }
+    }
     return {
       format: LOCAL_PROJECT_FORMAT,
       irJson: JSON.stringify(parsed.ir),
-      assetManifest: parsed.asset_manifest || { format: 'sws-asset-manifest-v1', total_bytes: 0, entries: [] },
+      assetManifest: manifest,
       assets,
     };
   }
@@ -87,11 +160,25 @@ export async function saveProjectDirectory({
     ? JSON.stringify(JSON.parse(irJson), null, 2)
     : JSON.stringify(irJson, null, 2);
   if (typeof directoryPicker === 'function') {
+    const assetList = Array.isArray(assets) ? assets : [];
+    // Validate every asset name up front (fail closed with a diagnostic instead
+    // of silently skipping) and before any filesystem side effects.
+    const plannedAssets = assetList.map((asset) => ({
+      asset,
+      relName: String((asset && (asset.file || asset.src)) || '').replace(/^\/?assets\//, ''),
+    }));
+    const unsafeNames = plannedAssets
+      .filter((p) => !isSafeAssetRelName(p.relName))
+      .map((p) => (p.relName ? JSON.stringify(p.relName) : '(empty name)'));
+    if (unsafeNames.length > 0) {
+      throw new Error(
+        `invalid_project: refusing to write asset(s) with unsafe asset name(s): ${unsafeNames.join(', ')}`,
+      );
+    }
     const dirHandle = await directoryPicker();
     const irFile = await dirHandle.getFileHandle('site.ir.json', { create: true });
     const irStream = await irFile.createWritable();
-    await irStream.write(irPretty);
-    await irStream.close();
+    await writeAndClose(irStream, irPretty);
 
     const manifestJson = JSON.stringify(
       assetManifest ?? { format: 'sws-asset-manifest-v1', total_bytes: 0, entries: [] },
@@ -100,18 +187,26 @@ export async function saveProjectDirectory({
     );
     const manifestFile = await dirHandle.getFileHandle('assets-manifest.json', { create: true });
     const manifestStream = await manifestFile.createWritable();
-    await manifestStream.write(manifestJson);
-    await manifestStream.close();
+    await writeAndClose(manifestStream, manifestJson);
 
-    if ((assets || []).length > 0) {
+    if (plannedAssets.length > 0) {
       const assetsDir = await dirHandle.getDirectoryHandle('assets', { create: true });
-      for (const asset of assets || []) {
-        const relName = String(asset.file || asset.src || '').replace(/^\/?assets\//, '');
-        if (!relName || relName.includes('/') || relName.includes('..')) continue;
+      for (const { asset, relName } of plannedAssets) {
+        if (!asset || typeof asset.bytes_base64 !== 'string' || typeof asset.sha256 !== 'string') {
+          throw new Error('invalid_project: asset entry missing bytes_base64 or sha256');
+        }
+        // Re-hash decoded bytes against the declared sha256 before writing
+        // (mirrors the read-back verification in crates/sws-import/src/fs_io.rs).
+        const bytes = decodeBase64(asset.bytes_base64);
+        const actualHex = await sha256Hex(bytes);
+        if (actualHex !== asset.sha256.toLowerCase()) {
+          throw new Error(
+            `asset_hash_mismatch: '${asset.file || asset.src || asset.id || 'asset'}' expected ${asset.sha256}, got ${actualHex}`,
+          );
+        }
         const assetHandle = await assetsDir.getFileHandle(relName, { create: true });
         const assetStream = await assetHandle.createWritable();
-        await assetStream.write(decodeBase64(asset.bytes_base64));
-        await assetStream.close();
+        await writeAndClose(assetStream, bytes);
       }
     }
     return { ok: true, mode: 'directory', fileName: 'site.ir.json' };

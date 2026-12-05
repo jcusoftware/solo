@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CLI &amp; MCP Reference — SWS Documentation</title>
-  <meta name="description" content="Command-line reference for the Rust solo binary (init, build, check, export, mcp) and its stdio JSON-RPC 2.0 MCP server.">
+  <meta name="description" content="Command-line reference for the Rust solo binary (init, build, check, export, import, mcp) and its stdio JSON-RPC 2.0 MCP server.">
   <link rel="canonical" href="https://docs.jcusoftware.com/cli-and-mcp/">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/styles.css">
@@ -13,7 +13,7 @@
   "@context": "https://schema.org",
   "@type": "TechArticle",
   "headline": "CLI \u0026 MCP Reference — SWS Documentation",
-  "description": "Command-line reference for the Rust solo binary (init, build, check, export, mcp) and its stdio JSON-RPC 2.0 MCP server.",
+  "description": "Command-line reference for the Rust solo binary (init, build, check, export, import, mcp) and its stdio JSON-RPC 2.0 MCP server.",
   "url": "https://docs.jcusoftware.com/cli-and-mcp/",
   "isPartOf": {
     "@type": "WebSite",
@@ -92,6 +92,10 @@
             <tr>
               <td><code>solo export &lt;input&gt; &lt;outdir&gt; [--verify] [--static] [--hooks] [--ci github]</code></td>
               <td>Export a deployable Cloudflare Workers + Static Assets + D1 bundle (or static-only bundle via <code>--static</code>) with canonical <code>site.ir.json</code>, <code>solo-export.lock.json</code>, optional Git hooks / GitHub Actions workflow, and offline verification.</td>
+            </tr>
+            <tr>
+              <td><code>solo import &lt;source&gt; [dest] [--dry-run] [--json]</code></td>
+              <td>Import a built static site folder or bounded ZIP archive into a new atomic Solo project directory (<code>site.ir.json</code>, <code>assets-manifest.json</code>, <code>import-report.json</code>, and verified <code>assets/*</code>). <code>dest</code> is required unless <code>--dry-run</code> is set. <code>--dry-run</code> validates and reports routes, assets and diagnostics without creating output files; <code>--json</code> emits a structured JSON import report.</td>
             </tr>
             <tr>
               <td><code>solo mcp</code></td>

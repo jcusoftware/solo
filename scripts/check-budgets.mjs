@@ -145,21 +145,20 @@ async function main() {
   }
 
   // 4. Worker Wasm release builds (<= 2.5 MiB gzipped + startup compile check).
+  // Always (re)invoke the cached builder instead of gating on artifact existence (F-10):
+  // build/ is gitignored, so a stale artifact could otherwise bypass the budget.
+  // build-wasm.mjs is input-hash-stamp cached, so an unchanged tree is a cheap no-op.
+  execFileSync(process.execPath, [path.join(repoRoot, 'scripts/build-wasm.mjs'), '--profile', 'release'], {
+    cwd: repoRoot,
+    stdio: 'inherit',
+  });
+  execFileSync(
+    process.execPath,
+    [path.join(repoRoot, 'scripts/build-wasm.mjs'), '--profile', 'release', '--crate', 'crates/sws-worker-studio'],
+    { cwd: repoRoot, stdio: 'inherit' },
+  );
   const siteWasm = path.join(repoRoot, 'crates/sws-worker-site/build/index_bg.wasm');
   const studioWasm = path.join(repoRoot, 'crates/sws-worker-studio/build/index_bg.wasm');
-  if (!fs.existsSync(siteWasm)) {
-    execFileSync(process.execPath, [path.join(repoRoot, 'scripts/build-wasm.mjs'), '--profile', 'release'], {
-      cwd: repoRoot,
-      stdio: 'inherit',
-    });
-  }
-  if (!fs.existsSync(studioWasm)) {
-    execFileSync(
-      process.execPath,
-      [path.join(repoRoot, 'scripts/build-wasm.mjs'), '--profile', 'release', '--crate', 'crates/sws-worker-studio'],
-      { cwd: repoRoot, stdio: 'inherit' },
-    );
-  }
   await measureWasmCompile('sws-worker-site', siteWasm, BUDGETS.WORKER_WASM_GZIP_BYTES);
   await measureWasmCompile('sws-worker-studio', studioWasm, BUDGETS.WORKER_WASM_GZIP_BYTES);
 }

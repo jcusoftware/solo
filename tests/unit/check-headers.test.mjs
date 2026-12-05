@@ -95,6 +95,35 @@ pub const SECURITY_HEADERS: &[(&str, &str)] = &[
       /challenges\.cloudflare\.com/,
     );
   });
+
+  it('pins import-reference.headers CSP to INERT_REFERENCE_CSP plus frame-ancestors none (#87)', () => {
+    const reference = readFileSync(
+      resolve(process.cwd(), 'crates/sws-import/src/reference.rs'),
+      'utf8',
+    );
+    const match = reference.match(/pub const INERT_REFERENCE_CSP: &str = "([^"]+)";/);
+    assert.ok(match, 'INERT_REFERENCE_CSP const not found in crates/sws-import/src/reference.rs');
+    const golden = parseHeadersFile(
+      readFileSync(resolve(process.cwd(), 'crates/sws-security/profiles/import-reference.headers'), 'utf8'),
+    );
+    const goldenCsp = golden.find(([k]) => k === 'Content-Security-Policy')?.[1];
+    assert.ok(goldenCsp, 'Content-Security-Policy missing from import-reference.headers');
+    const directives = (csp) => csp.split(';').map((d) => d.trim()).filter(Boolean);
+    const metaDirs = directives(match[1]);
+    const goldenDirs = directives(goldenCsp);
+    // The srcdoc meta CSP deliberately omits frame-ancestors (the sandbox=""
+    // iframe is never framed by anyone); the golden header copy adds exactly
+    // frame-ancestors 'none' on top of the meta CSP directives. Any loosening
+    // of either copy (e.g. img-src data: -> img-src *) must fail here.
+    assert.ok(!metaDirs.includes("frame-ancestors 'none'"), 'meta CSP must omit frame-ancestors');
+    assert.equal(goldenDirs.length, metaDirs.length + 1);
+    assert.ok(goldenDirs.includes("frame-ancestors 'none'"));
+    assert.deepEqual(
+      goldenDirs.filter((d) => d !== "frame-ancestors 'none'"),
+      metaDirs,
+      'import-reference.headers CSP must equal INERT_REFERENCE_CSP directives',
+    );
+  });
 });
 
 describe('compare', () => {

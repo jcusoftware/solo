@@ -2,9 +2,12 @@
 // studio-client LocalFileAdapter, and schema-driven inspector-kit (#77).
 // Strictly zero vertical/pack-specific logic lives in this shell.
 import { h } from 'preact';
-import { signal } from '@preact/signals';
+import { signal, effect } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
-import { StudioEngine } from '../../../packages/@solo-website-system/studio-engine/src/index.mjs';
+import {
+  IMPORT_LIMITS,
+  StudioEngine,
+} from '../../../packages/@solo-website-system/studio-engine/src/index.mjs';
 import { CanvasHost } from '../../../packages/@solo-website-system/canvas-bridge/src/host.mjs';
 import {
   LocalFileAdapter,
@@ -25,6 +28,12 @@ import {
   TokenEditor,
 } from '../../../packages/@solo-website-system/inspector-kit/src/index.mjs';
 import { SelectionOverlay } from './selection-overlay.mjs';
+import {
+  buildAssetMap,
+  rewriteDeltaForCanvas,
+  rewriteHtmlWithAssetMap,
+  rewriteSnapshotForCanvas,
+} from './asset-rewrite.mjs';
 
 const DEFAULT_SAMPLE_IR = JSON.stringify({
   schema_version: 1,
@@ -165,74 +174,32 @@ export function createBuilderStore({
   const importDraftPreviews = signal({});
   const importModalOpen = signal(false);
   const importBusy = signal(false);
+  const importError = signal(null);
+
+  // BUILDER-1/BUILDER-4 import lifecycle guards. `importGeneration` lets only
+  // the latest in-flight import own review/busy state; `importDismissEpoch`
+  // bumps whenever the import dialog is dismissed while an import is busy (via
+  // any path: Close button, Escape, or the e2e `closeImportModal` hook writing
+  // the signal directly) so a completing import never re-opens a dialog the
+  // user dismissed mid-flight.
+  let importGeneration = 0;
+  let importDismissEpoch = 0;
+  let lastImportModalOpen = importModalOpen.value;
+  const importDismissWatcher = effect(() => {
+    const open = importModalOpen.value;
+    if (lastImportModalOpen && !open && importBusy.value) {
+      importDismissEpoch += 1;
+    }
+    lastImportModalOpen = open;
+  });
 
   persistenceMachine.subscribe((snap) => {
     persistence.value = snap;
   });
 
-  function buildAssetMap(assets = []) {
-    const map = new Map();
-    for (const a of assets || []) {
-      const srcPath = a?.src || (a?.file ? `/${a.file.replace(/^\/+/, '')}` : null);
-      if (srcPath && a.content_type && a.bytes_base64) {
-        const key = srcPath.startsWith('/') ? srcPath : `/${srcPath}`;
-        map.set(key, a);
-      }
-    }
-    return map;
-  }
-
-  // Compiler emits responsive variants (`/assets/<stem>-<N>w.<ext>`) that only exist after export
-  // resizing; in-memory previews resolve them back to the original imported bytes.
-  function lookupImportedAsset(assetMap, rel) {
-    const key = `/${rel}`;
-    const exact = assetMap.get(key);
-    if (exact) return exact;
-    const variant = key.match(/^(.+)-\d+w(\.[A-Za-z0-9]+)$/);
-    return variant ? assetMap.get(`${variant[1]}${variant[2]}`) || null : null;
-  }
-
-  function rewriteHtmlWithAssetMap(html, assetMap) {
-    if (typeof html !== 'string' || !html || !assetMap || assetMap.size === 0) return html;
-    return html
-      .replace(/\s(?:srcset|imagesrcset)=(["'])([^"']*)\1/gi, (full, _quote, value) => {
-        const urls = value.match(/\/?assets\/[A-Za-z0-9._-]+/g) || [];
-        const imported = urls.some((u) => lookupImportedAsset(assetMap, u.replace(/^\//, '')));
-        return imported ? '' : full;
-      })
-      .replace(/(src|href)=(["'])\/?(assets\/[A-Za-z0-9._-]+)\2/gi, (full, attr, quote, rel) => {
-        const entry = lookupImportedAsset(assetMap, rel);
-        if (!entry) return full;
-        return `${attr}=${quote}data:${entry.content_type};base64,${entry.bytes_base64}${quote}`;
-      });
-  }
-
-  function rewriteSnapshotForCanvas(snap) {
-    if (!snap || importedAssets.value.size === 0) return snap;
-    return {
-      ...snap,
-      body_html: rewriteHtmlWithAssetMap(snap.body_html, importedAssets.value),
-    };
-  }
-
-  function rewriteDeltaForCanvas(delta) {
-    if (!delta || importedAssets.value.size === 0) return delta;
-    const map = importedAssets.value;
-    return {
-      ...delta,
-      full_body_html: delta.full_body_html ? rewriteHtmlWithAssetMap(delta.full_body_html, map) : delta.full_body_html,
-      updated_sections: Array.isArray(delta.updated_sections)
-        ? delta.updated_sections.map((sec) => ({
-            ...sec,
-            html: rewriteHtmlWithAssetMap(sec.html, map),
-          }))
-        : delta.updated_sections,
-    };
-  }
-
-  function buildDraftPreviewsFromImport(wasm, result) {
+  function buildDraftPreviewsFromImport(wasm, result, onSkip) {
     if (!result?.ok || !result?.ir_json) return {};
-    const map = buildAssetMap(result.assets);
+    const map = buildAssetMap(result.assets, { onSkip });
     const esc = (s) =>
       String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const tmp = StudioEngine.open(wasm, result.ir_json, { autoUpgrade: true });
@@ -302,7 +269,7 @@ export function createBuilderStore({
       await canvasHost.mount(iframeEl, canvasOrigin);
     }
     const snap = engine.renderPreviewPage(stateSummary.value?.active_page_id || null);
-    await canvasHost.mountPage(rewriteSnapshotForCanvas(snap));
+    await canvasHost.mountPage(rewriteSnapshotForCanvas(snap, importedAssets.value));
   }
 
   async function applyPostMutation(res, message = 'Updated document') {
@@ -314,7 +281,7 @@ export function createBuilderStore({
     if (res?.contrast) contrast.value = res.contrast;
 
     if (canvasHost?.isConnected && res?.preview_delta) {
-      await canvasHost.applyDelta(rewriteDeltaForCanvas(res.preview_delta));
+      await canvasHost.applyDelta(rewriteDeltaForCanvas(res.preview_delta, importedAssets.value));
       const mUid = measureUidForSelection(selection.value);
       activeMeasureUid = mUid;
       if (mUid) {
@@ -410,7 +377,7 @@ export function createBuilderStore({
     outline.value = engine.getOutline(pageId);
     selectionGeometry.value = null;
     if (canvasHost?.isConnected) {
-      await canvasHost.mountPage(rewriteSnapshotForCanvas(snap));
+      await canvasHost.mountPage(rewriteSnapshotForCanvas(snap, importedAssets.value));
     }
     announcement.value = `Switched to page ${pageId}`;
   }
@@ -991,37 +958,98 @@ export function createBuilderStore({
     return res;
   }
 
+  function describeImportError(err) {
+    // wasm failures surface as thrown non-Error JsValues (F-02); normalize to a
+    // clean single-line message for the accessible importError region.
+    return err instanceof Error ? err.message : String(err);
+  }
+
+  // BUILDER-5 diagnostic suffix: non-conforming imported assets are skipped
+  // (fail closed) and surfaced through the existing aria-live announcement.
+  function skippedNote(skippedAssets) {
+    return skippedAssets.length
+      ? `; ${skippedAssets.length} non-conforming asset(s) skipped`
+      : '';
+  }
+
   async function importStaticFiles({ sourceName = 'static-site', files = [] } = {}) {
+    const generation = ++importGeneration;
+    const dismissalEpoch = importDismissEpoch;
     importBusy.value = true;
+    // F-02: clear the prior review draft + error at the START of every import
+    // so a throw can never leave a stale accept-able draft behind.
+    importReview.value = null;
+    importDraftPreviews.value = {};
+    importError.value = null;
     try {
       const wasm = await ensureWasm();
       const result = StudioEngine.importStaticFiles(wasm, { sourceName, files });
+      if (generation !== importGeneration) return result; // superseded by a newer import
       importReview.value = result;
-      importDraftPreviews.value = buildDraftPreviewsFromImport(wasm, result);
-      importModalOpen.value = true;
+      const skippedAssets = [];
+      importDraftPreviews.value = buildDraftPreviewsFromImport(wasm, result, (asset) =>
+        skippedAssets.push(asset),
+      );
+      if (importDismissEpoch === dismissalEpoch) {
+        importModalOpen.value = true;
+      }
       announcement.value = result.ok
-        ? `Imported preview ready (${result.routes.length} route(s))`
+        ? `Imported preview ready (${result.routes.length} route(s))${skippedNote(skippedAssets)}`
         : 'Import blocked by errors';
       return result;
+    } catch (err) {
+      if (generation === importGeneration) {
+        importError.value = describeImportError(err);
+        if (importDismissEpoch === dismissalEpoch) {
+          importModalOpen.value = true;
+        }
+        announcement.value = `Import failed: ${importError.value}`;
+      }
+      throw err;
     } finally {
-      importBusy.value = false;
+      // BUILDER-4: only the latest in-flight import clears the busy flag.
+      if (generation === importGeneration) {
+        importBusy.value = false;
+      }
     }
   }
 
   async function importStaticZip(sourceName, zipBytes) {
+    const generation = ++importGeneration;
+    const dismissalEpoch = importDismissEpoch;
     importBusy.value = true;
+    importReview.value = null;
+    importDraftPreviews.value = {};
+    importError.value = null;
     try {
       const wasm = await ensureWasm();
       const result = StudioEngine.importStaticZip(wasm, sourceName, zipBytes);
+      if (generation !== importGeneration) return result;
       importReview.value = result;
-      importDraftPreviews.value = buildDraftPreviewsFromImport(wasm, result);
-      importModalOpen.value = true;
+      const skippedAssets = [];
+      importDraftPreviews.value = buildDraftPreviewsFromImport(wasm, result, (asset) =>
+        skippedAssets.push(asset),
+      );
+      if (importDismissEpoch === dismissalEpoch) {
+        importModalOpen.value = true;
+      }
       announcement.value = result.ok
-        ? `Imported ZIP preview ready (${result.routes.length} route(s))`
+        ? `Imported ZIP preview ready (${result.routes.length} route(s))${skippedNote(skippedAssets)}`
         : 'Import blocked by errors';
       return result;
+    } catch (err) {
+      if (generation === importGeneration) {
+        importError.value = describeImportError(err);
+        if (importDismissEpoch === dismissalEpoch) {
+          importModalOpen.value = true;
+        }
+        announcement.value = `Import failed: ${importError.value}`;
+      }
+      throw err;
     } finally {
-      importBusy.value = false;
+      if (generation === importGeneration) {
+        importBusy.value = false;
+      }
     }
   }
 
@@ -1034,32 +1062,58 @@ export function createBuilderStore({
     if (blocking.length > 0) {
       throw new Error(`import_blocked: ${blocking.length} blocking error(s) remain`);
     }
-    importedAssets.value = buildAssetMap(result.assets);
-    importedAssetManifest.value = result.asset_manifest || null;
-    const parsedIr = JSON.parse(result.ir_json);
-    const fileName = `${parsedIr.slug || 'imported-site'}.sws-project.json`;
-    const summary = await loadIrJson(result.ir_json, {
-      fileName,
-      dirty,
-      preserveImportedAssets: true,
-    });
-    if (importReview.value === result) {
-      importModalOpen.value = false;
+    // BUILDER-4: re-entry guard — a second accept while one is in flight is a
+    // no-op instead of racing two engine opens.
+    if (importBusy.value) return null;
+    importBusy.value = true;
+    // BUILDER-2: snapshot prior asset state so a failed parse/load rolls back
+    // instead of leaving imported assets pointing at a draft that never opened.
+    const prevAssets = importedAssets.value;
+    const prevManifest = importedAssetManifest.value;
+    try {
+      const skippedAssets = [];
+      importedAssets.value = buildAssetMap(result.assets, { onSkip: (asset) => skippedAssets.push(asset) });
+      importedAssetManifest.value = result.asset_manifest || null;
+      const parsedIr = JSON.parse(result.ir_json);
+      const fileName = `${parsedIr.slug || 'imported-site'}.sws-project.json`;
+      const summary = await loadIrJson(result.ir_json, {
+        fileName,
+        dirty,
+        preserveImportedAssets: true,
+      });
+      if (importReview.value === result) {
+        importModalOpen.value = false;
+      }
+      announcement.value = `Opened imported draft ${parsedIr.name || parsedIr.slug || 'site'}${skippedNote(skippedAssets)}`;
+      return summary;
+    } catch (err) {
+      importedAssets.value = prevAssets;
+      importedAssetManifest.value = prevManifest;
+      throw err;
+    } finally {
+      importBusy.value = false;
     }
-    announcement.value = `Opened imported draft ${parsedIr.name || parsedIr.slug || 'site'}`;
-    return summary;
   }
 
   async function openLocalProject(text, { fileName = 'site.sws-project.json' } = {}) {
     const parsed = await parseLocalProject(text);
     if (parsed.format === 'sws-local-project-v1') {
-      importedAssets.value = buildAssetMap(parsed.assets);
-      importedAssetManifest.value = parsed.assetManifest;
-      return loadIrJson(parsed.irJson, {
-        fileName,
-        dirty: false,
-        preserveImportedAssets: true,
-      });
+      // BUILDER-2: roll back asset state if the bundled IR fails to load.
+      const prevAssets = importedAssets.value;
+      const prevManifest = importedAssetManifest.value;
+      try {
+        importedAssets.value = buildAssetMap(parsed.assets);
+        importedAssetManifest.value = parsed.assetManifest;
+        return await loadIrJson(parsed.irJson, {
+          fileName,
+          dirty: false,
+          preserveImportedAssets: true,
+        });
+      } catch (err) {
+        importedAssets.value = prevAssets;
+        importedAssetManifest.value = prevManifest;
+        throw err;
+      }
     }
     return loadIrJson(parsed.irJson, { fileName, dirty: false, preserveImportedAssets: false });
   }
@@ -1134,6 +1188,7 @@ export function createBuilderStore({
     importDraftPreviews,
     importModalOpen,
     importBusy,
+    importError,
     init,
     loadIrJson,
     importStaticFiles,
@@ -1176,6 +1231,7 @@ export function createBuilderStore({
     compileStaticSite,
     exportIr: () => (engine ? engine.exportIr() : ''),
     destroy: () => {
+      importDismissWatcher();
       canvasHost?.destroy();
       engine?.close();
     },
@@ -1239,10 +1295,47 @@ export function BuilderApp({ store }) {
     }
   }
 
+  // F-02: a rejected selection surfaces a clean, accessible error WITHOUT
+  // reading any bytes, and clears any stale accept-able draft first.
+  function rejectImportSelection(message) {
+    store.importReview.value = null;
+    store.importDraftPreviews.value = {};
+    store.importError.value = message;
+    store.announcement.value = message;
+  }
+
   async function handleFolderSelect(fileList) {
+    if (store.importBusy.value) return; // panel inputs are disabled while busy; defensive
+    const list = Array.from(fileList);
+    // F-02: pre-read bounds check mirroring the Rust ImportLimits defaults
+    // (crates/sws-import/src/input.rs). Reject before arrayBuffer() so
+    // oversized input never becomes resident bytes.
+    if (list.length > IMPORT_LIMITS.max_file_count) {
+      rejectImportSelection(
+        `Import rejected: ${list.length} files exceed the limit of ${IMPORT_LIMITS.max_file_count}.`,
+      );
+      return;
+    }
+    let totalBytes = 0;
+    for (const f of list) {
+      const rel = f.webkitRelativePath || f.name;
+      if (f.size > IMPORT_LIMITS.max_file_bytes) {
+        rejectImportSelection(
+          `Import rejected: '${rel}' is ${f.size} bytes, exceeding the limit of ${IMPORT_LIMITS.max_file_bytes} bytes per file.`,
+        );
+        return;
+      }
+      totalBytes += f.size;
+    }
+    if (totalBytes > IMPORT_LIMITS.max_total_expanded_bytes) {
+      rejectImportSelection(
+        `Import rejected: ${totalBytes} total bytes exceed the limit of ${IMPORT_LIMITS.max_total_expanded_bytes}.`,
+      );
+      return;
+    }
     const files = [];
     let sourceName = 'static-site';
-    for (const f of Array.from(fileList)) {
+    for (const f of list) {
       const rel = f.webkitRelativePath || f.name;
       if (!files.length && rel.includes('/')) {
         sourceName = rel.split('/')[0] || sourceName;
@@ -1250,12 +1343,34 @@ export function BuilderApp({ store }) {
       const bytes = new Uint8Array(await f.arrayBuffer());
       files.push({ path: rel, bytes });
     }
-    await store.importStaticFiles({ sourceName, files });
+    try {
+      await store.importStaticFiles({ sourceName, files });
+    } catch (err) {
+      // importStaticFiles already routed the message into store.importError;
+      // this catch only covers handler-local failures (e.g. arrayBuffer).
+      if (!store.importError.value) {
+        store.importError.value = err instanceof Error ? err.message : String(err);
+      }
+    }
   }
 
   async function handleZipSelect(file) {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    await store.importStaticZip(file.name, bytes);
+    if (store.importBusy.value) return;
+    // F-02: pre-read archive bounds check (ImportLimits.max_archive_bytes).
+    if (file.size > IMPORT_LIMITS.max_archive_bytes) {
+      rejectImportSelection(
+        `Import rejected: '${file.name}' is ${file.size} bytes, exceeding the archive limit of ${IMPORT_LIMITS.max_archive_bytes} bytes.`,
+      );
+      return;
+    }
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      await store.importStaticZip(file.name, bytes);
+    } catch (err) {
+      if (!store.importError.value) {
+        store.importError.value = err instanceof Error ? err.message : String(err);
+      }
+    }
   }
 
   function handleExportClick() {
@@ -1701,7 +1816,15 @@ export function BuilderApp({ store }) {
         ref: importDialogRef,
         class: 'sws-dialog sws-dialog-wide',
         'aria-labelledby': 'sws-import-title',
-        onCancel: () => {
+        // BUILDER-1: dismissal is blocked while an import is in flight (the
+        // panel's Close button is disabled too). Programmatic dismissal paths
+        // are covered by the store's dismiss-token watcher, so an in-flight
+        // import never re-opens a dialog the user dismissed.
+        onCancel: (event) => {
+          if (store.importBusy.value) {
+            event?.preventDefault?.();
+            return;
+          }
           store.importModalOpen.value = false;
         },
       },
@@ -1709,6 +1832,7 @@ export function BuilderApp({ store }) {
         importResult: store.importReview.value,
         draftPreviews: store.importDraftPreviews.value,
         busy: store.importBusy.value,
+        importError: store.importError.value,
         onSelectFolder: handleFolderSelect,
         onSelectZip: handleZipSelect,
         onOpenInBuilder: () => store.acceptImportDraft({ dirty: true }),

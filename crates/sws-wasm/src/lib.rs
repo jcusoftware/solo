@@ -401,7 +401,29 @@ pub fn import_static_files_inner(payload_json: &str) -> Result<String, String> {
         ));
     }
     let mut entries = Vec::with_capacity(payload.files.len());
+    // Pre-decode bound (v0.4.1 review F-17): `ImportLimits` are only enforced in
+    // `from_entries` *after* decoding, so check each encoded payload's length
+    // first — standard base64 inflates by 4/3 plus up to 4 padding characters —
+    // to avoid a multi-megabyte allocation for a file that can never pass the
+    // per-file limit.
+    let encoded_limit = limits.max_file_bytes.saturating_mul(4) / 3 + 4;
     for file in payload.files {
+        if file.bytes_base64.len() > encoded_limit {
+            let diag = ImportDiagnostic::error(
+                "file_size_limit_exceeded",
+                &file.path,
+                None,
+                format!(
+                    "base64 payload for '{}' exceeds encoded limit of {} bytes (max file size {} bytes)",
+                    file.path, encoded_limit, limits.max_file_bytes
+                ),
+            );
+            return serialize_import_result(sws_import::error_result(
+                ImportSourceKind::Folder,
+                payload.source_name,
+                vec![diag],
+            ));
+        }
         let bytes = base64_decode(&file.bytes_base64)
             .map_err(|e| format!("invalid base64 for '{}': {e}", file.path))?;
         entries.push(ImportFileEntry {
@@ -972,5 +994,36 @@ mod tests {
         .expect("parse error payload");
         assert_eq!(bad_zip["ok"], false);
         assert_eq!(bad_zip["diagnostics"][0]["code"], "malformed_zip");
+    }
+
+    #[test]
+    fn import_static_files_inner_rejects_oversized_base64_before_decoding() {
+        // v0.4.1 review F-17: one file whose base64 decodes past
+        // ImportLimits::default().max_file_bytes (2 MiB) must be refused by the
+        // pre-decode length check with the structured error result, instead of
+        // being decoded first and only failing later in `from_entries`.
+        let big = vec![b'a'; 3 * 1024 * 1024];
+        let payload = json!({
+            "source_name": "oversize",
+            "files": [
+                {
+                    "path": "index.html",
+                    "bytes_base64": sws_import::util::base64_encode(&big)
+                }
+            ]
+        })
+        .to_string();
+        let out: Value = serde_json::from_str(
+            &import_static_files_inner(&payload).expect("structured error result, not Err"),
+        )
+        .expect("error payload json");
+        assert_eq!(out["ok"], false);
+        assert_eq!(out["diagnostics"][0]["code"], "file_size_limit_exceeded");
+        assert!(
+            out["diagnostics"][0]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("exceeds encoded limit")),
+            "expected the pre-decode limit diagnostic, got: {out}"
+        );
     }
 }

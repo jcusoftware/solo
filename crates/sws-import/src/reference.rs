@@ -16,6 +16,13 @@ use crate::input::{ImportInputTree, ImportLimits, resolve_local_ref};
 use crate::util::base64_encode;
 
 /// Hardened CSP embedded in `<head>` of every inert reference preview document.
+///
+/// Cross-link (v0.4.1 review F-16): the golden profile
+/// `crates/sws-security/profiles/import-reference.headers` documents this same
+/// directive contract (plus the header-only `frame-ancestors 'none'` fail-closed
+/// default) for a future HTTP-serving path. No Worker emits that profile today;
+/// the enforcement point is this meta tag inside the `<iframe sandbox="">` srcdoc
+/// document. Keep the two in sync if either changes.
 pub const INERT_REFERENCE_CSP: &str = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 /// Session-only inert reference preview for one imported page.

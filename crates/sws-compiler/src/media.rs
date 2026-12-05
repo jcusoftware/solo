@@ -362,4 +362,184 @@ mod tests {
         assert!(css.contains("object-position: 25% 75%;"));
         assert!(!css.contains(".sws-media-unused"));
     }
+
+    #[test]
+    fn gif_and_avif_pass_through_original_src_and_drop_stray_srcset() {
+        let mut doc = SiteDocument {
+            schema_version: 1,
+            slug: "media-demo".to_string(),
+            name: "Media Demo".to_string(),
+            locale: "en-US".to_string(),
+            base_url: "https://media-demo.example".to_string(),
+            ..Default::default()
+        };
+        doc.tokens.colors.insert("text".to_string(), "#111111".to_string());
+        doc.tokens.colors.insert("bg".to_string(), "#FFFFFF".to_string());
+        doc.tokens.contrast_pairs.push(sws_ir::ContrastPair {
+            foreground: "text".to_string(),
+            background: "bg".to_string(),
+            min_ratio: 4.5,
+            usage: Some("body".to_string()),
+        });
+        doc.media.insert(
+            "spinner".to_string(),
+            MediaAsset {
+                id: "spinner".to_string(),
+                src: "/assets/spinner.gif".to_string(),
+                content_type: "image/gif".to_string(),
+                bytes: 4_096,
+                width: 480,
+                height: 480,
+                alt: "Loading spinner".to_string(),
+                decorative: false,
+                focal_point: None,
+                crop: None,
+                sizes: None,
+            },
+        );
+        doc.media.insert(
+            "badge".to_string(),
+            MediaAsset {
+                id: "badge".to_string(),
+                src: "/assets/badge.avif".to_string(),
+                content_type: "image/avif".to_string(),
+                bytes: 8_192,
+                width: 320,
+                height: 320,
+                alt: "Acme badge".to_string(),
+                decorative: false,
+                focal_point: None,
+                crop: None,
+                sizes: None,
+            },
+        );
+        doc.pages.push(Page {
+            id: "home".to_string(),
+            route: RoutePattern::Static {
+                path: "/".to_string(),
+            },
+            title: "Home".to_string(),
+            description: None,
+            canonical: None,
+            noindex: false,
+            is_not_found: false,
+            open_graph: None,
+            json_ld: Vec::new(),
+            scripts: Vec::new(),
+            body: vec![
+                Node::Element {
+                    uid: None,
+                    id: None,
+                    tag: "a".to_string(),
+                    attrs: BTreeMap::from([("href".to_string(), "#main".to_string())]),
+                    classes: vec!["skip-link".to_string()],
+                    style_refs: Vec::new(),
+                    children: vec![Node::Text {
+                        uid: None,
+                        value: "Skip".to_string(),
+                    }],
+                },
+                Node::Element {
+                    uid: None,
+                    id: None,
+                    tag: "header".to_string(),
+                    attrs: BTreeMap::new(),
+                    classes: Vec::new(),
+                    style_refs: Vec::new(),
+                    children: vec![Node::Text {
+                        uid: None,
+                        value: "Header".to_string(),
+                    }],
+                },
+                Node::Element {
+                    uid: None,
+                    id: None,
+                    tag: "main".to_string(),
+                    attrs: BTreeMap::from([
+                        ("id".to_string(), "main".to_string()),
+                        ("tabindex".to_string(), "-1".to_string()),
+                    ]),
+                    classes: Vec::new(),
+                    style_refs: Vec::new(),
+                    children: vec![
+                        Node::Element {
+                            uid: None,
+                            id: None,
+                            tag: "h1".to_string(),
+                            attrs: BTreeMap::new(),
+                            classes: Vec::new(),
+                            style_refs: Vec::new(),
+                            children: vec![Node::Text {
+                                uid: None,
+                                value: "Passthrough".to_string(),
+                            }],
+                        },
+                        // GIF with author-supplied stray srcset/imagesrcset pointing at
+                        // variants that are never written.
+                        Node::Element {
+                            uid: None,
+                            id: None,
+                            tag: "img".to_string(),
+                            attrs: BTreeMap::from([
+                                ("src".to_string(), "media:spinner".to_string()),
+                                (
+                                    "srcset".to_string(),
+                                    "/assets/spinner-400w.gif 400w".to_string(),
+                                ),
+                                (
+                                    "imagesrcset".to_string(),
+                                    "/assets/spinner-400w.gif 400w".to_string(),
+                                ),
+                            ]),
+                            classes: Vec::new(),
+                            style_refs: Vec::new(),
+                            children: Vec::new(),
+                        },
+                        // AVIF without stray attrs: plain passthrough coverage.
+                        Node::Element {
+                            uid: None,
+                            id: None,
+                            tag: "img".to_string(),
+                            attrs: BTreeMap::from([("src".to_string(), "media:badge".to_string())]),
+                            classes: Vec::new(),
+                            style_refs: Vec::new(),
+                            children: Vec::new(),
+                        },
+                    ],
+                },
+                Node::Element {
+                    uid: None,
+                    id: None,
+                    tag: "footer".to_string(),
+                    attrs: BTreeMap::new(),
+                    classes: Vec::new(),
+                    style_refs: Vec::new(),
+                    children: vec![Node::Text {
+                        uid: None,
+                        value: "Footer".to_string(),
+                    }],
+                },
+            ],
+        });
+
+        let refs = referenced_media_ids(&doc);
+        assert!(refs.contains("spinner"));
+        assert!(refs.contains("badge"));
+
+        let compiled = crate::compile_site(&doc, None, &crate::CompileOptions::default())
+            .expect("compile site with gif/avif media");
+        let html = compiled.files.get("index.html").expect("index.html");
+        // Originals pass through unchanged; no -Nw variant URLs may appear anywhere.
+        assert!(html.contains("src=\"/assets/spinner.gif\""), "{html}");
+        assert!(html.contains("src=\"/assets/badge.avif\""), "{html}");
+        assert!(html.contains("width=\"480\"") && html.contains("height=\"480\""), "{html}");
+        assert!(html.contains("alt=\"Loading spinner\""), "{html}");
+        assert!(!html.contains("srcset"), "{html}");
+        assert!(!html.contains("sizes"), "{html}");
+        assert!(!html.contains("spinner-"), "{html}");
+        assert!(!html.contains("badge-"), "{html}");
+        let css = compiled.files.get("styles.css").expect("styles.css");
+        assert!(css.contains(".sws-media-spinner {"));
+        assert!(css.contains(".sws-media-badge {"));
+    }
 }
