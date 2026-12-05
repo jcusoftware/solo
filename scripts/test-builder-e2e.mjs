@@ -73,7 +73,11 @@ execFileSync(process.execPath, [path.join(repoRoot, 'apps/builder/build.mjs'), '
 });
 
 // 3. Build sws-wasm with pack-hospitality feature + sws-cli with pack-hospitality.
+// Server + browser are declared outside the try so the outer finally can always release
+// them: a chromium.launch() failure must not leave the server listening (F-12).
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sws-builder-e2e-'));
+let server;
+let browser;
 try {
   execFileSync(
     'cargo',
@@ -119,7 +123,7 @@ try {
   const canvasHeaders = parseCanvasHeaders();
 
   let baseUrl = '';
-  const server = http.createServer((req, res) => {
+  server = http.createServer((req, res) => {
     const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
     const pathname = decodeURIComponent(reqUrl.pathname);
 
@@ -181,7 +185,7 @@ try {
   const address = server.address();
   baseUrl = `http://127.0.0.1:${address.port}`;
 
-  const browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ headless: true });
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
@@ -643,9 +647,10 @@ try {
     assert.deepEqual(pageErrors, []);
     console.log('test-builder: ALL WCAG 2.2 AA, Canvas Isolation, Hospitality Editing, CLI/MCP Round-Trip, Starters, Fonts, Media, Pages/Nav/Breakpoints, SEO/Redirects & Visual Form Builder checks PASSED');
   } finally {
-    await browser.close();
-    server.close();
+    await browser?.close().catch(() => {});
   }
 } finally {
+  server?.closeAllConnections?.();
+  server?.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

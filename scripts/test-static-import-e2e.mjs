@@ -407,6 +407,16 @@ try {
     }
   });
 
+  // Any request for a raw /assets/ path on the Builder origin means a snapshot or applied
+  // delta leaked a non-inlined asset URL (rewriteDeltaForCanvas regression, #88).
+  const assetUrlRequests = [];
+  page.on('request', (req) => {
+    const u = req.url();
+    if (u.startsWith(builderBase) && /\/assets\//.test(new URL(u).pathname)) {
+      assetUrlRequests.push(u);
+    }
+  });
+
   // 4a. Verify exported static pages pass axe WCAG 2.2 AA.
   console.log('test-static-import-e2e: 4a exported axe check');
   await page.goto(`${exportBase}/`, { waitUntil: 'networkidle' });
@@ -454,12 +464,31 @@ try {
   assert.ok(refAttrs.draftSrcdoc.includes('Meadow Bakery'), 'draft preview renders Solo IR heading');
   assert.equal(await page.evaluate(() => window.__pwned ?? null), null, 'script must not affect parent window');
 
-  // Native click inside inert reference frame must not navigate top window or fire external requests.
+  // Native click on the real external anchor inside the inert reference frame must not
+  // navigate the top window or fire external requests (F-11: real anchor click, no blind
+  // fixed-pixel mouse offsets).
   const urlBefore = page.url();
-  const refBox = await page.locator('#sws-import-reference-frame').boundingBox();
-  assert.ok(refBox && refBox.width > 50 && refBox.height > 50, 'reference frame has layout geometry');
-  await page.mouse.click(refBox.x + refBox.width / 2, refBox.y + 40);
-  await page.mouse.click(refBox.x + refBox.width / 2, refBox.y + 120);
+  const refAnchor = page.frameLocator('#sws-import-reference-frame').locator('a#ext-link');
+  assert.ok(await refAnchor.isVisible(), 'reference frame exposes the external anchor');
+  let containmentClickMode;
+  try {
+    await refAnchor.click({ timeout: 5000 });
+    containmentClickMode = 'native Playwright click inside the sandbox="" srcdoc frame';
+  } catch (err) {
+    // sandbox="" gives the frame an opaque origin; if Playwright refuses the pointer click,
+    // fall back to dispatching el.click() on the frame's own document (via CDP) after proving
+    // the anchor is the topmost element at its center point.
+    containmentClickMode = `evaluate-dispatch fallback after: ${String(err.message).split('\n')[0]}`;
+    await refAnchor.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      if (hit !== el && !el.contains(hit)) {
+        throw new Error(`elementFromPoint hit ${hit?.tagName ?? 'null'} instead of a#ext-link`);
+      }
+      el.click();
+    });
+  }
+  console.log(`test-static-import-e2e: containment click mode: ${containmentClickMode}`);
   assert.equal(page.url(), urlBefore, 'clicking inside reference iframe cannot navigate top window');
   assert.deepEqual(externalRequests, [], 'zero external requests allowed from reference preview');
 
@@ -493,6 +522,49 @@ try {
   assert.equal(await page.locator('[data-testid="import-open-builder-btn"]').isDisabled(), true);
   assert.equal(await page.locator('[data-testid="import-save-project-btn"]').isDisabled(), true);
 
+  // 4c-bis. Real file-picker wiring (F-22): setInputFiles on the actual #sws-import-zip-input
+  // must drive handleZipSelect -> importStaticZip end-to-end (import completes, review panel
+  // updates to the new source). Hermetic: tiny fixture ZIP inside tmpDir, removed in finally.
+  console.log('test-static-import-e2e: 4c-bis file picker wiring check');
+  const pickerZipPath = path.join(tmpDir, 'picker-probe.zip');
+  fs.writeFileSync(
+    pickerZipPath,
+    buildStoredZip([
+      [
+        'index.html',
+        Buffer.from(
+          '<!doctype html><html lang="en"><head><title>Picker Probe</title></head><body><main><h1>Picker Probe Site</h1></main></body></html>',
+          'utf8',
+        ),
+      ],
+    ]),
+  );
+  try {
+    const dialogOpen = await page.evaluate(() => Boolean(document.querySelector('dialog.sws-dialog-wide')?.open));
+    if (!dialogOpen) {
+      await page.locator('[data-testid="open-import-modal-btn"]').click();
+    }
+    await page.waitForSelector('[data-testid="import-review-panel"]');
+    await page.locator('#sws-import-zip-input').setInputFiles(pickerZipPath);
+    await page.waitForFunction(() =>
+      document.getElementById('sws-import-draft-frame')?.getAttribute('srcdoc')?.includes('Picker Probe Site'),
+    );
+    assert.match(
+      (await page.locator('.sws-import-summary').textContent()) || '',
+      /Ready: 1 route\(s\)/,
+      'file-picker ZIP import completes into a ready review state',
+    );
+    assert.equal(
+      await page.locator('[data-testid="import-open-builder-btn"]').isDisabled(),
+      false,
+      'file-picker import must be acceptable',
+    );
+    await page.locator('[data-testid="import-close-btn"]').click();
+    await page.waitForFunction(() => !document.querySelector('dialog.sws-dialog-wide')?.open);
+  } finally {
+    fs.rmSync(pickerZipPath, { force: true });
+  }
+
   // 4d. Re-import ZIP archive, accept into Builder, save portable project, reload, reopen cleanly.
   console.log('test-static-import-e2e: 4d zip import and reopen check');
   const zipRes = await page.evaluate(
@@ -514,6 +586,81 @@ try {
   assert.ok(
     initialDiags.some((d) => d.code === 'img_missing_alt'),
     'missing alt in imported site must surface img_missing_alt in Builder diagnostics without inventing alt',
+  );
+
+  // 4d-i. Delta-rewrite coverage (#88, F-04): with a NON-EMPTY imported-asset map, one node
+  // edit must route through rewriteDeltaForCanvas — the edited text renders in the canvas,
+  // no raw /assets/ URL leaks into the applied delta (images stay data: URIs), and the
+  // compiler diagnostic set stays exactly as it was before the edit.
+  console.log('test-static-import-e2e: 4d-i delta rewrite after post-accept edit');
+  const editTarget = await page.evaluate(() => {
+    const outline = window.__swsBuilder.getState().outline;
+    let index = 0;
+    const walk = (nodes) => {
+      for (const n of nodes || []) {
+        index += 1;
+        if (n.tag === 'h1') {
+          const textChild = (n.children || []).find((c) => c.kind === 'text');
+          if (textChild) {
+            index += 1; // the text child is the next pre-order treeitem after its h1 parent
+            return { treeIndex: index, uid: textChild.uid };
+          }
+        }
+        const nested = walk(n.children);
+        if (nested) return nested;
+      }
+      return null;
+    };
+    return walk(outline?.nodes || []);
+  });
+  assert.ok(editTarget && editTarget.uid && editTarget.treeIndex > 0, 'imported site exposes an h1 text node');
+
+  // Select the h1 text node in the layer tree (mirrors test-builder-e2e edit flows), then
+  // commit the edit through the Node inspector textarea (onChange -> setSelectedText ->
+  // dispatchBatch set_text -> applyPostMutation -> rewriteDeltaForCanvas).
+  await page.locator('[role="tree"] > li').nth(editTarget.treeIndex - 1).locator('button.sws-node-select-btn').click();
+  await page.waitForFunction((uid) => window.__swsBuilder.getState().stateSummary?.selected_uid === uid, editTarget.uid);
+  await page.locator('#sws-tab-node').click();
+  const nodeTextInput = page.locator('#sws-node-text');
+  await nodeTextInput.waitFor();
+  assert.equal(await nodeTextInput.inputValue(), 'Meadow Bakery', 'node inspector shows the imported h1 text');
+  const editedHeading = 'Meadow Bakery — Delta Rewrite Probe';
+  await nodeTextInput.fill(editedHeading);
+  await nodeTextInput.blur(); // plain Preact onChange = native change event, which fires on blur
+
+  // The canvas must render the edited text through the delta path.
+  const canvasPreview = page.frameLocator('#sws-preview-frame');
+  await canvasPreview.locator('h1', { hasText: editedHeading }).first().waitFor({ timeout: 10000 });
+  assert.equal(
+    (await canvasPreview.locator('h1').first().textContent())?.trim(),
+    editedHeading,
+    'canvas renders the edited heading through the delta-rewrite path',
+  );
+
+  // rewriteDeltaForCanvas must have inlined every /assets/ reference: the canvas img stays a
+  // data: URI and no raw /assets/ URL survives anywhere in the applied canvas DOM.
+  const canvasImgSrcAfterEdit = await canvasPreview.locator('img[alt="Crusty sourdough boule"]').getAttribute('src');
+  assert.ok(
+    canvasImgSrcAfterEdit?.startsWith('data:image/png;base64,'),
+    `canvas img stays a data: URI after delta rewrite (got ${String(canvasImgSrcAfterEdit).slice(0, 60)})`,
+  );
+  const rawAssetLeaks = await canvasPreview
+    .locator('img, source, a')
+    .evaluateAll((els) =>
+      els
+        .map((el) => el.getAttribute('src') || el.getAttribute('href') || '')
+        .filter((v) => /(^|\/)assets\//.test(v)),
+    );
+  assert.deepEqual(rawAssetLeaks, [], 'no raw /assets/ URL may reach the applied canvas delta');
+
+  // Diagnostics stay clean: the edit must not change the compiler diagnostic set (the
+  // pre-existing img_missing_alt error is deliberate for this fixture, not introduced here).
+  const postEditDiags = await page.evaluate(() => window.__swsBuilder.getState().compilerDiagnostics);
+  const diagKey = (d) => `${d.level}:${d.code}:${d.path}`;
+  assert.deepEqual(
+    postEditDiags.map(diagKey).sort(),
+    initialDiags.map(diagKey).sort(),
+    'the delta-rewrite edit must not change the compiler diagnostic set',
   );
 
   // Import ZIP with user-supplied alt fixed, accept into Builder, save portable project, reload, reopen cleanly.
@@ -567,6 +714,11 @@ try {
   const prodCheck = await page.evaluate(() => window.__swsBuilder.compileProduction());
   assert.ok(prodCheck.files['index.html'].includes('Meadow Bakery'));
   assert.deepEqual(externalRequests, [], 'zero external network requests during entire Builder session');
+  assert.deepEqual(
+    assetUrlRequests,
+    [],
+    'no raw /assets/ URL ever requested from the Builder origin (delta rewrite must inline data URIs)',
+  );
 
   console.log('test-static-import-e2e: ALL CLI, ZIP/folder parity, export, inert sandbox, axe WCAG 2.2 AA, and save/reopen checks PASSED');
 } finally {

@@ -57,7 +57,11 @@ function percentile(sorted, p) {
 }
 
 const { soloBin, pkgDir, wasmRawBytes, wasmGzipBytes } = buildReleaseAssets();
+// Servers are declared outside the try so the outer finally can always release them:
+// a chromium.launch() failure must not leave the servers listening (F-12).
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'solo-bench-scrub-'));
+let parentServer = null;
+let canvasServer = null;
 
 try {
   const venuePath = path.join(repoRoot, 'packs/hospitality/demo/venue.json');
@@ -102,7 +106,7 @@ try {
     return out;
   };
 
-  const canvasServer = http.createServer((req, res) => {
+  canvasServer = http.createServer((req, res) => {
     const urlPath = (req.url || '/').split('?')[0];
     if (urlPath === '/canvas.html') {
       res.writeHead(200, canvasHeaders({ 'Content-Type': 'text/html; charset=utf-8' }));
@@ -118,7 +122,7 @@ try {
     res.end('not found');
   });
 
-  const parentServer = http.createServer((req, res) => {
+  parentServer = http.createServer((req, res) => {
     const urlPath = (req.url || '/').split('?')[0];
     if (urlPath === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -138,7 +142,7 @@ try {
     const irText = await (await fetch('/demo-ir.json')).text();
     const engine = StudioEngine.open(wasm, irText);
     const host = new CanvasHost();
-    await host.mount(document.getElementById('canvas'), 'http://localhost:${canvasPort}');
+    await host.mount(document.getElementById('canvas'), 'http://127.0.0.1:${canvasPort}');
     const snap = engine.renderPreviewPage('index');
     await host.mountPage(snap);
 
@@ -304,10 +308,12 @@ try {
     );
     assert.ok(p95 < 16.0, `p95 latency ${p95.toFixed(2)} ms exceeds 16.00 ms budget`);
   } finally {
-    await browser.close();
-    parentServer.close();
-    canvasServer.close();
+    await browser?.close().catch(() => {});
   }
 } finally {
+  parentServer?.closeAllConnections?.();
+  parentServer?.close();
+  canvasServer?.closeAllConnections?.();
+  canvasServer?.close();
   fs.rmSync(work, { recursive: true, force: true });
 }
