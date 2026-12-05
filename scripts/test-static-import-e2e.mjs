@@ -417,6 +417,11 @@ try {
     }
   });
 
+  // Unhandled page errors (e.g. an import promise rejecting without a catch, F-02) must
+  // never occur during the session. Collectors survive navigation/reload.
+  const pageErrors = [];
+  page.on('pageerror', (err) => pageErrors.push(String(err)));
+
   // 4a. Verify exported static pages pass axe WCAG 2.2 AA.
   console.log('test-static-import-e2e: 4a exported axe check');
   await page.goto(`${exportBase}/`, { waitUntil: 'networkidle' });
@@ -564,6 +569,81 @@ try {
   } finally {
     fs.rmSync(pickerZipPath, { force: true });
   }
+
+  // 4c-ter. F-02: an oversized archive is rejected BEFORE any bytes are read — the
+  // file.size pre-check against IMPORT_LIMITS.max_archive_bytes must surface a clean,
+  // accessible error (role="alert") and clear any stale accept-able review draft.
+  console.log('test-static-import-e2e: 4c-ter oversized archive pre-read rejection');
+  const dialogOpen4ter = await page.evaluate(() =>
+    Boolean(document.querySelector('dialog.sws-dialog-wide')?.open),
+  );
+  if (!dialogOpen4ter) {
+    await page.locator('[data-testid="open-import-modal-btn"]').click();
+  }
+  await page.waitForSelector('[data-testid="import-review-panel"]');
+  const oversizedZipPath = path.join(tmpDir, 'oversized-probe.zip');
+  // 21 MiB > the 20 MiB archive limit; content is irrelevant — the pre-check only
+  // inspects file.size, so nothing here is ever parsed or read into the heap.
+  fs.writeFileSync(oversizedZipPath, Buffer.alloc(21 * 1024 * 1024));
+  try {
+    await page.locator('#sws-import-zip-input').setInputFiles(oversizedZipPath);
+    const errorSection = page.locator('[data-testid="import-error"]');
+    await errorSection.waitFor({ timeout: 5000 });
+    const errorText = (await errorSection.textContent()) || '';
+    assert.match(errorText, /archive limit/i, 'oversized archive is rejected with a clean accessible error');
+    assert.equal(
+      await page.evaluate(() => window.__swsBuilder.getState().importReview),
+      null,
+      'a rejected selection must clear any stale accept-able review draft',
+    );
+  } finally {
+    fs.rmSync(oversizedZipPath, { force: true });
+  }
+
+  // 4c-quater. BUILDER-1: a dismissal while an import is in flight must not be fought
+  // over — the dismiss-epoch guard means a completing import never re-opens a dialog the
+  // user dismissed, while still landing its review result. The close is dispatched in the
+  // SAME evaluate that fires the import so it deterministically lands while importBusy is
+  // true (busy is set synchronously at call time; the synchronous wasm work runs only on
+  // the next microtask, after the close has bumped the epoch).
+  console.log('test-static-import-e2e: 4c-quater cancel-mid-flight dismiss');
+  const bigZipPages = [];
+  for (let i = 0; i < 6; i += 1) {
+    const filler = 'x'.repeat(700 * 1024);
+    bigZipPages.push([
+      `page-${i}.html`,
+      Buffer.from(
+        `<!doctype html><html lang="en"><head><title>Big ${i}</title></head><body><main><h1>Big Page ${i}</h1><p>${filler}</p></main></body></html>`,
+        'utf8',
+      ),
+    ]);
+  }
+  const bigZipBuf = buildStoredZip(bigZipPages);
+  assert.ok(bigZipBuf.length > 1024 * 1024, 'cancel-mid-flight fixture must exceed 1 MiB');
+  await page.evaluate(async (b64) => {
+    const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    window.__bigImport = window.__swsBuilder
+      .importStaticZip('big-probe.zip', bin)
+      .catch((err) => ({ threw: String(err) }));
+    window.__swsBuilder.closeImportModal();
+  }, bigZipBuf.toString('base64'));
+  const bigRes = await page.evaluate(() => window.__bigImport);
+  assert.equal(bigRes.threw, undefined, 'mid-flight import must complete without throwing');
+  assert.equal(bigRes.ok, true, 'mid-flight import result is ok');
+  assert.equal(
+    await page.evaluate(() => Boolean(document.querySelector('dialog.sws-dialog-wide')?.open)),
+    false,
+    'a dismiss while importBusy must not be overridden by the completing import',
+  );
+  assert.ok(
+    await page.evaluate(() => window.__swsBuilder.getState().importReview !== null),
+    'the completing import still lands its review result (only the modal re-open is gated)',
+  );
+  await page.waitForFunction(
+    () => document.getElementById('sws-import-zip-input')?.disabled === false,
+    undefined,
+    { timeout: 10000 },
+  );
 
   // 4d. Re-import ZIP archive, accept into Builder, save portable project, reload, reopen cleanly.
   console.log('test-static-import-e2e: 4d zip import and reopen check');
@@ -718,6 +798,11 @@ try {
     assetUrlRequests,
     [],
     'no raw /assets/ URL ever requested from the Builder origin (delta rewrite must inline data URIs)',
+  );
+  assert.deepEqual(
+    pageErrors,
+    [],
+    'zero unhandled page errors during the entire Builder session (import failures must surface cleanly)',
   );
 
   console.log('test-static-import-e2e: ALL CLI, ZIP/folder parity, export, inert sandbox, axe WCAG 2.2 AA, and save/reopen checks PASSED');
