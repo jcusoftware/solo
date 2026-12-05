@@ -415,23 +415,27 @@ fn expand_single(ctx: &mut EvalContext<'_>, node: &Node, out: &mut Vec<ExpandedN
             {
                 if let Some(asset) = crate::media::resolve_media_asset(ctx.doc, &raw_src) {
                     let (eff_w, eff_h) = crate::media::effective_dimensions(asset);
-                    let widths = crate::media::planned_variant_widths(eff_w);
-                    let default_w = widths.last().copied().unwrap_or(eff_w);
-                    let srcset = widths
-                        .iter()
-                        .map(|&w| format!("{} {w}w", crate::media::variant_path(asset, w)))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    merged_attrs.insert("src".to_string(), crate::media::variant_path(asset, default_w));
-                    merged_attrs.insert("srcset".to_string(), srcset);
-                    if !merged_attrs.contains_key("sizes") {
-                        merged_attrs.insert(
-                            "sizes".to_string(),
-                            asset
-                                .sizes
-                                .clone()
-                                .unwrap_or_else(|| "(max-width: 768px) 100vw, 800px".to_string()),
-                        );
+                    if matches!(asset.content_type.as_str(), "image/gif" | "image/avif") {
+                        merged_attrs.insert("src".to_string(), asset.src.clone());
+                    } else {
+                        let widths = crate::media::planned_variant_widths(eff_w);
+                        let default_w = widths.last().copied().unwrap_or(eff_w);
+                        let srcset = widths
+                            .iter()
+                            .map(|&w| format!("{} {w}w", crate::media::variant_path(asset, w)))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        merged_attrs
+                            .insert("src".to_string(), crate::media::variant_path(asset, default_w));
+                        merged_attrs.insert("srcset".to_string(), srcset);
+                        if !merged_attrs.contains_key("sizes") {
+                            merged_attrs.insert(
+                                "sizes".to_string(),
+                                asset.sizes.clone().unwrap_or_else(|| {
+                                    "(max-width: 768px) 100vw, 800px".to_string()
+                                }),
+                            );
+                        }
                     }
                     merged_attrs.insert("width".to_string(), eff_w.to_string());
                     merged_attrs.insert("height".to_string(), eff_h.to_string());

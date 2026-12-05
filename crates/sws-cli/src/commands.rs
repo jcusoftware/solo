@@ -343,6 +343,7 @@ pub fn cmd_export_with_options(
     write_compiled_files(&public_dir, &compiled.files)?;
     copy_used_bundled_fonts(&compiled_doc, input, &public_dir)?;
     crate::media::materialize_referenced_media(&compiled_doc, input, &public_dir)?;
+    crate::media::copy_referenced_project_assets(&compiled_doc, input, outdir)?;
 
     // Emit canonical, re-importable SiteDocument IR alongside version lock (#79).
     let ir_pretty = serde_json::to_string_pretty(&canonical_doc)

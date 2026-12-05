@@ -6,6 +6,7 @@ members = [
     "crates/sws-security",
     "crates/sws-plugin",
     "crates/sws-compiler",
+    "crates/sws-import",
     "crates/sws-cli",
     "crates/sws-wasm",
     "crates/sws-worker-site",
