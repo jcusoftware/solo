@@ -141,8 +141,9 @@ npx wrangler d1 execute DB --local \
       <h2>Run All Fast Quality Gates</h2>
       <pre tabindex="0"><code>npm run verify
 cargo check --target wasm32-unknown-unknown -p sws-worker-site</code></pre>
-      <p>With <code>npm run dev</code> running in another terminal, you can also run live header parity, Playwright axe-core WCAG 2.2 AA checks, and Lighthouse CI:</p>
+      <p>With <code>npm run dev</code> running in another terminal, you can also run live header parity, Playwright axe-core WCAG 2.2 AA checks, and Lighthouse CI (and on live HTTPS deployments, pass <code>--check-pqc</code> to confirm TLS 1.3 + <code>X25519MLKEM768</code>):</p>
       <pre tabindex="0"><code>npm run check:headers:live
+node core/tools/check-headers.mjs --url https://your-site.example --check-pqc
 BASE_URL=http://127.0.0.1:8787 npm run test:a11y
 npm run lhci</code></pre>
       <nav class="doc-pager" aria-label="Pagination">

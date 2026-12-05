@@ -217,24 +217,17 @@ export function createBuilderStore({
   function buildDraftPreviewsFromImport(wasm, result) {
     if (!result?.ok || !result?.ir_json) return {};
     const map = buildAssetMap(result.assets);
+    const esc = (s) =>
+      String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const tmp = StudioEngine.open(wasm, result.ir_json, { autoUpgrade: true });
     try {
-      const prod = tmp.compileProduction();
       const tmpOutline = tmp.getOutline();
-      const css = prod.files?.['styles.css'] || '';
       const out = {};
       for (const page of tmpOutline.pages || []) {
         const routePath = page.route?.path || '/';
-        const fileKey = page.is_not_found
-          ? '404.html'
-          : routePath === '/'
-            ? 'index.html'
-            : `${routePath.replace(/^\/+|\/+$/g, '')}/index.html`;
-        let html = prod.files?.[fileKey] || '';
-        if (html && css) {
-          html = html.replace(/<link[^>]+rel=["']stylesheet["'][^>]*>/gi, `<style>${css}</style>`);
-        }
-        out[routePath] = rewriteHtmlWithAssetMap(html, map);
+        const snap = tmp.renderPreviewPage(page.id);
+        const body = rewriteHtmlWithAssetMap(snap.body_html || '', map);
+        out[routePath] = `<!doctype html><html lang="${esc(snap.lang || 'en')}"><head><meta charset="utf-8"><title>${esc(snap.title || routePath)}</title><style>${snap.base_css || ''}\n${snap.token_css || ''}</style></head><body>${body}</body></html>`;
       }
       return out;
     } finally {
@@ -1034,7 +1027,9 @@ export function createBuilderStore({
       dirty,
       preserveImportedAssets: true,
     });
-    importModalOpen.value = false;
+    if (importReview.value === result) {
+      importModalOpen.value = false;
+    }
     announcement.value = `Opened imported draft ${parsedIr.name || parsedIr.slug || 'site'}`;
     return summary;
   }

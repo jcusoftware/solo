@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-05
+
+### Added
+
+- **Import Static Sites (`#83`–`#88`, `docs/STATIC_IMPORT.md`)**:
+  - Shared bounded Rust ingestion, HTML conversion, and asset pipeline (`crates/sws-import`) shared deterministically across `solo import` (folder & `.zip`), `sws-wasm` (`import_static_files`, `import_static_zip`), and `StudioEngine`:
+    - `#83`: Static folder import -> native editable Solo IR -> edit -> save/reopen -> delete source -> `solo build` / `solo export --verify` proof (`scripts/test-static-import-e2e.mjs`).
+    - `#84`: Allowlisted portable raster pipeline (**PNG, JPEG, WebP, GIF** validated strictly via magic bytes), pure-Rust dimension sniffing, SHA-256 `assets-manifest.json`, deterministic `assets/<id>.<ext>` byte identity preservation through `solo build` and `solo export`, and clean omission diagnostics for unsupported formats (`SVG`, fonts, video, remote/data URIs).
+    - `#85`: Deterministic HTML5-subset -> Solo IR semantic converter preserving `<title>`, `<meta name="description">`, `lang`, landmarks, heading hierarchy, lists, emphasis, links, `#fragment` anchors, and copied images with zero source CSS/script/form/HTML leakage, blocked route collisions, and non-invented `alt`/component integrity.
+    - `#86`: Bounded pure-Rust ZIP reader (`miniz_oxide`) enforcing caps on archive size (`20 MiB`), file count (`500`), path depth (`12`), expanded size (`50 MiB`), compression ratio (`100x`), symlink/traversal/case-collision rejection, folder-vs-ZIP byte-identical canonical IR/manifest output, and atomic staging (`write_imported_project_atomic`).
+    - `#87`: Standalone Builder `ImportReviewPanel` (`@solo-website-system/inspector-kit`, `@solo-website-system/studio-client` `sws-local-project-v1` portable save/reopen, `sws-security` `HeaderProfile::ImportReference` / `import-reference.headers`) with side-by-side inert **Original reference** (`<iframe sandbox="" referrerpolicy="no-referrer">` + bounded session-only local CSS + `data:` raster inlining) and **Editable Solo draft**, explicit blocking-error vs publish-readiness warning separation, and route-collision gating.
+    - `#88`: Dedicated E2E Playwright & export verification gate (`npm run test:import` wired into CI) proving zero script execution, zero form submission, zero navigation out, zero external network requests, WCAG 2.2 AA (`axe-core` = 0 violations), and save/reopen after source removal, alongside `docs/STATIC_IMPORT.md`.
+- **Browser Wasm release optimization & PQC TLS audit (`core/tools/check-headers.mjs`)**:
+  - Stripped redundant custom `name`/`producers` sections in release browser `wasm-bindgen` builds (`sws-wasm` default `413,483 B` / `pack-hospitality` `487,589 B` gzipped under the strict `600 KiB` budget).
+  - Added opt-in `--check-pqc` (`checkPqcTls`) to `core/tools/check-headers.mjs` (verifies TLS 1.3 + `X25519MLKEM768` / hybrid ML-KEM key exchange on live `https://` deployments) and documented SWS's PQC posture & roadmap in `docs/ARCHITECTURE.md`.
+
 ## [0.3.3] - 2026-12-05
 
 ### Added

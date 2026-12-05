@@ -260,6 +260,8 @@ jobs:
         run: npm run bench:token-scrub
       - name: Visual Builder WCAG 2.2 AA, Canvas Isolation, Hospitality & CLI/MCP Round-Trip E2E
         run: npm run test:builder
+      - name: Static site import E2E + inert preview + export proof
+        run: npm run test:import
       - name: Starter templates WCAG 2.2 AA & Lighthouse accessibility=1.0 E2E
         run: npm run test:starters:e2e
       - name: Wasm size/startup, frontend bundle, and license budget gates

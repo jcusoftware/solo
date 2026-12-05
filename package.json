@@ -47,6 +47,7 @@
     "check:licenses": "node scripts/check-licenses.mjs",
     "check:budgets": "node scripts/check-budgets.mjs",
     "test:builder": "node scripts/test-builder-e2e.mjs",
+    "test:import": "node scripts/test-static-import-e2e.mjs",
     "starters:update": "node scripts/check-starters.mjs --update",
     "starters:check": "node scripts/check-starters.mjs",
     "test:starters:e2e": "node scripts/test-starters-e2e.mjs",

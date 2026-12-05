@@ -183,8 +183,9 @@ npx wrangler d1 execute DB --local \\
       <h2>Run All Fast Quality Gates</h2>
       <pre tabindex="0"><code>npm run verify
 cargo check --target wasm32-unknown-unknown -p sws-worker-site</code></pre>
-      <p>With <code>npm run dev</code> running in another terminal, you can also run live header parity, Playwright axe-core WCAG 2.2 AA checks, and Lighthouse CI:</p>
+      <p>With <code>npm run dev</code> running in another terminal, you can also run live header parity, Playwright axe-core WCAG 2.2 AA checks, and Lighthouse CI (and on live HTTPS deployments, pass <code>--check-pqc</code> to confirm TLS 1.3 + <code>X25519MLKEM768</code>):</p>
       <pre tabindex="0"><code>npm run check:headers:live
+node core/tools/check-headers.mjs --url https://your-site.example --check-pqc
 BASE_URL=http://127.0.0.1:8787 npm run test:a11y
 npm run lhci</code></pre>`,
   },
@@ -838,6 +839,13 @@ npm run verify</code></pre>
       <ul>
         <li><code>sws-worker-studio</code>: Optional Cloudflare Workers control plane with D1 workspace registry, cardless GitHub OAuth, bounded D1/opt-in R2 asset stores, and Direct Upload publish jobs.</li>
         <li><strong>SQLite Durable Objects:</strong> <code>SiteSession</code> per-site command log and checkpoints (no CRDT) alongside <code>solo studio</code> CLI/MCP sync.</li>
+      </ul>
+
+      <h3><code>v0.4.0</code> — Import Static Sites &amp; PQC Readiness (Shipped)</h3>
+      <ul>
+        <li><strong>Offline Static Site Importer (<code>crates/sws-import</code>, <code>solo import</code>):</strong> Converts built static HTML folders and bounded ZIP archives (<code>#83</code>–<code>#86</code>) into editable native Solo IR with deterministic route normalization, link/anchor rewriting, blocked route collisions, allowlisted raster image byte-identity (<code>PNG</code>, <code>JPEG</code>, <code>WebP</code>, <code>GIF</code> via magic bytes + <code>assets-manifest.json</code>), and atomic staging.</li>
+        <li><strong>Inert Reference Review &amp; Portable Local Projects (<code>#87</code>, <code>#88</code>):</strong> Standalone Builder <code>ImportReviewPanel</code> renders untrusted source HTML + bounded session CSS inside an inert <code>sandbox=""</code> frame side-by-side with the Editable Solo draft, distinguishes blocking errors from publish warnings, saves self-contained portable bundles (<code>sws-local-project-v1</code>), and verifies the pipeline end-to-end with <code>npm run test:import</code> (see <code>docs/STATIC_IMPORT.md</code>).</li>
+        <li><strong>Post-Quantum TLS Check (<code>--check-pqc</code>):</strong> <code>core/tools/check-headers.mjs --url https://... --check-pqc</code> audits live deployments for TLS 1.3 + hybrid <code>X25519MLKEM768</code> key exchange alongside HTTP security header parity.</li>
       </ul>
 
       <h3><code>v0.3.3</code> — Visual Form Builder &amp; Complete <code>v0.3</code> Series (Shipped)</h3>
