@@ -9,10 +9,14 @@ import { CanvasHost } from '../../../packages/@solo-website-system/canvas-bridge
 import {
   LocalFileAdapter,
   createPersistenceStateMachine,
+  parseLocalProject,
+  saveProjectDirectory,
+  serializeLocalProject,
 } from '../../../packages/@solo-website-system/studio-client/src/index.mjs';
 import {
   DiagnosticsPanel,
   FormBuilderPanel,
+  ImportReviewPanel,
   LayerTree,
   MediaLibraryPanel,
   PagesNavPanel,
@@ -155,10 +159,97 @@ export function createBuilderStore({
   const exportPreview = signal(null);
   const loading = signal(true);
   const loadError = signal(null);
+  const importedAssets = signal(new Map());
+  const importedAssetManifest = signal(null);
+  const importReview = signal(null);
+  const importDraftPreviews = signal({});
+  const importModalOpen = signal(false);
+  const importBusy = signal(false);
 
   persistenceMachine.subscribe((snap) => {
     persistence.value = snap;
   });
+
+  function buildAssetMap(assets = []) {
+    const map = new Map();
+    for (const a of assets || []) {
+      const srcPath = a?.src || (a?.file ? `/${a.file.replace(/^\/+/, '')}` : null);
+      if (srcPath && a.content_type && a.bytes_base64) {
+        const key = srcPath.startsWith('/') ? srcPath : `/${srcPath}`;
+        map.set(key, a);
+      }
+    }
+    return map;
+  }
+
+  // Compiler emits responsive variants (`/assets/<stem>-<N>w.<ext>`) that only exist after export
+  // resizing; in-memory previews resolve them back to the original imported bytes.
+  function lookupImportedAsset(assetMap, rel) {
+    const key = `/${rel}`;
+    const exact = assetMap.get(key);
+    if (exact) return exact;
+    const variant = key.match(/^(.+)-\d+w(\.[A-Za-z0-9]+)$/);
+    return variant ? assetMap.get(`${variant[1]}${variant[2]}`) || null : null;
+  }
+
+  function rewriteHtmlWithAssetMap(html, assetMap) {
+    if (typeof html !== 'string' || !html || !assetMap || assetMap.size === 0) return html;
+    return html
+      .replace(/\s(?:srcset|imagesrcset)=(["'])([^"']*)\1/gi, (full, _quote, value) => {
+        const urls = value.match(/\/?assets\/[A-Za-z0-9._-]+/g) || [];
+        const imported = urls.some((u) => lookupImportedAsset(assetMap, u.replace(/^\//, '')));
+        return imported ? '' : full;
+      })
+      .replace(/(src|href)=(["'])\/?(assets\/[A-Za-z0-9._-]+)\2/gi, (full, attr, quote, rel) => {
+        const entry = lookupImportedAsset(assetMap, rel);
+        if (!entry) return full;
+        return `${attr}=${quote}data:${entry.content_type};base64,${entry.bytes_base64}${quote}`;
+      });
+  }
+
+  function rewriteSnapshotForCanvas(snap) {
+    if (!snap || importedAssets.value.size === 0) return snap;
+    return {
+      ...snap,
+      body_html: rewriteHtmlWithAssetMap(snap.body_html, importedAssets.value),
+    };
+  }
+
+  function rewriteDeltaForCanvas(delta) {
+    if (!delta || importedAssets.value.size === 0) return delta;
+    const map = importedAssets.value;
+    return {
+      ...delta,
+      full_body_html: delta.full_body_html ? rewriteHtmlWithAssetMap(delta.full_body_html, map) : delta.full_body_html,
+      updated_sections: Array.isArray(delta.updated_sections)
+        ? delta.updated_sections.map((sec) => ({
+            ...sec,
+            html: rewriteHtmlWithAssetMap(sec.html, map),
+          }))
+        : delta.updated_sections,
+    };
+  }
+
+  function buildDraftPreviewsFromImport(wasm, result) {
+    if (!result?.ok || !result?.ir_json) return {};
+    const map = buildAssetMap(result.assets);
+    const esc = (s) =>
+      String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const tmp = StudioEngine.open(wasm, result.ir_json, { autoUpgrade: true });
+    try {
+      const tmpOutline = tmp.getOutline();
+      const out = {};
+      for (const page of tmpOutline.pages || []) {
+        const routePath = page.route?.path || '/';
+        const snap = tmp.renderPreviewPage(page.id);
+        const body = rewriteHtmlWithAssetMap(snap.body_html || '', map);
+        out[routePath] = `<!doctype html><html lang="${esc(snap.lang || 'en')}"><head><meta charset="utf-8"><title>${esc(snap.title || routePath)}</title><style>${snap.base_css || ''}\n${snap.token_css || ''}</style></head><body>${body}</body></html>`;
+      }
+      return out;
+    } finally {
+      tmp.close();
+    }
+  }
 
   let wasmModule = null;
   let engine = null;
@@ -211,7 +302,7 @@ export function createBuilderStore({
       await canvasHost.mount(iframeEl, canvasOrigin);
     }
     const snap = engine.renderPreviewPage(stateSummary.value?.active_page_id || null);
-    await canvasHost.mountPage(snap);
+    await canvasHost.mountPage(rewriteSnapshotForCanvas(snap));
   }
 
   async function applyPostMutation(res, message = 'Updated document') {
@@ -223,7 +314,7 @@ export function createBuilderStore({
     if (res?.contrast) contrast.value = res.contrast;
 
     if (canvasHost?.isConnected && res?.preview_delta) {
-      await canvasHost.applyDelta(res.preview_delta);
+      await canvasHost.applyDelta(rewriteDeltaForCanvas(res.preview_delta));
       const mUid = measureUidForSelection(selection.value);
       activeMeasureUid = mUid;
       if (mUid) {
@@ -237,7 +328,14 @@ export function createBuilderStore({
     return res;
   }
 
-  async function loadIrJson(irJson, { fileName = 'site.sws.json', dirty = false } = {}) {
+  async function loadIrJson(
+    irJson,
+    { fileName = 'site.sws.json', dirty = false, preserveImportedAssets = false } = {},
+  ) {
+    if (!preserveImportedAssets) {
+      importedAssets.value = new Map();
+      importedAssetManifest.value = null;
+    }
     loading.value = true;
     loadError.value = null;
     try {
@@ -312,7 +410,7 @@ export function createBuilderStore({
     outline.value = engine.getOutline(pageId);
     selectionGeometry.value = null;
     if (canvasHost?.isConnected) {
-      await canvasHost.mountPage(snap);
+      await canvasHost.mountPage(rewriteSnapshotForCanvas(snap));
     }
     announcement.value = `Switched to page ${pageId}`;
   }
@@ -893,6 +991,111 @@ export function createBuilderStore({
     return res;
   }
 
+  async function importStaticFiles({ sourceName = 'static-site', files = [] } = {}) {
+    importBusy.value = true;
+    try {
+      const wasm = await ensureWasm();
+      const result = StudioEngine.importStaticFiles(wasm, { sourceName, files });
+      importReview.value = result;
+      importDraftPreviews.value = buildDraftPreviewsFromImport(wasm, result);
+      importModalOpen.value = true;
+      announcement.value = result.ok
+        ? `Imported preview ready (${result.routes.length} route(s))`
+        : 'Import blocked by errors';
+      return result;
+    } finally {
+      importBusy.value = false;
+    }
+  }
+
+  async function importStaticZip(sourceName, zipBytes) {
+    importBusy.value = true;
+    try {
+      const wasm = await ensureWasm();
+      const result = StudioEngine.importStaticZip(wasm, sourceName, zipBytes);
+      importReview.value = result;
+      importDraftPreviews.value = buildDraftPreviewsFromImport(wasm, result);
+      importModalOpen.value = true;
+      announcement.value = result.ok
+        ? `Imported ZIP preview ready (${result.routes.length} route(s))`
+        : 'Import blocked by errors';
+      return result;
+    } finally {
+      importBusy.value = false;
+    }
+  }
+
+  async function acceptImportDraft({ dirty = true } = {}) {
+    const result = importReview.value;
+    if (!result?.ok || !result?.ir_json) {
+      throw new Error('import_blocked: cannot open blocked import draft in Builder');
+    }
+    const blocking = (result.diagnostics || []).filter((d) => d.severity === 'error');
+    if (blocking.length > 0) {
+      throw new Error(`import_blocked: ${blocking.length} blocking error(s) remain`);
+    }
+    importedAssets.value = buildAssetMap(result.assets);
+    importedAssetManifest.value = result.asset_manifest || null;
+    const parsedIr = JSON.parse(result.ir_json);
+    const fileName = `${parsedIr.slug || 'imported-site'}.sws-project.json`;
+    const summary = await loadIrJson(result.ir_json, {
+      fileName,
+      dirty,
+      preserveImportedAssets: true,
+    });
+    if (importReview.value === result) {
+      importModalOpen.value = false;
+    }
+    announcement.value = `Opened imported draft ${parsedIr.name || parsedIr.slug || 'site'}`;
+    return summary;
+  }
+
+  async function openLocalProject(text, { fileName = 'site.sws-project.json' } = {}) {
+    const parsed = await parseLocalProject(text);
+    if (parsed.format === 'sws-local-project-v1') {
+      importedAssets.value = buildAssetMap(parsed.assets);
+      importedAssetManifest.value = parsed.assetManifest;
+      return loadIrJson(parsed.irJson, {
+        fileName,
+        dirty: false,
+        preserveImportedAssets: true,
+      });
+    }
+    return loadIrJson(parsed.irJson, { fileName, dirty: false, preserveImportedAssets: false });
+  }
+
+  async function saveLocalProject(opts = {}) {
+    if (!engine) return null;
+    const irText = engine.exportIr();
+    const assets = Array.from(importedAssets.value.values());
+    if (assets.length > 0 || importedAssetManifest.value) {
+      const slug = stateSummary.value?.slug || 'imported-site';
+      const suggestedName = opts.suggestedName || `${slug}.sws-project.json`;
+      if (typeof opts.fallbackSave === 'function' || typeof opts.directoryPicker === 'function') {
+        const res = await saveProjectDirectory({
+          irJson: irText,
+          assetManifest: importedAssetManifest.value,
+          assets,
+          suggestedName,
+          directoryPicker: opts.directoryPicker ?? null,
+          fallbackSave: opts.fallbackSave ?? null,
+        });
+        persistenceMachine.markFileSaved({ fileName: res.fileName });
+        announcement.value = `Saved ${res.fileName}`;
+        return { ...res, snapshot: persistenceMachine.snapshot() };
+      }
+      const bundle = serializeLocalProject({
+        irJson: irText,
+        assetManifest: importedAssetManifest.value,
+        assets,
+      });
+      const res = await fileAdapter.save(bundle, { ...opts, suggestedName });
+      announcement.value = `Saved ${res.fileName}`;
+      return res;
+    }
+    return saveLocal(opts);
+  }
+
   function compileStaticSite() {
     if (!engine) return null;
     const out = engine.compileProduction();
@@ -925,8 +1128,19 @@ export function createBuilderStore({
     exportPreview,
     loading,
     loadError,
+    importedAssets,
+    importedAssetManifest,
+    importReview,
+    importDraftPreviews,
+    importModalOpen,
+    importBusy,
     init,
     loadIrJson,
+    importStaticFiles,
+    importStaticZip,
+    acceptImportDraft,
+    openLocalProject,
+    saveLocalProject,
     createFromStarter,
     selectPage,
     selectNode,
@@ -973,6 +1187,7 @@ export function BuilderApp({ store }) {
   const fileInputRef = useRef(null);
   const exportDialogRef = useRef(null);
   const starterDialogRef = useRef(null);
+  const importDialogRef = useRef(null);
 
   useEffect(() => {
     if (iframeRef.current) {
@@ -980,6 +1195,16 @@ export function BuilderApp({ store }) {
     }
     return () => store.destroy();
   }, [store]);
+
+  useEffect(() => {
+    const dlg = importDialogRef.current;
+    if (!dlg) return;
+    if (store.importModalOpen.value && !dlg.open) {
+      dlg.showModal?.();
+    } else if (!store.importModalOpen.value && dlg.open) {
+      dlg.close?.();
+    }
+  }, [store.importModalOpen.value]);
 
   const snap = store.persistence.value;
   const summary = store.stateSummary.value;
@@ -1003,15 +1228,34 @@ export function BuilderApp({ store }) {
 
   async function handleSaveClick() {
     try {
-      await store.saveLocal({
-        fallbackSave(irText, suggestedName) {
-          triggerDownload(suggestedName, irText, 'application/json');
+      await store.saveLocalProject({
+        fallbackSave(text, suggestedName) {
+          triggerDownload(suggestedName, text, 'application/json');
           return suggestedName;
         },
       });
     } catch {
       // User cancellation preserves Unsaved state cleanly.
     }
+  }
+
+  async function handleFolderSelect(fileList) {
+    const files = [];
+    let sourceName = 'static-site';
+    for (const f of Array.from(fileList)) {
+      const rel = f.webkitRelativePath || f.name;
+      if (!files.length && rel.includes('/')) {
+        sourceName = rel.split('/')[0] || sourceName;
+      }
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      files.push({ path: rel, bytes });
+    }
+    await store.importStaticFiles({ sourceName, files });
+  }
+
+  async function handleZipSelect(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await store.importStaticZip(file.name, bytes);
   }
 
   function handleExportClick() {
@@ -1040,15 +1284,15 @@ export function BuilderApp({ store }) {
         h('input', {
           ref: fileInputRef,
           type: 'file',
-          accept: '.json,.sws.json',
+          accept: '.json,.sws.json,.sws-project.json',
           class: 'sws-sr-only',
           id: 'sws-open-file-input',
-          'aria-label': 'Choose local IR JSON file',
+          'aria-label': 'Choose local IR or project JSON file',
           onChange: async (e) => {
             const file = e.currentTarget.files?.[0];
             if (file) {
               const text = await file.text();
-              await store.loadIrJson(text, { fileName: file.name, dirty: false });
+              await store.openLocalProject(text, { fileName: file.name });
             }
           },
         }),
@@ -1060,6 +1304,18 @@ export function BuilderApp({ store }) {
             onClick: () => starterDialogRef.current?.showModal?.(),
           },
           'New from template',
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'sws-btn',
+            'data-testid': 'open-import-modal-btn',
+            onClick: () => {
+              store.importModalOpen.value = true;
+            },
+          },
+          'Import static site',
         ),
         h(
           'button',
@@ -1438,6 +1694,32 @@ export function BuilderApp({ store }) {
           'Close',
         ),
       ),
+    ),
+    h(
+      'dialog',
+      {
+        ref: importDialogRef,
+        class: 'sws-dialog sws-dialog-wide',
+        'aria-labelledby': 'sws-import-title',
+        onCancel: () => {
+          store.importModalOpen.value = false;
+        },
+      },
+      h(ImportReviewPanel, {
+        importResult: store.importReview.value,
+        draftPreviews: store.importDraftPreviews.value,
+        busy: store.importBusy.value,
+        onSelectFolder: handleFolderSelect,
+        onSelectZip: handleZipSelect,
+        onOpenInBuilder: () => store.acceptImportDraft({ dirty: true }),
+        onSaveProject: async () => {
+          await store.acceptImportDraft({ dirty: false });
+          await handleSaveClick();
+        },
+        onClose: () => {
+          store.importModalOpen.value = false;
+        },
+      }),
     ),
   );
 }

@@ -4,9 +4,9 @@ This document outlines the planned milestones for Solo Website System (SWS). Pri
 
 ## Current status
 
-Tracked on GitHub Project #3 (`Solo Initial Launch`, `jcusoftware` organization): **37 of 138 issues closed (`Done`)**, **101 open (`Backlog`)**; **4 of 31 milestones closed**, **27 open**.
+Tracked on GitHub Project #3 (`Solo Initial Launch`, `jcusoftware` organization): **43 of 138 issues closed (`Done`)**, **95 open (`Backlog`)**; **5 of 31 milestones closed**, **26 open**.
 
-Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v0.2.0` (`pack-hospitality-v0.2.0`), `v0.2.1`, `v0.2.2`, `v0.3.0` (`pack-hospitality-v0.3.0`), `v0.3.1`, `v0.3.2`, and `v0.3.3`.
+Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v0.2.0` (`pack-hospitality-v0.2.0`), `v0.2.1`, `v0.2.2`, `v0.3.0` (`pack-hospitality-v0.3.0`), `v0.3.1`, `v0.3.2`, `v0.3.3`, and `v0.4.0`.
 
 | Milestone | GitHub State | Issues Done | Notes |
 | --- | --- | --- | --- |
@@ -21,7 +21,8 @@ Published releases: `v0.1.0`, `v0.1.1`, `v0.1.2` (`pack-hospitality-v0.1.2`), `v
 | `v0.3.1 — Templates, Fonts & Media Library` | Closed | 3/3 | Shipped in `v0.3.1` (`#97`, `#98`, `#99`) |
 | `v0.3.2 — Pages, Navigation & SEO` | Closed | 3/3 | Shipped in `v0.3.2` (`#100`, `#101`, `#102`) |
 | `v0.3.3 — Visual Form Builder` | Closed | 1/1 | Shipped in `v0.3.3` (`#103`; full `v0.3` series shipped) |
-| `v0.4.0` through `v1.0.0` (20 milestones) | Open (Backlog) | 0/77 | Planned milestones |
+| `v0.4.0 — Import Static Sites` | Closed | 6/6 | Shipped in `v0.4.0` (`#83`–`#88`; bounded folder/ZIP import, inert reference preview, portable rasters, E2E + docs) |
+| `v0.5.0` through `v1.0.0` (19 milestones) | Open (Backlog) | 0/71 | Planned milestones |
 | Unmilestoned (`#73`, post-launch) | Open (Backlog) | 0/1 | Post-launch evaluation |
 
 ---
@@ -194,18 +195,18 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 ## `v0.4.0` — Import Static Sites
 
-**Status:** Open (0/6 issues closed — Backlog).
+**Status:** Shipped (`v0.4.0`); GitHub milestone `v0.4.0 — Import Static Sites` is **closed (6/6 issues done)**.
 
 **Goal:** Import built static HTML, CSS and local assets from a folder or ZIP in the standalone Builder, show a best-effort inert reference, and produce an editable native Solo draft with a migration report (#83 to #88). No Studio account or network is required.
 
 **Exit:** a two-page fixture imports, edits, saves, reopens and exports with working links and images after the source is removed. Identical inputs are deterministic, and the preview cannot execute source code or make external requests. Wix/Squarespace adapters, GitHub integrations, crawling and pixel-perfect conversion are out of scope.
 
-- [ ] #83 prove static folder import through standalone export.
-- [ ] #84 make imported images portable through Solo build and export.
-- [ ] #85 convert supported static HTML, routes and links into editable Solo IR.
-- [ ] #86 add bounded ZIP input and safe creation of imported Solo projects.
-- [ ] #87 build the standalone Import review and inert reference preview.
-- [ ] #88 verify and document v0.4 static import through standalone export.
+- [x] #83 prove static folder import through standalone export (`crates/sws-import`, `solo import`, `solo export --verify`).
+- [x] #84 make imported images portable through Solo build and export (PNG/JPEG/WebP/GIF magic-byte allowlist, SHA-256 `assets-manifest.json`, omitted SVG/fonts/video diagnostics, byte-identical build/export copy).
+- [x] #85 convert supported static HTML, routes and links into editable Solo IR (route normalization, anchor/link rewriting, collision blocking, zero source CSS/HTML leakage, non-invented `alt`/component integrity).
+- [x] #86 add bounded ZIP input and safe creation of imported Solo projects (`miniz_oxide` bounded archive reader, ratio/depth/count caps, traversal/symlink/case-collision rejection, atomic staging).
+- [x] #87 build the standalone Import review and inert reference preview (`ImportReviewPanel`, `sandbox=""` + `ImportReference` profile, side-by-side draft preview, `sws-local-project-v1` portable save/reopen).
+- [x] #88 verify and document v0.4 static import through standalone export (`npm run test:import`, `docs/STATIC_IMPORT.md`, `docs/ARCHITECTURE.md` PQC posture & `--check-pqc`).
 
 ---
 
@@ -252,7 +253,7 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 **Goal:** Capture and act on visitor interest without breaking the cookie-free default.
 
-- `v0.6.0-alpha.1` — Inbox, Contacts & Webhooks (#117–#119; Open, 0/3 closed). **Exit:** submissions are tenant-scoped, exportable and redacted in logs; webhooks (using the #65 scoped tokens) are signed and retried safely.
+- `v0.6.0-alpha.1` — Inbox, Contacts & Webhooks (#117–#119; Open, 0/3 closed; includes evaluating Cloudflare Workers `webcrypto_modern_algorithms` for ML-KEM / ML-DSA webhook signatures). **Exit:** submissions are tenant-scoped, exportable and redacted in logs; webhooks (using the #65 scoped tokens) are signed and retried safely.
 - `v0.6.0-beta.1` — Analytics & Consent (#120–#123; Open, 0/4 closed). **Exit:** the default site sets no cookies and ships no third-party scripts.
 - `v0.6.0` — Campaigns & Engagement (#124–#127; Open, 0/4 closed). **Exit:** a campaign sends through a bring-your-own provider and never re-subscribes an unsubscribed contact.
 

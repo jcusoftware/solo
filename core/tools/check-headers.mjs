@@ -6,12 +6,90 @@
 // Live: --url <base> additionally fetches <base>/ and <base>/api/health and
 // asserts every contract header is present with the exact value on both.
 //
-// Usage: node core/tools/check-headers.mjs [--url http://127.0.0.1:8787]
+// Usage: node core/tools/check-headers.mjs [--url https://example.com] [--check-pqc]
 //        [--headers-file core/public/_headers] [--rust crates/sws-security/src/headers.rs]
 // Exit: 0 = parity OK, 1 = mismatch, 2 = usage / read / network error.
 
 import { readFile } from 'node:fs/promises';
+import tls from 'node:tls';
 import { pathToFileURL } from 'node:url';
+
+export const PQC_GROUPS = Object.freeze([
+  'X25519MLKEM768',
+  'SecP256r1MLKEM768',
+  'SecP384r1MLKEM1024',
+]);
+
+export function isPqcGroup(groupName) {
+  if (!groupName || typeof groupName !== 'string') return false;
+  return PQC_GROUPS.some((g) => g.toLowerCase() === groupName.toLowerCase()) ||
+    /MLKEM|KYBER/i.test(groupName);
+}
+
+export async function checkPqcTls(baseUrl, { connectFn = tls.connect, timeoutMs = 5000 } = {}) {
+  let parsed;
+  try {
+    parsed = new URL(baseUrl);
+  } catch (err) {
+    return {
+      ok: false,
+      protocol: null,
+      group: null,
+      problems: [`pqc_tls: invalid URL ${JSON.stringify(baseUrl)}: ${err.message}`],
+    };
+  }
+  if (parsed.protocol !== 'https:') {
+    return {
+      ok: false,
+      protocol: null,
+      group: null,
+      problems: [`pqc_tls: requires https:// URL to verify X25519MLKEM768 (got ${parsed.protocol})`],
+    };
+  }
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const port = Number(parsed.port || 443);
+    const socket = connectFn(
+      {
+        host: parsed.hostname,
+        port,
+        servername: parsed.hostname,
+        minVersion: 'TLSv1.3',
+        rejectUnauthorized: true,
+      },
+      () => {
+        if (settled) return;
+        settled = true;
+        const protocol = typeof socket.getProtocol === 'function' ? socket.getProtocol() : null;
+        const eph = typeof socket.getEphemeralKeyInfo === 'function' ? socket.getEphemeralKeyInfo() : null;
+        const group = eph?.name ?? null;
+        socket.end?.();
+        const problems = [];
+        if (protocol !== 'TLSv1.3') {
+          problems.push(`pqc_tls: expected TLSv1.3 at ${baseUrl}, negotiated ${protocol ?? 'unknown'}`);
+        }
+        if (!isPqcGroup(group)) {
+          problems.push(
+            `pqc_tls: expected hybrid PQ key exchange (${PQC_GROUPS.join(' | ')}) at ${baseUrl}, negotiated ${group ?? 'unknown'}`,
+          );
+        }
+        resolve({ ok: problems.length === 0, protocol, group, problems });
+      },
+    );
+    socket.setTimeout?.(timeoutMs, () => {
+      if (settled) return;
+      settled = true;
+      socket.destroy?.();
+      reject(new Error(`TLS handshake timed out after ${timeoutMs}ms`));
+    });
+    socket.on?.('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
+  });
+}
 
 export function parseHeadersFile(src, pattern = '/*') {
   const out = [];
@@ -103,8 +181,13 @@ export async function live(base, expected) {
 
 export async function main(argv) {
   const url = opt(argv, '--url', null);
+  const checkPqc = argv.includes('--check-pqc');
   if (argv.includes('--url') && !url) {
-    console.error('usage: check-headers.mjs [--url <base>] [--headers-file <path>] [--rust <path>]');
+    console.error('usage: check-headers.mjs [--url <base>] [--check-pqc] [--headers-file <path>] [--rust <path>]');
+    return 2;
+  }
+  if (checkPqc && !url) {
+    console.error('usage: check-headers.mjs --url https://<host> --check-pqc');
     return 2;
   }
   const headersPath = opt(argv, '--headers-file', 'core/public/_headers');
@@ -136,6 +219,13 @@ export async function main(argv) {
       const liveProblems = await live(url, rustHeaders);
       if (!liveProblems.length) console.log(`check-headers: live OK at ${url} (/, /api/health, and /api/does-not-exist)`);
       problems.push(...liveProblems);
+      if (checkPqc) {
+        const pqc = await checkPqcTls(url);
+        if (pqc.ok) {
+          console.log(`check-headers: PQC TLS OK at ${url} (${pqc.protocol}, ${pqc.group})`);
+        }
+        problems.push(...pqc.problems);
+      }
     } catch (e) {
       console.error(`check-headers: cannot reach ${url}: ${e.message}`);
       return 2;

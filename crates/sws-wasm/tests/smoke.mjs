@@ -272,4 +272,83 @@ assert.throws(
 );
 console.log('WasmEditingSession: lifecycle, scrub, commit, undo/redo, close exercised');
 
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    c ^= bytes[i];
+    for (let k = 0; k < 8; k += 1) {
+      c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function buildStoredZip(entries) {
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  for (const [name, data] of entries) {
+    const nameBytes = Buffer.from(name, 'utf8');
+    const crc = crc32(data);
+    const local = Buffer.alloc(30 + nameBytes.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBytes.length, 26);
+    nameBytes.copy(local, 30);
+    chunks.push(local, data);
+
+    const cd = Buffer.alloc(46 + nameBytes.length);
+    cd.writeUInt32LE(0x02014b50, 0);
+    cd.writeUInt16LE(0x031e, 4);
+    cd.writeUInt16LE(20, 6);
+    cd.writeUInt32LE(crc, 16);
+    cd.writeUInt32LE(data.length, 20);
+    cd.writeUInt32LE(data.length, 24);
+    cd.writeUInt16LE(nameBytes.length, 28);
+    cd.writeUInt32LE(offset, 42);
+    nameBytes.copy(cd, 46);
+    central.push(cd);
+    offset += local.length + data.length;
+  }
+  const cdBuf = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...chunks, cdBuf, eocd]);
+}
+
+const sampleHtml = Buffer.from(
+  '<!doctype html><html lang="en"><head><title>Lumen Goods</title></head><body><main><h1>Handcrafted Tools</h1><p>Workshop notes from Cedar Street.</p></main></body></html>',
+  'utf8',
+);
+const folderImport = JSON.parse(
+  wasm.import_static_files(
+    JSON.stringify({
+      source_name: 'lumen-site',
+      files: [{ path: 'index.html', bytes_base64: sampleHtml.toString('base64') }],
+    }),
+  ),
+);
+assert.equal(folderImport.ok, true);
+assert.ok(folderImport.ir_json.includes('Handcrafted Tools'));
+assert.ok(folderImport.reference_previews.length === 1);
+
+const zipBytes = buildStoredZip([['index.html', sampleHtml]]);
+const zipImport = JSON.parse(wasm.import_static_zip('lumen-site.zip', new Uint8Array(zipBytes)));
+assert.equal(zipImport.ok, true);
+assert.equal(zipImport.ir_json, folderImport.ir_json);
+
+const badZipImport = JSON.parse(
+  wasm.import_static_zip('bad.zip', new TextEncoder().encode('not-a-zip')),
+);
+assert.equal(badZipImport.ok, false);
+assert.equal(badZipImport.diagnostics[0].code, 'malformed_zip');
+console.log('sws-wasm static import: import_static_files and import_static_zip exercised');
+
 console.log('smoke.mjs: all wasm exports executed and asserted');

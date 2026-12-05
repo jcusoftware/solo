@@ -60,6 +60,7 @@ pub fn variant_path(asset: &MediaAsset, width: u32) -> String {
                 "image/png" => "png",
                 "image/jpeg" => "jpg",
                 "image/webp" => "webp",
+                "image/gif" => "gif",
                 "image/avif" => "avif",
                 _ => "bin",
             };
@@ -124,6 +125,42 @@ pub fn referenced_media_ids(doc: &SiteDocument) -> BTreeSet<String> {
         .map(|page| expand_page_body(doc, &page.body))
         .collect();
     referenced_media_ids_from_expanded(doc, &expanded)
+}
+
+/// Collect direct `/assets/...` `<img src>` paths (for imported images lacking `alt` / `doc.media`).
+#[must_use]
+pub fn referenced_direct_asset_paths(doc: &SiteDocument) -> BTreeSet<String> {
+    let mut paths = BTreeSet::new();
+    let mut stack: Vec<ExpandedNode> = Vec::new();
+    for page in &doc.pages {
+        let body = expand_page_body(doc, &page.body);
+        stack.extend(body.nodes);
+    }
+    while let Some(node) = stack.pop() {
+        if let ExpandedNode::Element {
+            tag,
+            attrs,
+            classes,
+            children,
+            ..
+        } = node
+        {
+            if tag.eq_ignore_ascii_case("img")
+                && !classes.iter().any(|c| c.starts_with("sws-media-"))
+                && let Some(src) = attrs.get("src")
+            {
+                let trimmed = src.trim();
+                if trimmed.starts_with("/assets/")
+                    && !trimmed.contains("..")
+                    && !trimmed.contains('\\')
+                {
+                    paths.insert(trimmed.trim_start_matches('/').to_string());
+                }
+            }
+            stack.extend(children);
+        }
+    }
+    paths
 }
 
 /// Emit `.sws-media-<id>` layout, focal-point `object-position`, and `aspect-ratio` rules.

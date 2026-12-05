@@ -488,7 +488,7 @@ pub fn validate_media_asset(
     }
     if !matches!(
         asset.content_type.as_str(),
-        "image/png" | "image/jpeg" | "image/webp" | "image/avif"
+        "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/avif"
     ) {
         errors.push(IrValidationError::new(
             format!("{base}.content_type"),

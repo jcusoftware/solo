@@ -256,6 +256,7 @@ describe('sites/build static site generation', async () => {
       'checkout.stripe.com',
       'www.sitemaps.org',
       '127.0.0.1',
+      'your-site.example',
     ]);
     for (const [label, content] of [...landing.entries(), ...docs.entries()]) {
       for (const match of content.matchAll(/https?:\/\/([A-Za-z0-9.-]+)/g)) {

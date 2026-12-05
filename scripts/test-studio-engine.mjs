@@ -244,6 +244,25 @@ try {
   detachHost();
   await assert.rejects(() => portClient.getStateSummary(), /port_closed/);
 
+  // 7. Static import wrapper check (#83-#87).
+  const importedFolder = StudioEngine.importStaticFiles(wasm, {
+    sourceName: 'harbor-bakehouse',
+    files: [
+      {
+        path: 'index.html',
+        bytes: Buffer.from(
+          '<!doctype html><html lang="en"><head><title>Harbor Bakehouse</title></head><body><main><h1>Sourdough Loaves</h1><p>Baked on Pier Road.</p></main></body></html>',
+          'utf8',
+        ),
+      },
+    ],
+  });
+  assert.equal(importedFolder.ok, true);
+  assert.ok(importedFolder.ir_json.includes('Sourdough Loaves'));
+  assert.throws(() => StudioEngine.importStaticZip(wasm, 'empty.zip', 'not-bytes'), TypeError);
+  const badZip = StudioEngine.importStaticZip(wasm, 'empty.zip', new TextEncoder().encode('bad'));
+  assert.equal(badZip.ok, false);
+
   console.log('test-studio-engine: ALL assertions passed (direct + MessagePort parity)');
 } finally {
   fs.rmSync(work, { recursive: true, force: true });

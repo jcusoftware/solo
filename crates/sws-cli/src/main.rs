@@ -4,6 +4,7 @@ mod assets_cmd;
 mod commands;
 mod edit;
 mod http_client;
+mod import_cmd;
 mod mcp;
 mod media;
 mod preview;
@@ -122,6 +123,19 @@ enum Command {
     Studio {
         #[command(subcommand)]
         action: studio_cmd::StudioAction,
+    },
+    /// Import a built static site folder or bounded ZIP archive into an editable Solo project.
+    Import {
+        /// Source static folder or .zip archive path.
+        source: PathBuf,
+        /// Destination directory for the new Solo project (site.ir.json + assets/).
+        dest: Option<PathBuf>,
+        /// Validate and report without creating output files.
+        #[arg(long)]
+        dry_run: bool,
+        /// Emit a structured JSON import report.
+        #[arg(long)]
+        json: bool,
     },
     /// Run the stdio JSON-RPC 2.0 MCP server.
     Mcp {
@@ -308,6 +322,19 @@ fn run() -> Result<ExitCode, String> {
         Command::Studio { action } => {
             studio_cmd::run(action)?;
             Ok(ExitCode::SUCCESS)
+        }
+        Command::Import {
+            source,
+            dest,
+            dry_run,
+            json,
+        } => {
+            let ok = import_cmd::cmd_import(&source, dest.as_deref(), dry_run, json)?;
+            Ok(if ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
         }
         Command::Mcp { root } => {
             let workspace_root = match root {

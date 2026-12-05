@@ -1474,3 +1474,167 @@ fn export_mirrors_custom_form_schemas_into_wrangler_and_renders_accessible_forms
     assert!(!html.contains("data-sws-"), "{html}");
     assert!(out_dir.join("public/js/forms.js").is_file());
 }
+
+fn make_test_png(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
+    let mut encoded = Cursor::new(Vec::new());
+    let rgb_img = image::RgbImage::from_fn(width, height, |_, _| image::Rgb(rgb));
+    rgb_img.write_to(&mut encoded, image::ImageFormat::Png).unwrap();
+    encoded.into_inner()
+}
+
+fn make_test_gif(width: u16, height: u16) -> Vec<u8> {
+    let mut gif = Vec::new();
+    gif.extend_from_slice(b"GIF89a");
+    gif.extend_from_slice(&width.to_le_bytes());
+    gif.extend_from_slice(&height.to_le_bytes());
+    gif.extend_from_slice(&[0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF]);
+    gif.push(0x2C);
+    gif.extend_from_slice(&0u16.to_le_bytes());
+    gif.extend_from_slice(&0u16.to_le_bytes());
+    gif.extend_from_slice(&width.to_le_bytes());
+    gif.extend_from_slice(&height.to_le_bytes());
+    gif.extend_from_slice(&[0x00, 0x02, 0x02, 0x44, 0x01, 0x00, 0x3B]);
+    gif
+}
+
+#[test]
+fn static_folder_import_edit_delete_source_build_and_export_round_trip() {
+    let dir = TempDir::new("import-cli-e2e");
+    let src_dir = dir.path().join("harbor-roast");
+    fs::create_dir_all(src_dir.join("images")).unwrap();
+
+    let banner_png = make_test_png(16, 10, [40, 80, 120]);
+    let swapped_png = make_test_png(20, 12, [150, 70, 30]);
+    let badge_gif = make_test_gif(4, 4);
+    let swapped_sha = sws_assets::hash::sha256_hex(&swapped_png);
+    let badge_sha = sws_assets::hash::sha256_hex(&badge_gif);
+
+    fs::write(
+        src_dir.join("styles.css"),
+        b"body { background: #ABCDEF; }\n",
+    )
+    .unwrap();
+    fs::write(src_dir.join("images/banner.png"), &banner_png).unwrap();
+    fs::write(src_dir.join("images/badge.gif"), &badge_gif).unwrap();
+    fs::write(
+        src_dir.join("index.html"),
+        br#"<!doctype html><html lang="en-US"><head><title>Harbor Roast Coffee</title><meta name="description" content="Small-batch roasters on Harbor Way (fictional demo)."><link rel="stylesheet" href="styles.css"></head><body><header><nav aria-label="Primary"><ul><li><a href="index.html">Home</a></li><li><a href="about.html#story">About</a></li></ul></nav></header><main><h1>Harbor Roast Coffee</h1><p>Fresh morning pours.</p><img src="images/banner.png" alt="Roastery counter"></main><footer><p>Harbor Way</p></footer></body></html>"#,
+    )
+    .unwrap();
+    fs::write(
+        src_dir.join("about.html"),
+        br#"<!doctype html><html lang="en-US"><head><title>About Harbor Roast</title><link rel="stylesheet" href="styles.css"></head><body><header><nav aria-label="Primary"><ul><li><a href="index.html">Home</a></li></ul></nav></header><main><section id="story"><h1>Our Roastery</h1><p>Roasted daily in Harbor Quarter.</p><img src="images/badge.gif" alt="Roastery seal"></section></main><footer><p>Harbor Way</p></footer></body></html>"#,
+    )
+    .unwrap();
+
+    let project_dir = dir.path().join("project");
+    assert!(
+        crate::import_cmd::cmd_import(&src_dir, Some(&project_dir), false, false)
+            .expect("cmd_import succeeds")
+    );
+    let project_ir = project_dir.join("site.ir.json");
+    let doc: SiteDocument =
+        serde_json::from_str(&fs::read_to_string(&project_ir).unwrap()).unwrap();
+
+    // Locate the h1 text uid on page 0 and the existing media id.
+    let mut h1_text_uid = None;
+    let mut img_uid = None;
+    let mut stack: Vec<&sws_ir::Node> = doc.pages[0].body.iter().collect();
+    while let Some(node) = stack.pop() {
+        if let sws_ir::Node::Element { tag, children, .. } = node {
+            if tag == "h1" {
+                for ch in children {
+                    if let sws_ir::Node::Text { uid, .. } = ch {
+                        h1_text_uid = uid.clone();
+                    }
+                }
+            }
+            if tag == "img" {
+                img_uid = node.uid().map(str::to_string);
+            }
+            stack.extend(children.iter());
+        }
+    }
+    let h1_text_uid = h1_text_uid.expect("h1 text uid");
+    let img_uid = img_uid.expect("img uid");
+
+    // Copy swapped image into project/assets and update IR via `solo edit apply`.
+    let swapped_id = "imp-roast-swapped1";
+    let swapped_rel = format!("assets/{swapped_id}.png");
+    fs::write(project_dir.join(&swapped_rel), &swapped_png).unwrap();
+
+    let batch_path = dir.path().join("edit.batch.json");
+    fs::write(
+        &batch_path,
+        serde_json::to_string_pretty(&json!({
+            "version": 1,
+            "commands": [
+                { "op": "set_text", "uid": h1_text_uid, "value": "Harbor Roast & Bakery" },
+                {
+                    "op": "upsert_media_asset",
+                    "asset": {
+                        "id": swapped_id,
+                        "src": format!("/{swapped_rel}"),
+                        "content_type": "image/png",
+                        "bytes": swapped_png.len(),
+                        "width": 20,
+                        "height": 12,
+                        "alt": "Updated bakery counter photo",
+                        "decorative": false
+                    }
+                },
+                { "op": "set_attr", "uid": img_uid, "attr": "src", "value": format!("media:{swapped_id}") },
+                { "op": "set_attr", "uid": img_uid, "attr": "alt", "value": "Updated bakery counter photo" }
+            ]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    crate::edit::cmd_edit_apply(&project_ir, &batch_path, &project_ir, None, false)
+        .expect("apply edit batch");
+
+    // Delete original source folder completely before build & export.
+    fs::remove_dir_all(&src_dir).unwrap();
+    assert!(!src_dir.exists());
+
+    let built_dir = dir.path().join("built");
+    cmd_build(&project_ir, &built_dir, false).expect("solo build after source deletion");
+    assert!(built_dir.join("index.html").is_file());
+    assert!(built_dir.join("about/index.html").is_file());
+
+    let export_dir = dir.path().join("exported");
+    crate::commands::cmd_export_with_options(
+        &project_ir,
+        &export_dir,
+        &crate::commands::ExportOptions {
+            verify: true,
+            ..Default::default()
+        },
+    )
+    .expect("solo export --verify succeeds");
+
+    // Delete project_dir too and verify export_dir rebuilds standalone!
+    fs::remove_dir_all(&project_dir).unwrap();
+    let rebuild_dir = dir.path().join("rebuilt-from-export");
+    cmd_build(&export_dir.join("site.ir.json"), &rebuild_dir, false)
+        .expect("exported site.ir.json rebuilds without project_dir or source");
+
+    let home_html = fs::read_to_string(export_dir.join("public/index.html")).unwrap();
+    let about_html = fs::read_to_string(export_dir.join("public/about/index.html")).unwrap();
+    let styles_css = fs::read_to_string(export_dir.join("public/styles.css")).unwrap();
+
+    assert!(home_html.contains("Harbor Roast &amp; Bakery"), "{home_html}");
+    assert!(home_html.contains("href=\"/about#story\""), "{home_html}");
+    assert!(home_html.contains(swapped_id), "{home_html}");
+    assert!(!home_html.contains("data-sws-"), "{home_html}");
+    assert!(!styles_css.contains("#ABCDEF"), "{styles_css}");
+    assert!(about_html.contains("Our Roastery"), "{about_html}");
+
+    // Verify exact byte identity of copied PNG and GIF in exported public/assets.
+    let exported_png = fs::read(export_dir.join(format!("public/{swapped_rel}"))).unwrap();
+    assert_eq!(sws_assets::hash::sha256_hex(&exported_png), swapped_sha);
+    let badge_asset = doc.media.values().find(|m| m.content_type == "image/gif").unwrap();
+    let exported_gif = fs::read(export_dir.join("public").join(badge_asset.src.trim_start_matches('/'))).unwrap();
+    assert_eq!(sws_assets::hash::sha256_hex(&exported_gif), badge_sha);
+}

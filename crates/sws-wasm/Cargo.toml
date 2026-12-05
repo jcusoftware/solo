@@ -22,5 +22,6 @@ wasm-bindgen = "0.2"
 sws-ir = { path = "../sws-ir" }
 sws-css = { path = "../sws-css" }
 sws-compiler = { path = "../sws-compiler" }
+sws-import = { path = "../sws-import" }
 sws-plugin = { path = "../sws-plugin" }
 sws-pack-hospitality = { path = "../../packs/hospitality/crate", optional = true }

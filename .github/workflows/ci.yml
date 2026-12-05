@@ -38,7 +38,7 @@ jobs:
           cargo test -p sws-wasm --features pack-hospitality --locked
       - name: cargo clippy (wasm32)
         run: |
-          cargo clippy --locked --target wasm32-unknown-unknown -p sws-security -p sws-worker-site -p sws-wasm -p sws-assets -p sws-worker-studio -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown -p sws-security -p sws-worker-site -p sws-wasm -p sws-assets -p sws-import -p sws-worker-studio -- -D warnings
           cargo clippy --locked --target wasm32-unknown-unknown -p sws-wasm --features pack-hospitality -- -D warnings
           cargo clippy --locked --target wasm32-unknown-unknown -p sws-worker-studio --features insecure-dev-auth -- -D warnings
 
@@ -260,6 +260,8 @@ jobs:
         run: npm run bench:token-scrub
       - name: Visual Builder WCAG 2.2 AA, Canvas Isolation, Hospitality & CLI/MCP Round-Trip E2E
         run: npm run test:builder
+      - name: Static site import E2E + inert preview + export proof
+        run: npm run test:import
       - name: Starter templates WCAG 2.2 AA & Lighthouse accessibility=1.0 E2E
         run: npm run test:starters:e2e
       - name: Wasm size/startup, frontend bundle, and license budget gates
