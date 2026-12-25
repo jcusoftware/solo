@@ -39,6 +39,7 @@ pub mod preview;
 pub mod publish;
 pub mod repo;
 pub mod respond;
+pub mod restore;
 pub mod routes;
 pub mod schedule;
 pub mod session;
@@ -189,6 +190,20 @@ mod wasm {
                 Ok(r) => r,
                 Err(e) => {
                     console_error!("unhandled sync error: {e}");
+                    to_response(respond::internal_error())?
+                }
+            };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        // Restore points (#114): revision listing, restore (new revision + audit), and audit log.
+        if let Some(route) = url
+            .as_ref()
+            .and_then(|u| crate::restore::parse_route(u.path()))
+        {
+            let resp = match crate::restore::http::handle(req, &env, route).await {
+                Ok(r) => r,
+                Err(e) => {
+                    console_error!("unhandled restore error: {e}");
                     to_response(respond::internal_error())?
                 }
             };

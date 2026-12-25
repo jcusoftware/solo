@@ -826,6 +826,27 @@ impl SiteSession {
             };
             let err = match written {
                 Ok(()) => {
+                    if !simulated_down
+                        && let Ok(Ok(Some(snap))) = self
+                            .with(None, |e| e.revision_snapshot(&p.revision_id))
+                            .await
+                        && let Ok(db) = crate::d1::database(&self.env)
+                    {
+                        let now_iso = sws_assets::time::utc_text((now_ms() / 1000).max(0) as u64);
+                        let blob_stmt = crate::repo::Statement {
+                            sql: crate::restore::sql::BLOB_INSERT,
+                            params: vec![
+                                crate::repo::Param::Text(workspace_id.clone()),
+                                crate::repo::Param::Text(site_id.clone()),
+                                crate::repo::Param::Text(p.revision_id.clone()),
+                                crate::repo::Param::Text(snap.doc),
+                                crate::repo::Param::Text(p.ir_sha256.clone()),
+                                crate::repo::Param::Int(p.byte_size),
+                                crate::repo::Param::Text(now_iso),
+                            ],
+                        };
+                        let _ = crate::d1::run(&db, &blob_stmt).await;
+                    }
                     if let Ok(Ok(true)) = self.with(None, |e| e.mark_revision_written(p.seq)).await
                     {
                         self.broadcast(
