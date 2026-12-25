@@ -223,6 +223,7 @@ pub fn build_static_events_page(doc: &SiteDocument, config: &SiteEventsConfig) -
             ),
             build_footer(doc),
         ],
+        translations: BTreeMap::new(),
     }
 }
 
@@ -433,6 +434,7 @@ mod tests {
                         vec![elem("p", BTreeMap::new(), Vec::new(), vec![text("Demo")])],
                     ),
                 ],
+                translations: BTreeMap::new(),
             }],
             ..SiteDocument::default()
         };

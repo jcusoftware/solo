@@ -341,6 +341,7 @@ mod tests {
                     }],
                 },
             ],
+            translations: BTreeMap::new(),
         });
 
         let refs = referenced_media_ids(&doc);
@@ -520,6 +521,7 @@ mod tests {
                     }],
                 },
             ],
+            translations: BTreeMap::new(),
         });
 
         let refs = referenced_media_ids(&doc);

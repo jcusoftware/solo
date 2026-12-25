@@ -18,17 +18,17 @@ pub use types::{
     BlogAuthor, BlogConfig, Breakpoint, CollectionDef, CollectionFieldKind, CollectionFieldSchema,
     CollectionItem, CollectionKind, CollectionRouting, CollectionSchemaPatch, ComponentDef,
     ContrastPair, CropRect, DesignTokens, EventsSource, FocalPoint, FontTokens, FormFieldKind,
-    FormFieldOption, FormFieldSchema, FormSchema, IrStyleRule, JsonLdBlock, MediaAsset, Node, Page,
-    PageOpenGraph, PropKind, PropSpec, RedirectRule, RoutePattern, ScriptRef, SearchConfig,
-    SeoMeta, SiteDocument, SiteEventsConfig,
+    FormFieldOption, FormFieldSchema, FormSchema, IrStyleRule, JsonLdBlock, LocaleConfig,
+    MediaAsset, Node, Page, PageLocaleVariant, PageOpenGraph, PropKind, PropSpec, RedirectRule,
+    RoutePattern, ScriptRef, SearchConfig, SeoMeta, SiteDocument, SiteEventsConfig,
 };
 pub use validate::{
     IrValidationError, MAX_COLLECTIONS, MAX_COLLECTION_FIELDS, MAX_COLLECTION_ITEMS,
     MAX_COLLECTION_PAGE_SIZE, MAX_FORM_AGGREGATE_CHARS, MAX_FORM_BODY_BYTES, MAX_FORM_FIELDS,
     MAX_FORM_FIELD_CHARS, MAX_FORM_SELECT_OPTIONS, MAX_REDIRECT_RULES, is_newsletter_form,
     is_valid_collection_field_name, is_valid_dynamic_route, is_valid_form_field_name,
-    is_valid_form_id, is_valid_hex_color, is_valid_https_url, is_valid_slug,
-    is_valid_static_route, validate_collection, validate_form_schema, validate_ir,
+    is_valid_form_id, is_valid_hex_color, is_valid_https_url, is_valid_locale_code,
+    is_valid_slug, is_valid_static_route, validate_collection, validate_form_schema, validate_ir,
     validate_media_asset, validate_page_open_graph, validate_redirects,
 };
 
@@ -203,6 +203,7 @@ mod tests {
             collections: Vec::new(),
             events: None,
             search: None,
+            locales: Vec::new(),
             pages: vec![
                 Page {
                     id: "home".to_string(),
@@ -276,6 +277,7 @@ mod tests {
                             }],
                         },
                     ],
+                    translations: BTreeMap::new(),
                 },
                 Page {
                     id: "article".to_string(),
@@ -292,6 +294,7 @@ mod tests {
                     json_ld: Vec::new(),
                     scripts: Vec::new(),
                     body: Vec::new(),
+                    translations: BTreeMap::new(),
                 },
                 Page {
                     id: "not-found".to_string(),
@@ -307,6 +310,7 @@ mod tests {
                     json_ld: Vec::new(),
                     scripts: Vec::new(),
                     body: Vec::new(),
+                    translations: BTreeMap::new(),
                 },
             ],
             seo: SeoMeta {
@@ -459,6 +463,7 @@ mod tests {
             json_ld: Vec::new(),
             scripts: Vec::new(),
             body: Vec::new(),
+            translations: BTreeMap::new(),
         };
         apply_patch(
             &mut doc,
@@ -697,6 +702,7 @@ mod tests {
                 props: BTreeMap::new(),
                 slots: BTreeMap::new(),
             }],
+            translations: BTreeMap::new(),
         });
         broken.pages.push(Page {
             id: "dyn-empty".to_string(),
@@ -713,6 +719,7 @@ mod tests {
             json_ld: Vec::new(),
             scripts: Vec::new(),
             body: Vec::new(),
+            translations: BTreeMap::new(),
         });
 
         let errs = validate_ir(&broken);

@@ -346,6 +346,7 @@ pub(crate) fn plan_gallery_collection(
                     defer: true,
                 }],
                 body,
+                translations: BTreeMap::new(),
             },
             expanded,
             diag_path,
@@ -386,6 +387,7 @@ pub(crate) fn plan_gallery_collection(
                 json_ld: Vec::new(),
                 scripts: Vec::new(),
                 body,
+                translations: BTreeMap::new(),
             },
             expanded,
             diag_path,
@@ -479,6 +481,7 @@ mod tests {
                         vec![elem("p", BTreeMap::new(), Vec::new(), vec![text("Demo")])],
                     ),
                 ],
+                translations: BTreeMap::new(),
             }],
             ..SiteDocument::default()
         };

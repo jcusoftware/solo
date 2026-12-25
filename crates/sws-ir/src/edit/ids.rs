@@ -134,6 +134,13 @@ pub fn child_lists_mut(node: &mut Node) -> Vec<(String, &mut Vec<Node>)> {
 pub fn for_each_node<'a>(doc: &'a SiteDocument, f: &mut impl FnMut(&'a Node, &str)) {
     for (idx, page) in doc.pages.iter().enumerate() {
         walk(&page.body, &format!("pages[{idx}].body"), f);
+        for (locale_code, variant) in &page.translations {
+            walk(
+                &variant.body,
+                &format!("pages[{idx}].translations.{locale_code}.body"),
+                f,
+            );
+        }
     }
     for (name, comp) in &doc.components {
         walk(&comp.template, &format!("components.{name}.template"), f);
@@ -205,6 +212,17 @@ pub fn check_uids(doc: &SiteDocument) -> Result<(), CommandError> {
         record(col.uid.as_deref(), &c_path);
         for (i_idx, item) in col.items.iter().enumerate() {
             record(item.uid.as_deref(), &format!("{c_path}.items[{i_idx}]"));
+        }
+    }
+    for (l_idx, loc) in doc.locales.iter().enumerate() {
+        record(loc.uid.as_deref(), &format!("locales[{l_idx}]"));
+    }
+    for (p_idx, page) in doc.pages.iter().enumerate() {
+        for (code, variant) in &page.translations {
+            record(
+                variant.uid.as_deref(),
+                &format!("pages[{p_idx}].translations.{code}"),
+            );
         }
     }
     if !missing.is_empty() {
@@ -554,6 +572,22 @@ pub fn assign_stable_ids(
             }
         }
     }
+    for loc in &doc.locales {
+        if let Some(uid) = loc.uid.as_deref()
+            && is_valid_uid(uid)
+        {
+            taken.insert(uid.to_string());
+        }
+    }
+    for page in &doc.pages {
+        for variant in page.translations.values() {
+            if let Some(uid) = variant.uid.as_deref()
+                && is_valid_uid(uid)
+            {
+                taken.insert(uid.to_string());
+            }
+        }
+    }
     let mut assigner = Assigner {
         taken,
         kept_seen: BTreeSet::new(),
@@ -568,6 +602,65 @@ pub fn assign_stable_ids(
             s => trim_uid(s, 30),
         };
         assigner.visit(&mut page.body, &format!("pages[{idx}].body"), &scope);
+        for (locale_code, variant) in &mut page.translations {
+            let l_slug = match slugify(locale_code) {
+                s if s.is_empty() => "loc".to_string(),
+                s => trim_uid(s, 12),
+            };
+            let v_reason = match variant.uid.as_deref() {
+                Some(uid) if is_valid_uid(uid) => {
+                    if assigner.kept_seen.insert(uid.to_string()) {
+                        assigner.kept += 1;
+                        None
+                    } else {
+                        Some("duplicate_uid")
+                    }
+                }
+                Some(_) => Some("invalid_uid"),
+                None => Some("new"),
+            };
+            if let Some(reason) = v_reason {
+                let uid = assigner.fresh(&format!("{scope}.i18n.{l_slug}"));
+                variant.uid = Some(uid.clone());
+                assigner.assigned.push(AssignedId {
+                    uid,
+                    path: format!("pages[{idx}].translations.{locale_code}"),
+                    reason: reason.to_string(),
+                });
+            }
+            assigner.visit(
+                &mut variant.body,
+                &format!("pages[{idx}].translations.{locale_code}.body"),
+                &format!("{scope}.{l_slug}"),
+            );
+        }
+    }
+    for (l_idx, loc) in out.locales.iter_mut().enumerate() {
+        let l_slug = match slugify(&loc.code) {
+            s if s.is_empty() => "loc".to_string(),
+            s => trim_uid(s, 16),
+        };
+        let reason = match loc.uid.as_deref() {
+            Some(uid) if is_valid_uid(uid) => {
+                if assigner.kept_seen.insert(uid.to_string()) {
+                    assigner.kept += 1;
+                    None
+                } else {
+                    Some("duplicate_uid")
+                }
+            }
+            Some(_) => Some("invalid_uid"),
+            None => Some("new"),
+        };
+        if let Some(reason) = reason {
+            let uid = assigner.fresh(&format!("locale.{l_slug}"));
+            loc.uid = Some(uid.clone());
+            assigner.assigned.push(AssignedId {
+                uid,
+                path: format!("locales[{l_idx}]"),
+                reason: reason.to_string(),
+            });
+        }
     }
     for (name, comp) in &mut out.components {
         let scope = trim_uid(format!("component-{}", slugify(name)), 30);

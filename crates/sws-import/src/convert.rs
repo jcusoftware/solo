@@ -169,6 +169,7 @@ pub(crate) fn convert_site(
             json_ld: Vec::new(),
             scripts: Vec::new(),
             body: finalized_body,
+            translations: BTreeMap::new(),
         });
     }
 
@@ -203,6 +204,7 @@ pub(crate) fn convert_site(
         components: BTreeMap::new(),
         forms: BTreeMap::new(),
         collections: Vec::new(),
+        locales: Vec::new(),
         events: None,
         search: None,
         pages,
@@ -1247,6 +1249,7 @@ fn placeholder_page() -> Page {
                 }],
             },
         ],
+        translations: BTreeMap::new(),
     }
 }
 
