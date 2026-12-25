@@ -40,6 +40,7 @@ pub mod publish;
 pub mod repo;
 pub mod respond;
 pub mod routes;
+pub mod schedule;
 pub mod session;
 
 #[cfg(target_arch = "wasm32")]
@@ -87,6 +88,11 @@ mod wasm {
     /// authenticated per-site route (it needs a site and an R2 listing cursor).
     #[event(scheduled)]
     async fn scheduled(_event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
+        let now = crate::publish::drive::real_now();
+        match crate::schedule::drive::run_due(&env, now).await {
+            Ok(report) => console_log!("schedule sweep: {report}"),
+            Err(e) => console_error!("schedule sweep failed: {e}"),
+        }
         let opts = crate::publish::drive::DriveOptions::from_env(&env);
         match crate::publish::drive::run_due(&env, &opts).await {
             Ok(report) => console_log!("publish sweep: {report}"),
@@ -186,6 +192,28 @@ mod wasm {
                     to_response(respond::internal_error())?
                 }
             };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        // Scheduled publishing (#112): tenant-scoped schedules driven by Cron Trigger.
+        if let Some(route) = url
+            .as_ref()
+            .and_then(|u| crate::schedule::parse_route(u.path()))
+        {
+            let resp = match crate::schedule::http::handle(req, &env, route).await {
+                Ok(r) => r,
+                Err(e) => {
+                    console_error!("unhandled schedule error: {e}");
+                    to_response(respond::internal_error())?
+                }
+            };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        #[cfg(feature = "insecure-dev-auth")]
+        if url
+            .as_ref()
+            .is_some_and(|u| u.path() == "/api/dev/schedule-drive")
+        {
+            let resp = crate::schedule::drive::dev_drive(&req, &env).await?;
             return with_profile_headers(resp, HeaderProfile::Studio, None);
         }
         // Publish routes (#64) carry a manifest body larger than the 64 KiB JSON bound
