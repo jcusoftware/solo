@@ -214,6 +214,71 @@ fn populate_collection_css(sheet: &mut Stylesheet) {
                 ("padding", "0.15rem 0.4rem"),
             ],
         ),
+        (
+            ".sws-gallery-grid",
+            &[
+                ("display", "grid"),
+                ("grid-template-columns", "repeat(auto-fill, minmax(14rem, 1fr))"),
+                ("gap", "1rem"),
+                ("list-style", "none"),
+                ("padding", "0"),
+            ],
+        ),
+        (
+            ".sws-gallery-grid img, .sws-gallery-full",
+            &[("width", "100%"), ("height", "auto"), ("display", "block")],
+        ),
+        (
+            ".sws-gallery-link",
+            &[("display", "block")],
+        ),
+        (
+            ".sws-lightbox",
+            &[
+                ("max-width", "90vw"),
+                ("max-height", "90vh"),
+                ("padding", "1rem"),
+                ("background", "#1A1A1A"),
+                ("color", "#FFFFFF"),
+                ("border", "2px solid currentColor"),
+            ],
+        ),
+        (
+            ".sws-lightbox::backdrop",
+            &[("background", "rgba(0, 0, 0, 0.8)")],
+        ),
+        (
+            ".sws-lightbox-controls",
+            &[
+                ("display", "flex"),
+                ("flex-wrap", "wrap"),
+                ("align-items", "center"),
+                ("gap", "0.5rem"),
+                ("margin-bottom", "0.75rem"),
+            ],
+        ),
+        (
+            ".sws-lightbox-controls button, .sws-embed-trigger",
+            &[
+                ("min-height", "44px"),
+                ("min-width", "44px"),
+                ("padding", "0.5rem 1rem"),
+                ("cursor", "pointer"),
+            ],
+        ),
+        (
+            ".sws-embed-placeholder",
+            &[
+                ("border", "1px solid currentColor"),
+                ("padding", "1rem"),
+                ("display", "grid"),
+                ("gap", "0.75rem"),
+            ],
+        ),
+        (
+            ".sws-embed-player",
+            &[("width", "100%"), ("aspect-ratio", "16 / 9"), ("border", "0")],
+        ),
     ];
     for (selector, decls) in rules {
         let mut map = BTreeMap::new();

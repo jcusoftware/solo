@@ -21,6 +21,7 @@ pub(crate) struct ExpandedBody {
     pub(crate) limit_exceeded: bool,
     pub(crate) warnings: Vec<EvalWarning>,
     pub(crate) has_generated_form: bool,
+    pub(crate) has_embed: bool,
 }
 
 /// A non-fatal evaluation finding collected during template expansion.
@@ -69,6 +70,7 @@ struct EvalContext<'a> {
     warnings: Vec<EvalWarning>,
     capture_uids: bool,
     has_generated_form: bool,
+    has_embed: bool,
 }
 
 impl<'a> EvalContext<'a> {
@@ -90,6 +92,7 @@ impl<'a> EvalContext<'a> {
             warnings: Vec::new(),
             capture_uids,
             has_generated_form: false,
+            has_embed: false,
         }
     }
 
@@ -339,6 +342,7 @@ pub(crate) fn expand_page_body_with_scope(
         limit_exceeded: ctx.limit_exceeded,
         warnings: ctx.warnings,
         has_generated_form: ctx.has_generated_form,
+        has_embed: ctx.has_embed,
     }
 }
 
@@ -354,6 +358,7 @@ pub(crate) fn expand_nodes_for_preview_for_route(
         limit_exceeded: ctx.limit_exceeded,
         warnings: ctx.warnings,
         has_generated_form: ctx.has_generated_form,
+        has_embed: ctx.has_embed,
     }
 }
 
@@ -483,43 +488,50 @@ fn expand_single(ctx: &mut EvalContext<'_>, node: &Node, out: &mut Vec<ExpandedN
                 }
             }
 
-            let expanded_children = if tag.eq_ignore_ascii_case("form")
-                && children.is_empty()
-                && let Some(form_id) = merged_attrs.get("data-form-id").cloned()
+            if merged_attrs.contains_key("data-sws-embed")
+                && let Some(embed_node) = crate::embeds::expand_embed_element(&merged_attrs)
             {
-                if let Some(schema) = ctx.doc.forms.get(&form_id) {
-                    merged_attrs.insert("method".to_string(), "post".to_string());
-                    merged_attrs.insert("action".to_string(), schema.action.clone());
-                    if !merged_attrs.contains_key("data-success") {
-                        let msg = if sws_ir::is_newsletter_form(schema) {
-                            "Thank you for subscribing."
-                        } else {
-                            "Thank you. Your submission was received."
-                        };
-                        merged_attrs.insert("data-success".to_string(), msg.to_string());
-                    }
-                    push_class("js-api-form");
-                    push_class("sws-form");
-                    ctx.has_generated_form = true;
-                    let site_key = crate::forms::form_turnstile_site_key(ctx.doc);
-                    crate::forms::render_form_children(schema, ctx.page_route, &site_key)
-                } else {
-                    ctx.warn(
-                        "unresolved_form_schema",
-                        format!("form block references missing form schema '{form_id}'"),
-                    );
-                    expand_nodes(ctx, children)
-                }
+                ctx.has_embed = true;
+                out.push(embed_node);
             } else {
-                expand_nodes(ctx, children)
-            };
-            out.push(ExpandedNode::Element {
-                uid: if ctx.capture_uids { uid.clone() } else { None },
-                tag: tag.clone(),
-                attrs: merged_attrs,
-                classes: merged_classes,
-                children: expanded_children,
-            });
+                let expanded_children = if tag.eq_ignore_ascii_case("form")
+                    && children.is_empty()
+                    && let Some(form_id) = merged_attrs.get("data-form-id").cloned()
+                {
+                    if let Some(schema) = ctx.doc.forms.get(&form_id) {
+                        merged_attrs.insert("method".to_string(), "post".to_string());
+                        merged_attrs.insert("action".to_string(), schema.action.clone());
+                        if !merged_attrs.contains_key("data-success") {
+                            let msg = if sws_ir::is_newsletter_form(schema) {
+                                "Thank you for subscribing."
+                            } else {
+                                "Thank you. Your submission was received."
+                            };
+                            merged_attrs.insert("data-success".to_string(), msg.to_string());
+                        }
+                        push_class("js-api-form");
+                        push_class("sws-form");
+                        ctx.has_generated_form = true;
+                        let site_key = crate::forms::form_turnstile_site_key(ctx.doc);
+                        crate::forms::render_form_children(schema, ctx.page_route, &site_key)
+                    } else {
+                        ctx.warn(
+                            "unresolved_form_schema",
+                            format!("form block references missing form schema '{form_id}'"),
+                        );
+                        expand_nodes(ctx, children)
+                    }
+                } else {
+                    expand_nodes(ctx, children)
+                };
+                out.push(ExpandedNode::Element {
+                    uid: if ctx.capture_uids { uid.clone() } else { None },
+                    tag: tag.clone(),
+                    attrs: merged_attrs,
+                    classes: merged_classes,
+                    children: expanded_children,
+                });
+            }
         }
         Node::Conditional {
             expr,

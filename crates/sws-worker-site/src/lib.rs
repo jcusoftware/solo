@@ -24,6 +24,7 @@
 
 pub mod bookings;
 pub mod checkout;
+pub mod downloads;
 pub mod events;
 pub mod forms;
 pub mod google_auth;
@@ -128,6 +129,7 @@ mod wasm {
             Route::Newsletter => newsletter(&mut req, env, ctx).await,
             Route::Events => crate::events::wasm::handle(&req, env, None).await,
             Route::EventIcs(id) => crate::events::wasm::handle(&req, env, Some(&id)).await,
+            Route::Download(sha) => crate::downloads::wasm::handle(&req, env, &sha).await,
             Route::BookingSlots => crate::bookings::wasm::handle(&mut req, env, true).await,
             Route::Bookings => crate::bookings::wasm::handle(&mut req, env, false).await,
             Route::Checkout => demo_checkout(&mut req, env).await,

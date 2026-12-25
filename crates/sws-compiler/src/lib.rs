@@ -4,11 +4,13 @@
 pub mod blog;
 pub mod collections;
 pub mod diagnostics;
+pub mod embeds;
 pub mod escape;
 pub mod events;
 mod expand;
 pub mod fonts;
 pub mod forms;
+pub mod gallery;
 pub mod media;
 pub mod preview;
 pub mod starters;
@@ -250,6 +252,11 @@ fn compile_site_internal(
     // another (e.g. `About/index.html` vs `about/index.html`).
     let mut lowercased_paths: BTreeMap<String, String> = BTreeMap::new();
     let mut needs_forms_js = doc.scripts.iter().any(|s| s.src == "/js/forms.js");
+    let mut needs_embeds_js = doc.scripts.iter().any(|s| s.src == embeds::EMBEDS_JS_SRC);
+    let mut needs_gallery_js = doc
+        .scripts
+        .iter()
+        .any(|s| s.src == gallery::GALLERY_LIGHTBOX_JS_SRC);
 
     for (p_idx, page) in doc.pages.iter().enumerate() {
         let Some(out_path) = output_path_for_page(page) else {
@@ -259,6 +266,18 @@ fn compile_site_internal(
             || expanded_bodies[p_idx].has_generated_form
         {
             needs_forms_js = true;
+        }
+        if page.scripts.iter().any(|s| s.src == embeds::EMBEDS_JS_SRC)
+            || expanded_bodies[p_idx].has_embed
+        {
+            needs_embeds_js = true;
+        }
+        if page
+            .scripts
+            .iter()
+            .any(|s| s.src == gallery::GALLERY_LIGHTBOX_JS_SRC)
+        {
+            needs_gallery_js = true;
         }
         if files.contains_key(&out_path) {
             let msg = format!("duplicate compiled output path '{out_path}' for page '{}'", page.id);
@@ -294,6 +313,19 @@ fn compile_site_internal(
             || cp.expanded.has_generated_form
         {
             needs_forms_js = true;
+        }
+        if cp.page.scripts.iter().any(|s| s.src == embeds::EMBEDS_JS_SRC)
+            || cp.expanded.has_embed
+        {
+            needs_embeds_js = true;
+        }
+        if cp
+            .page
+            .scripts
+            .iter()
+            .any(|s| s.src == gallery::GALLERY_LIGHTBOX_JS_SRC)
+        {
+            needs_gallery_js = true;
         }
         lowercased_paths.insert(out_path.to_ascii_lowercase(), out_path.clone());
         let html = render_page_html(doc, &cp.page, &cp.expanded);
@@ -339,6 +371,15 @@ fn compile_site_internal(
             .unwrap_or(DEFAULT_FORMS_JS)
             .to_string();
         reserved_files.push(("js/forms.js", js));
+    }
+    if needs_embeds_js {
+        reserved_files.push(("js/embeds.js", embeds::EMBEDS_JS.to_string()));
+    }
+    if needs_gallery_js {
+        reserved_files.push((
+            "js/gallery-lightbox.js",
+            gallery::GALLERY_LIGHTBOX_JS.to_string(),
+        ));
     }
     if options.include_headers_file {
         reserved_files.push(("_headers", sws_security::headers::render_headers_file()));
@@ -492,6 +533,13 @@ fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::Expanded
                 defer: true,
             });
         }
+    }
+    if expanded.has_embed && seen_srcs.insert(embeds::EMBEDS_JS_SRC.to_string()) {
+        merged_scripts.push(ScriptRef {
+            src: embeds::EMBEDS_JS_SRC.to_string(),
+            async_load: false,
+            defer: true,
+        });
     }
 
     let mut out = String::new();

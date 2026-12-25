@@ -496,6 +496,15 @@ pub(crate) fn plan_collections_bundle(doc: &SiteDocument) -> PlannedCollectionsB
             }
             continue;
         }
+        if col.kind == sws_ir::CollectionKind::Gallery {
+            let mut reg = |route: &str, diag_path: &str| {
+                register_collection_route(&mut used_lower, &mut diags, route, diag_path)
+            };
+            planned.extend(crate::gallery::plan_gallery_collection(
+                doc, c_idx, col, routing, &mut reg,
+            ));
+            continue;
+        }
         let published: Vec<&CollectionItem> = col.items.iter().filter(|it| !it.draft).collect();
         let page_size = usize::try_from(routing.page_size.max(1)).unwrap_or(10);
         let total_pages = published.len().div_ceil(page_size).max(1);

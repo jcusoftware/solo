@@ -1701,6 +1701,7 @@ dependencies = [
  "futures-util",
  "serde",
  "serde_json",
+ "sws-assets",
  "sws-security",
  "url",
  "web-sys",
