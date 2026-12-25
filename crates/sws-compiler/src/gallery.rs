@@ -36,7 +36,7 @@ fn resolve_gallery_image(doc: &SiteDocument, item: &CollectionItem) -> (String, 
         && let Some(asset) = doc.media.get(media_id)
     {
         let alt = field_str(item, &["alt", "image_alt"])
-            .unwrap_or_else(|| asset.alt.as_str())
+            .unwrap_or(asset.alt.as_str())
             .to_string();
         return (asset.src.clone(), alt);
     }

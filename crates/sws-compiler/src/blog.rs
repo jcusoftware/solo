@@ -315,18 +315,22 @@ fn post_card_node(post: &BlogPost<'_>) -> Node {
     )
 }
 
+struct BlogListContext<'a> {
+    list_path: &'a str,
+    rss_url: &'a str,
+    atom_url: &'a str,
+    page_num: usize,
+    total_pages: usize,
+}
+
 fn build_blog_list_nodes(
     doc: &SiteDocument,
     col: &CollectionDef,
-    list_path: &str,
-    rss_url: &str,
-    atom_url: &str,
+    ctx: &BlogListContext<'_>,
     page_posts: &[BlogPost<'_>],
-    page_num: usize,
-    total_pages: usize,
 ) -> Vec<Node> {
-    let heading_text = if page_num > 1 {
-        format!("{} — Page {page_num}", col.name)
+    let heading_text = if ctx.page_num > 1 {
+        format!("{} — Page {}", col.name, ctx.page_num)
     } else {
         col.name.clone()
     };
@@ -343,14 +347,14 @@ fn build_blog_list_nodes(
             text("Subscribe: "),
             elem(
                 "a",
-                BTreeMap::from([("href".to_string(), rss_url.to_string())]),
+                BTreeMap::from([("href".to_string(), ctx.rss_url.to_string())]),
                 Vec::new(),
                 vec![text("RSS feed")],
             ),
             text(" · "),
             elem(
                 "a",
-                BTreeMap::from([("href".to_string(), atom_url.to_string())]),
+                BTreeMap::from([("href".to_string(), ctx.atom_url.to_string())]),
                 Vec::new(),
                 vec![text("Atom feed")],
             ),
@@ -369,8 +373,12 @@ fn build_blog_list_nodes(
         main_children.push(elem("ul", BTreeMap::new(), vec!["sws-collection-list"], entries));
     }
 
-    if total_pages > 1 {
-        main_children.push(build_pagination_nav(list_path, page_num, total_pages));
+    if ctx.total_pages > 1 {
+        main_children.push(build_pagination_nav(
+            ctx.list_path,
+            ctx.page_num,
+            ctx.total_pages,
+        ));
     }
 
     vec![
@@ -939,12 +947,14 @@ pub(crate) fn plan_blog_collection(
             build_blog_list_nodes(
                 doc,
                 col,
-                &routing.list_path,
-                &rss_url,
-                &atom_url,
+                &BlogListContext {
+                    list_path: &routing.list_path,
+                    rss_url: &rss_url,
+                    atom_url: &atom_url,
+                    page_num,
+                    total_pages,
+                },
                 page_posts,
-                page_num,
-                total_pages,
             )
         };
         let expanded = expand_page_body_with_scope(doc, &route, &body, BTreeMap::new());
