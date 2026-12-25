@@ -617,6 +617,9 @@ pub(crate) fn run_diagnostics_with_expanded(
     for col_route in crate::collections::planned_collection_routes(doc) {
         known_static_routes.insert(norm_route_path(&col_route));
     }
+    for (_, feed_href, _) in crate::blog::blog_feed_links_for_doc(doc) {
+        known_static_routes.insert(norm_route_path(&feed_href));
+    }
     if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled) {
         let ev_route = ev_cfg
             .path
@@ -779,6 +782,9 @@ pub(crate) fn check_synthesized_page_diagnostics(
     }
     for col_route in crate::collections::planned_collection_routes(doc) {
         known_static_routes.insert(norm_route_path(&col_route));
+    }
+    for (_, feed_href, _) in crate::blog::blog_feed_links_for_doc(doc) {
+        known_static_routes.insert(norm_route_path(&feed_href));
     }
     if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled) {
         let ev_route = ev_cfg
