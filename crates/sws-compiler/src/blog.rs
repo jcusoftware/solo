@@ -609,17 +609,10 @@ fn build_comments_section(post_slug: &str, source_route: &str) -> Node {
             ),
             elem(
                 "div",
-                BTreeMap::from([
-                    ("aria-hidden".to_string(), "true".to_string()),
-                    (
-                        "style".to_string(),
-                        "position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden"
-                            .to_string(),
-                    ),
-                ]),
-                Vec::new(),
+                BTreeMap::from([("aria-hidden".to_string(), "true".to_string())]),
+                vec!["hp"],
                 vec![
-                    label("comment-website", "Website"),
+                    label("comment-website", "Leave this field blank"),
                     elem(
                         "input",
                         BTreeMap::from([
