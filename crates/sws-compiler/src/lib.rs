@@ -288,6 +288,7 @@ fn compile_site_internal(
         .iter()
         .any(|s| s.src == gallery::GALLERY_LIGHTBOX_JS_SRC);
     let mut needs_search_js = doc.scripts.iter().any(|s| s.src == search::SEARCH_JS_SRC);
+    let mut needs_comments_js = doc.scripts.iter().any(|s| s.src == blog::COMMENTS_JS_SRC);
 
     for (p_idx, page) in doc.pages.iter().enumerate() {
         let Some(out_path) = output_path_for_page(page) else {
@@ -428,6 +429,9 @@ fn compile_site_internal(
         if cp.page.scripts.iter().any(|s| s.src == search::SEARCH_JS_SRC) {
             needs_search_js = true;
         }
+        if cp.page.scripts.iter().any(|s| s.src == blog::COMMENTS_JS_SRC) {
+            needs_comments_js = true;
+        }
         lowercased_paths.insert(out_path.to_ascii_lowercase(), out_path.clone());
         let html = render_page_html(doc, &cp.page, &cp.expanded);
         files.insert(out_path, html);
@@ -484,6 +488,9 @@ fn compile_site_internal(
     }
     if needs_search_js {
         reserved_files.push(("js/search.js", search::SEARCH_JS.to_string()));
+    }
+    if needs_comments_js {
+        reserved_files.push(("js/comments.js", blog::COMMENTS_JS.to_string()));
     }
     if options.include_headers_file {
         reserved_files.push(("_headers", sws_security::headers::render_headers_file()));

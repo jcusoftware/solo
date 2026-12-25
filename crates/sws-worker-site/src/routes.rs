@@ -15,6 +15,9 @@ pub enum Route {
     EventIcs(String),
     /// `GET /api/downloads/:sha256` — safe attachment download from asset store (`#108`).
     Download(String),
+    /// `GET|POST /api/comments` — moderated, Turnstile-protected blog comments (`#113`).
+    CommentsGet,
+    CommentsPost,
     /// `GET /api/bookings/slots` — bookable call slots (issue #44).
     BookingSlots,
     /// `POST /api/bookings` — call booking submission (issue #44).
@@ -170,6 +173,11 @@ pub fn route(method: &str, path: &str) -> Route {
         "/api/newsletter" => match m.as_str() {
             "POST" => Route::Newsletter,
             _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/comments" => match m.as_str() {
+            "GET" => Route::CommentsGet,
+            "POST" => Route::CommentsPost,
+            _ => Route::MethodNotAllowed("GET, POST"),
         },
         "/api/events" => match m.as_str() {
             "GET" => Route::Events,

@@ -24,6 +24,7 @@
 
 pub mod bookings;
 pub mod checkout;
+pub mod comments;
 pub mod downloads;
 pub mod events;
 pub mod forms;
@@ -127,6 +128,8 @@ mod wasm {
             Route::FormSubmit(form_id) => submit_form(&mut req, env, ctx, &form_id, false).await,
             Route::InquireCompat => submit_form(&mut req, env, ctx, "inquire", true).await,
             Route::Newsletter => newsletter(&mut req, env, ctx).await,
+            Route::CommentsGet => crate::comments::wasm::handle_get(&req, env).await,
+            Route::CommentsPost => crate::comments::wasm::handle_post(&mut req, env).await,
             Route::Events => crate::events::wasm::handle(&req, env, None).await,
             Route::EventIcs(id) => crate::events::wasm::handle(&req, env, Some(&id)).await,
             Route::Download(sha) => crate::downloads::wasm::handle(&req, env, &sha).await,

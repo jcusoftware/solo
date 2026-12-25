@@ -33,6 +33,7 @@ pub mod assets_api;
 pub mod auth;
 pub mod auth_repo;
 pub mod bounds;
+pub mod comments;
 pub mod deploy;
 pub mod model;
 pub mod preview;
@@ -190,6 +191,20 @@ mod wasm {
                 Ok(r) => r,
                 Err(e) => {
                     console_error!("unhandled sync error: {e}");
+                    to_response(respond::internal_error())?
+                }
+            };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        // Moderated comments (#113): Studio moderation queue & role-gated decisions.
+        if let Some(route) = url
+            .as_ref()
+            .and_then(|u| crate::comments::parse_route(u.path()))
+        {
+            let resp = match crate::comments::http::handle(req, &env, route).await {
+                Ok(r) => r,
+                Err(e) => {
+                    console_error!("unhandled comments error: {e}");
                     to_response(respond::internal_error())?
                 }
             };

@@ -740,6 +740,10 @@ pub struct BlogAuthor {
     pub url: Option<String>,
 }
 
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// Configuration for a [`CollectionKind::Blog`] collection (`#107`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
@@ -756,6 +760,8 @@ pub struct BlogConfig {
     pub atom_path: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub authors: BTreeMap<String, BlogAuthor>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub comments_enabled: bool,
 }
 
 /// Schema-driven repeatable content collection (`#104`).
