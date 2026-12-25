@@ -1,6 +1,7 @@
 //! Deterministic, `wasm32`-clean HTML/CSS/SEO/security compiler with built-in
 //! WCAG 2.2 AA diagnostics for Solo Website System (SWS).
 
+pub mod blog;
 pub mod collections;
 pub mod diagnostics;
 pub mod escape;
@@ -181,8 +182,10 @@ fn compile_site_internal(
         registry,
         &expanded_bodies,
     );
-    let (mut planned_collections, mut col_diags) = collections::plan_collection_pages(doc);
-    diagnostics.append(&mut col_diags);
+    let mut col_bundle = collections::plan_collections_bundle(doc);
+    let mut planned_collections = col_bundle.pages;
+    diagnostics.append(&mut col_bundle.diagnostics);
+
     if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled) {
         let ev_route = ev_cfg
             .path
@@ -368,6 +371,10 @@ fn compile_site_internal(
             return Err(CompileError::new(msg, diagnostics));
         }
         files.insert(path.clone(), content.clone());
+    }
+
+    for (path, content) in col_bundle.extra_files {
+        files.insert(path, content);
     }
 
     if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled)
@@ -633,6 +640,15 @@ fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::Expanded
             "<meta property=\"og:site_name\" content=\"{}\">",
             esc_html(&doc.name)
         );
+        for (feed_title, feed_href, feed_mime) in blog::blog_feed_links_for_doc(doc) {
+            let _ = writeln!(
+                out,
+                "<link rel=\"alternate\" type=\"{}\" title=\"{}\" href=\"{}\">",
+                esc_html(feed_mime),
+                esc_html(&feed_title),
+                esc_html(&feed_href)
+            );
+        }
         let _ = writeln!(
             out,
             "<meta name=\"twitter:card\" content=\"{}\">",

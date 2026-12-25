@@ -15,6 +15,27 @@ export interface AssignedId {
 }
 
 /**
+ * Blog author profile metadata (`#107`).
+ */
+export interface BlogAuthor {
+  bio?: string | null;
+  name: string;
+  url?: string | null;
+}
+
+/**
+ * Configuration for a [`CollectionKind::Blog`] collection (`#107`).
+ */
+export interface BlogConfig {
+  atom_path?: string | null;
+  author_path_prefix?: string | null;
+  authors?: Record<string, BlogAuthor>;
+  category_path_prefix?: string | null;
+  rss_path?: string | null;
+  tag_path_prefix?: string | null;
+}
+
+/**
  * Responsive media-query breakpoint definition.
  */
 export interface Breakpoint {
@@ -27,6 +48,7 @@ export interface Breakpoint {
  * Schema-driven repeatable content collection (`#104`).
  */
 export interface CollectionDef {
+  blog?: BlogConfig | null;
   description?: string | null;
   fields?: CollectionFieldSchema[];
   id: string;
@@ -92,6 +114,7 @@ export interface CollectionRouting {
  * Schema-only update payload for `Command::UpdateCollection` (`#104`).
  */
 export interface CollectionSchemaPatch {
+  blog?: BlogConfig | null;
   description?: string | null;
   fields?: CollectionFieldSchema[];
   id: string;

@@ -1274,6 +1274,7 @@ fn collection_command_batch_and_undo_sync_cleanly_in_site_session() {
             list_component: None,
             detail_component: None,
         }),
+        blog: None,
         items: vec![CollectionItem {
             uid: Some("col.blog.first".to_string()),
             slug: "first-post".to_string(),

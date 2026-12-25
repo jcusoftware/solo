@@ -2507,6 +2507,7 @@ fn collections_create_update_move_remove_and_undo_redo_round_trip() {
             list_component: None,
             detail_component: None,
         }),
+        blog: None,
         items: vec![CollectionItem {
             uid: Some("col.blog.hello".to_string()),
             slug: "hello-world".to_string(),
@@ -2527,6 +2528,7 @@ fn collections_create_update_move_remove_and_undo_redo_round_trip() {
         description: None,
         fields: Vec::new(),
         routing: None,
+        blog: None,
         items: Vec::new(),
     };
 
@@ -2569,6 +2571,7 @@ fn collections_create_update_move_remove_and_undo_redo_round_trip() {
                 description: Some("Updated journal".to_string()),
                 fields: blog.fields.clone(),
                 routing: blog.routing.clone(),
+                blog: None,
             },
         }]))
         .expect("update collection");

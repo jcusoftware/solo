@@ -468,6 +468,7 @@ mod tests {
                 list_component: None,
                 detail_component: None,
             }),
+            blog: None,
             items: vec![CollectionItem {
                 uid: Some("col.events.1".to_string()),
                 slug: "open-house".to_string(),

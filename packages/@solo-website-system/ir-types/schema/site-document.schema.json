@@ -1,5 +1,74 @@
 {
   "$defs": {
+    "BlogAuthor": {
+      "additionalProperties": false,
+      "description": "Blog author profile metadata (`#107`).",
+      "properties": {
+        "bio": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "BlogConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for a [`CollectionKind::Blog`] collection (`#107`).",
+      "properties": {
+        "atom_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author_path_prefix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "authors": {
+          "additionalProperties": {
+            "$ref": "#/$defs/BlogAuthor"
+          },
+          "type": "object"
+        },
+        "category_path_prefix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rss_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tag_path_prefix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Breakpoint": {
       "additionalProperties": false,
       "description": "Responsive media-query breakpoint definition.",
@@ -30,6 +99,16 @@
       "additionalProperties": false,
       "description": "Schema-driven repeatable content collection (`#104`).",
       "properties": {
+        "blog": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BlogConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "description": {
           "type": [
             "string",

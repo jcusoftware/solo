@@ -190,6 +190,30 @@ fn populate_collection_css(sheet: &mut Stylesheet) {
             ".sws-collection-fields dt",
             &[("font-weight", "700")],
         ),
+        (
+            ".sws-blog-meta, .sws-feed-links",
+            &[("font-size", "0.95rem"), ("margin", "0.5rem 0")],
+        ),
+        (
+            ".sws-tag-list",
+            &[
+                ("display", "flex"),
+                ("flex-wrap", "wrap"),
+                ("gap", "0.5rem"),
+                ("list-style", "none"),
+                ("padding", "0"),
+                ("margin", "0.75rem 0 0 0"),
+            ],
+        ),
+        (
+            ".sws-tag-list a, .sws-feed-links a",
+            &[
+                ("display", "inline-flex"),
+                ("align-items", "center"),
+                ("min-height", "24px"),
+                ("padding", "0.15rem 0.4rem"),
+            ],
+        ),
     ];
     for (selector, decls) in rules {
         let mut map = BTreeMap::new();

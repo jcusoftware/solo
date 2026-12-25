@@ -17,6 +17,14 @@ pub(crate) struct PlannedCollectionPage {
     pub(crate) diag_path: String,
 }
 
+/// All synthesized pages, extra files (e.g. RSS/Atom feeds), and diagnostics
+/// produced while planning collections.
+pub(crate) struct PlannedCollectionsBundle {
+    pub(crate) pages: Vec<PlannedCollectionPage>,
+    pub(crate) extra_files: BTreeMap<String, String>,
+    pub(crate) diagnostics: Vec<CompilerDiagnostic>,
+}
+
 pub(crate) fn normalize_route(raw: &str) -> String {
     let trimmed = raw.trim_end_matches('/');
     if trimmed.is_empty() {
@@ -405,17 +413,39 @@ pub(crate) fn planned_collection_routes(doc: &SiteDocument) -> Vec<String> {
             routes.push(detail_route(&routing.detail_pattern, &item.slug));
         }
     }
+    routes.extend(crate::blog::planned_blog_taxonomy_routes(doc));
     routes
 }
 
-/// Plan and expand all routed collection list and item-detail pages (`#106`).
-///
-/// Any exact or case-insensitive route collision with static pages, reserved
-/// files, or other collection routes emits `collection_route_collision`.
-pub(crate) fn plan_collection_pages(
-    doc: &SiteDocument,
-) -> (Vec<PlannedCollectionPage>, Vec<CompilerDiagnostic>) {
+/// Register a collection route in the case-insensitive collision map.
+pub(crate) fn register_collection_route(
+    used_lower: &mut BTreeMap<String, String>,
+    diags: &mut Vec<CompilerDiagnostic>,
+    route: &str,
+    diag_path: &str,
+) -> bool {
+    let out_path = output_path_for_route(route);
+    let lower = out_path.to_ascii_lowercase();
+    if let Some(prev) = used_lower.get(&lower) {
+        diags.push(CompilerDiagnostic::error(
+            "collection_route_collision",
+            diag_path,
+            format!(
+                "collection route '{route}' ('{out_path}') collides with existing output '{prev}'"
+            ),
+        ));
+        false
+    } else {
+        used_lower.insert(lower, out_path);
+        true
+    }
+}
+
+/// Plan and expand all routed collection list, item-detail, taxonomy, and feed
+/// outputs (`#106`, `#107`, `#108`, `#110`).
+pub(crate) fn plan_collections_bundle(doc: &SiteDocument) -> PlannedCollectionsBundle {
     let mut planned = Vec::new();
+    let mut extra_files = BTreeMap::new();
     let mut diags = Vec::new();
 
     // Seed collision table with static pages and reserved outputs.
@@ -437,28 +467,35 @@ pub(crate) fn plan_collection_pages(
         }
     }
 
-    let mut register_route = |route: &str, diag_path: &str, diags: &mut Vec<CompilerDiagnostic>| {
-        let out_path = output_path_for_route(route);
-        let lower = out_path.to_ascii_lowercase();
-        if let Some(prev) = used_lower.get(&lower) {
-            diags.push(CompilerDiagnostic::error(
-                "collection_route_collision",
-                diag_path,
-                format!(
-                    "collection route '{route}' ('{out_path}') collides with existing output '{prev}'"
-                ),
-            ));
-            false
-        } else {
-            used_lower.insert(lower, out_path);
-            true
-        }
-    };
-
     for (c_idx, col) in doc.collections.iter().enumerate() {
         let Some(routing) = &col.routing else {
             continue;
         };
+        if col.kind == sws_ir::CollectionKind::Blog {
+            let (blog_pages, blog_feeds) = {
+                let mut reg = |route: &str, diag_path: &str| {
+                    register_collection_route(&mut used_lower, &mut diags, route, diag_path)
+                };
+                crate::blog::plan_blog_collection(doc, c_idx, col, routing, &mut reg)
+            };
+            planned.extend(blog_pages);
+            for (feed_path, feed_xml) in blog_feeds {
+                let lower = feed_path.to_ascii_lowercase();
+                if let Some(prev) = used_lower.get(&lower) {
+                    diags.push(CompilerDiagnostic::error(
+                        "collection_route_collision",
+                        format!("collections[{c_idx}].blog"),
+                        format!(
+                            "blog feed '{feed_path}' collides with existing output '{prev}'"
+                        ),
+                    ));
+                } else {
+                    used_lower.insert(lower, feed_path.clone());
+                    extra_files.insert(feed_path, feed_xml);
+                }
+            }
+            continue;
+        }
         let published: Vec<&CollectionItem> = col.items.iter().filter(|it| !it.draft).collect();
         let page_size = usize::try_from(routing.page_size.max(1)).unwrap_or(10);
         let total_pages = published.len().div_ceil(page_size).max(1);
@@ -467,7 +504,7 @@ pub(crate) fn plan_collection_pages(
         for page_num in 1..=total_pages {
             let route = paginated_route(&routing.list_path, page_num);
             let diag_path = format!("collections[{c_idx}].routing.list_path");
-            if !register_route(&route, &diag_path, &mut diags) {
+            if !register_collection_route(&mut used_lower, &mut diags, &route, &diag_path) {
                 continue;
             }
             let start = (page_num - 1) * page_size;
@@ -562,7 +599,7 @@ pub(crate) fn plan_collection_pages(
             }
             let route = detail_route(&routing.detail_pattern, &item.slug);
             let diag_path = format!("collections[{c_idx}].items[{i_idx}]");
-            if !register_route(&route, &diag_path, &mut diags) {
+            if !register_collection_route(&mut used_lower, &mut diags, &route, &diag_path) {
                 continue;
             }
 
@@ -613,7 +650,11 @@ pub(crate) fn plan_collection_pages(
         }
     }
 
-    (planned, diags)
+    PlannedCollectionsBundle {
+        pages: planned,
+        extra_files,
+        diagnostics: diags,
+    }
 }
 
 #[cfg(test)]
@@ -724,6 +765,7 @@ mod tests {
                 list_component: None,
                 detail_component: None,
             }),
+            blog: None,
             items: vec![
                 CollectionItem {
                     uid: Some("col.blog.1".to_string()),

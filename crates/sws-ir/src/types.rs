@@ -650,6 +650,36 @@ impl CollectionKind {
     }
 }
 
+/// Blog author profile metadata (`#107`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct BlogAuthor {
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bio: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// Configuration for a [`CollectionKind::Blog`] collection (`#107`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct BlogConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_path_prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category_path_prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_path_prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rss_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atom_path: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub authors: BTreeMap<String, BlogAuthor>,
+}
+
 /// Schema-driven repeatable content collection (`#104`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
@@ -670,6 +700,8 @@ pub struct CollectionDef {
     pub fields: Vec<CollectionFieldSchema>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routing: Option<CollectionRouting>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blog: Option<BlogConfig>,
     #[serde(default)]
     pub items: Vec<CollectionItem>,
 }
@@ -690,4 +722,6 @@ pub struct CollectionSchemaPatch {
     pub fields: Vec<CollectionFieldSchema>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routing: Option<CollectionRouting>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blog: Option<BlogConfig>,
 }

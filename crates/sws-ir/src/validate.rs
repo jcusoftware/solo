@@ -1181,6 +1181,65 @@ pub fn validate_collection(
         }
     }
 
+    if let Some(blog) = &collection.blog {
+        let b_path = format!("{base_path}.blog");
+        for (field_name, maybe_prefix) in [
+            ("tag_path_prefix", &blog.tag_path_prefix),
+            ("category_path_prefix", &blog.category_path_prefix),
+            ("author_path_prefix", &blog.author_path_prefix),
+        ] {
+            if let Some(prefix) = maybe_prefix
+                && !is_valid_static_route(prefix)
+            {
+                errors.push(IrValidationError::new(
+                    format!("{b_path}.{field_name}"),
+                    format!("{field_name} must be a valid static route"),
+                ));
+            }
+        }
+        for (field_name, maybe_feed) in [
+            ("rss_path", &blog.rss_path),
+            ("atom_path", &blog.atom_path),
+        ] {
+            if let Some(feed_path) = maybe_feed {
+                let valid_feed = !feed_path.is_empty()
+                    && !feed_path.starts_with('/')
+                    && !feed_path.contains("..")
+                    && !feed_path.contains('\\')
+                    && feed_path.ends_with(".xml")
+                    && !feed_path.bytes().any(|b| b <= 0x20 || b == 0x7f);
+                if !valid_feed {
+                    errors.push(IrValidationError::new(
+                        format!("{b_path}.{field_name}"),
+                        format!("{field_name} must be a safe relative .xml path"),
+                    ));
+                }
+            }
+        }
+        for (slug, author) in &blog.authors {
+            if !is_valid_slug(slug) {
+                errors.push(IrValidationError::new(
+                    format!("{b_path}.authors.{slug}"),
+                    "author key must match ^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                ));
+            }
+            if author.name.trim().is_empty() {
+                errors.push(IrValidationError::new(
+                    format!("{b_path}.authors.{slug}.name"),
+                    "author name must not be empty",
+                ));
+            }
+            if let Some(url) = &author.url
+                && !is_valid_collection_url(url)
+            {
+                errors.push(IrValidationError::new(
+                    format!("{b_path}.authors.{slug}.url"),
+                    "author url must be a safe relative or https:// URL",
+                ));
+            }
+        }
+    }
+
     if let Some(routing) = &collection.routing {
         let r_path = format!("{base_path}.routing");
         let list_norm = canonical_route_key(&routing.list_path);
