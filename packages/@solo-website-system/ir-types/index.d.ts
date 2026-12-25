@@ -31,6 +31,7 @@ export interface BlogConfig {
   author_path_prefix?: string | null;
   authors?: Record<string, BlogAuthor>;
   category_path_prefix?: string | null;
+  comments_enabled?: boolean;
   rss_path?: string | null;
   tag_path_prefix?: string | null;
 }
@@ -411,6 +412,18 @@ export type ErrorCode = "invalid_json" | "unsupported_version" | "empty_batch" |
 export type EventsSource = "d1_or_cms" | "google_calendar_sync";
 
 /**
+ * Frequently asked question item attached to a page for `FAQPage` JSON-LD (`#115`).
+ */
+export interface FaqItem {
+  answer: string;
+  question: string;
+  /**
+   * Stable editor identity; unique across the document.
+   */
+  uid?: string | null;
+}
+
+/**
  * Normalized focal point (`0.0..=1.0`) for responsive `object-position` (#99).
  */
 export interface FocalPoint {
@@ -552,6 +565,20 @@ export interface JsonLdBlock {
 }
 
 /**
+ * Site-level locale configuration for multilingual sites (`#111`).
+ */
+export interface LocaleConfig {
+  code: string;
+  is_default?: boolean;
+  label: string;
+  path_prefix?: string | null;
+  /**
+   * Stable editor identity; unique across the document.
+   */
+  uid?: string | null;
+}
+
+/**
  * Media library image asset metadata backed by the `#63` bounded asset store (#99).
  */
 export interface MediaAsset {
@@ -648,6 +675,22 @@ export interface Page {
   route: RoutePattern;
   scripts?: ScriptRef[];
   title: string;
+  translations?: Record<string, PageLocaleVariant>;
+}
+
+/**
+ * Per-locale page variant (`#111`).
+ */
+export interface PageLocaleVariant {
+  body?: Node[];
+  description?: string | null;
+  open_graph?: PageOpenGraph | null;
+  path: string;
+  title: string;
+  /**
+   * Stable editor identity; unique across the document.
+   */
+  uid?: string | null;
 }
 
 /**
@@ -741,8 +784,10 @@ export interface SiteDocument {
   components?: Record<string, ComponentDef>;
   data?: Record<string, unknown>;
   events?: SiteEventsConfig | null;
+  faqs?: Record<string, FaqItem[]>;
   forms?: Record<string, FormSchema>;
   locale?: string;
+  locales?: LocaleConfig[];
   media?: Record<string, MediaAsset>;
   metadata?: Record<string, unknown>;
   name: string;
