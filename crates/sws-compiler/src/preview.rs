@@ -109,6 +109,100 @@ pub(crate) fn populate_base_rules(sheet: &mut Stylesheet, doc: &SiteDocument) {
     if crate::forms::has_generated_form_blocks(doc) {
         populate_generated_form_css(sheet);
     }
+    if !doc.collections.is_empty() {
+        populate_collection_css(sheet);
+    }
+}
+
+fn populate_collection_css(sheet: &mut Stylesheet) {
+    let rules: &[(&str, &[(&str, &str)])] = &[
+        (
+            ".skip-link",
+            &[
+                ("display", "inline-flex"),
+                ("align-items", "center"),
+                ("min-height", "44px"),
+                ("padding", "0.25rem 0.5rem"),
+                ("margin-bottom", "0.5rem"),
+            ],
+        ),
+        (
+            ".sws-collection-header a, .sws-breadcrumb a",
+            &[
+                ("display", "inline-flex"),
+                ("align-items", "center"),
+                ("min-height", "44px"),
+                ("min-width", "44px"),
+                ("padding", "0.25rem 0.5rem"),
+            ],
+        ),
+        (
+            ".sws-collection-header ul",
+            &[
+                ("display", "flex"),
+                ("flex-wrap", "wrap"),
+                ("gap", "1rem"),
+                ("list-style", "none"),
+                ("padding", "0"),
+                ("margin", "0 0 1.5rem 0"),
+            ],
+        ),
+        (
+            ".sws-collection-list",
+            &[
+                ("display", "grid"),
+                ("gap", "1.25rem"),
+                ("list-style", "none"),
+                ("padding", "0"),
+            ],
+        ),
+        (
+            ".sws-pagination ul",
+            &[
+                ("display", "flex"),
+                ("flex-wrap", "wrap"),
+                ("gap", "0.5rem"),
+                ("list-style", "none"),
+                ("padding", "0"),
+                ("margin-top", "1.5rem"),
+            ],
+        ),
+        (
+            ".sws-pagination a",
+            &[
+                ("display", "inline-flex"),
+                ("align-items", "center"),
+                ("justify-content", "center"),
+                ("min-width", "44px"),
+                ("min-height", "44px"),
+                ("padding", "0.25rem 0.75rem"),
+            ],
+        ),
+        (
+            ".sws-pagination a[aria-current=\"page\"]",
+            &[("font-weight", "700"), ("text-decoration", "underline")],
+        ),
+        (
+            ".sws-collection-fields",
+            &[("display", "grid"), ("gap", "0.5rem")],
+        ),
+        (
+            ".sws-collection-fields dt",
+            &[("font-weight", "700")],
+        ),
+    ];
+    for (selector, decls) in rules {
+        let mut map = BTreeMap::new();
+        for (k, v) in *decls {
+            map.insert((*k).to_string(), (*v).to_string());
+        }
+        sheet.add_rule(sws_css::CssRule {
+            selector: (*selector).to_string(),
+            breakpoint: None,
+            pseudo: None,
+            declarations: map,
+        });
+    }
 }
 
 fn populate_generated_form_css(sheet: &mut Stylesheet) {

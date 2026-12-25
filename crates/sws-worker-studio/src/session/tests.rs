@@ -1244,3 +1244,75 @@ fn every_allowlisted_field_update_rebases_and_conflicts_on_overlap() {
         assert_eq!(e.head_seq(), 1, "{cmd:?}");
     }
 }
+
+#[test]
+fn collection_command_batch_and_undo_sync_cleanly_in_site_session() {
+    use sws_ir::{
+        CollectionDef, CollectionFieldKind, CollectionFieldSchema, CollectionItem,
+        CollectionRouting,
+    };
+
+    let mut e = seeded();
+    let col = CollectionDef {
+        uid: Some("col.blog".to_string()),
+        id: "blog".to_string(),
+        name: "Blog".to_string(),
+        description: None,
+        fields: vec![CollectionFieldSchema {
+            name: "author".to_string(),
+            label: "Author".to_string(),
+            kind: CollectionFieldKind::Text,
+            required: true,
+            default_value: None,
+            description: None,
+        }],
+        routing: Some(CollectionRouting {
+            list_path: "/blog".to_string(),
+            detail_pattern: "/blog/{slug}".to_string(),
+            page_size: 10,
+            list_component: None,
+            detail_component: None,
+        }),
+        items: vec![CollectionItem {
+            uid: Some("col.blog.first".to_string()),
+            slug: "first-post".to_string(),
+            title: "First Post".to_string(),
+            summary: None,
+            draft: false,
+            fields: std::collections::BTreeMap::from([(
+                "author".to_string(),
+                serde_json::json!("Alex Mercer"),
+            )]),
+        }],
+    };
+    let batch = CommandBatch::new(vec![Command::InsertCollection {
+        collection: col,
+        index: None,
+    }]);
+    let c1 = e.submit_batch(&actor(1), &op(1), 0, &batch, 1).unwrap();
+    assert_eq!(c1.seq, 1);
+    assert_eq!(e.document().unwrap().collections.len(), 1);
+
+    let item_batch = CommandBatch::new(vec![Command::InsertCollectionItem {
+        collection_uid: "col.blog".to_string(),
+        item: CollectionItem {
+            uid: Some("col.blog.second".to_string()),
+            slug: "second-post".to_string(),
+            title: "Second Post".to_string(),
+            summary: None,
+            draft: false,
+            fields: std::collections::BTreeMap::from([(
+                "author".to_string(),
+                serde_json::json!("Sam Rivera"),
+            )]),
+        },
+        index: Some(0),
+    }]);
+    let c2 = e.submit_batch(&actor(1), &op(2), 1, &item_batch, 2).unwrap();
+    assert_eq!(c2.seq, 2);
+    assert_eq!(e.document().unwrap().collections[0].items.len(), 2);
+
+    let undone = e.submit_undo(&actor(1), &op(3), 2, 2).unwrap();
+    assert_eq!(undone.seq, 3);
+    assert_eq!(e.document().unwrap().collections[0].items.len(), 1);
+}

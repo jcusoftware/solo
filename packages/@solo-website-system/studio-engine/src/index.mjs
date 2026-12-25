@@ -231,6 +231,13 @@ export class StudioEngine {
     return JSON.parse(this.#handle.get_forms());
   }
 
+  getCollections() {
+    if (typeof this.#handle.get_collections !== 'function') {
+      return { collections: [] };
+    }
+    return JSON.parse(this.#handle.get_collections());
+  }
+
   listStarters() {
     if (typeof this.#handle.get_starters !== 'function') {
       return [];

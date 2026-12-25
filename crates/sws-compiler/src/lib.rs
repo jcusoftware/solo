@@ -1,6 +1,7 @@
 //! Deterministic, `wasm32`-clean HTML/CSS/SEO/security compiler with built-in
 //! WCAG 2.2 AA diagnostics for Solo Website System (SWS).
 
+pub mod collections;
 pub mod diagnostics;
 pub mod escape;
 mod expand;
@@ -179,6 +180,17 @@ fn compile_site_internal(
         registry,
         &expanded_bodies,
     );
+    let (planned_collections, mut col_diags) = collections::plan_collection_pages(doc);
+    diagnostics.append(&mut col_diags);
+    for cp in &planned_collections {
+        diagnostics::check_synthesized_page_diagnostics(
+            doc,
+            &cp.page,
+            &cp.diag_path,
+            &cp.expanded,
+            &mut diagnostics,
+        );
+    }
     if let Some(first_err) = diagnostics
         .iter()
         .find(|d| d.level == DiagnosticLevel::Error)
@@ -239,6 +251,20 @@ fn compile_site_internal(
         }
         lowercased_paths.insert(lowercased, out_path.clone());
         let html = render_page_html(doc, page, &expanded_bodies[p_idx]);
+        files.insert(out_path, html);
+    }
+
+    for cp in &planned_collections {
+        let Some(out_path) = output_path_for_page(&cp.page) else {
+            continue;
+        };
+        if cp.page.scripts.iter().any(|s| s.src == "/js/forms.js")
+            || cp.expanded.has_generated_form
+        {
+            needs_forms_js = true;
+        }
+        lowercased_paths.insert(out_path.to_ascii_lowercase(), out_path.clone());
+        let html = render_page_html(doc, &cp.page, &cp.expanded);
         files.insert(out_path, html);
     }
 
@@ -684,14 +710,17 @@ fn render_sitemap_xml(doc: &SiteDocument) -> String {
     let raw_routes: Vec<String> = if !doc.seo.sitemap_routes.is_empty() {
         doc.seo.sitemap_routes.clone()
     } else {
-        doc.pages
+        let mut r: Vec<String> = doc
+            .pages
             .iter()
             .filter(|p| !p.is_not_found && !p.noindex)
             .filter_map(|p| match &p.route {
                 RoutePattern::Static { path } => Some(path.clone()),
                 RoutePattern::Dynamic { .. } => None,
             })
-            .collect()
+            .collect();
+        r.extend(collections::planned_collection_routes(doc));
+        r
     };
 
     let mut seen = BTreeSet::new();

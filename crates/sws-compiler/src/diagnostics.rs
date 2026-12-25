@@ -614,6 +614,9 @@ pub(crate) fn run_diagnostics_with_expanded(
     for rule in &doc.seo.redirects {
         known_static_routes.insert(norm_route_path(&rule.from));
     }
+    for col_route in crate::collections::planned_collection_routes(doc) {
+        known_static_routes.insert(norm_route_path(&col_route));
+    }
 
     // 5. Per-page semantic HTML, WCAG 2.2 AA, links, SEO, and overlay checks
     for (p_idx, page) in doc.pages.iter().enumerate() {
@@ -703,6 +706,87 @@ pub(crate) fn run_diagnostics_with_expanded(
         }
 
         let expanded = &expanded_bodies[p_idx];
+        check_expanded_page_body(
+            doc,
+            page,
+            &page_path,
+            expanded,
+            &known_static_routes,
+            &dynamic_prefixes,
+            &mut diags,
+        );
+    }
+
+    // 6. Plugin lint diagnostics
+    if let Some(reg) = registry {
+        for pd in reg.collect_diagnostics(doc, raw_input) {
+            let code = format!("plugin:{}:{}", pd.plugin_id, pd.rule);
+            let msg = match pd.citation {
+                Some(cit) if !cit.is_empty() => format!("{} ({cit})", pd.message),
+                _ => pd.message,
+            };
+            let diag = match pd.severity {
+                DiagnosticSeverity::Error => CompilerDiagnostic::error(code, pd.path, msg),
+                DiagnosticSeverity::Warning | DiagnosticSeverity::Advisory => {
+                    CompilerDiagnostic::warning(code, pd.path, msg)
+                }
+            };
+            diags.push(diag);
+        }
+    }
+
+    diags
+}
+
+/// Run the same WCAG 2.2 AA, security, form, and internal-link checks on a
+/// synthesized collection page (`#106`).
+pub(crate) fn check_synthesized_page_diagnostics(
+    doc: &SiteDocument,
+    page: &sws_ir::Page,
+    page_path: &str,
+    expanded: &ExpandedBody,
+    diags: &mut Vec<CompilerDiagnostic>,
+) {
+    let mut known_static_routes = BTreeSet::new();
+    let mut dynamic_prefixes = Vec::new();
+    for p in &doc.pages {
+        match &p.route {
+            RoutePattern::Static { path } => {
+                known_static_routes.insert(norm_route_path(path));
+            }
+            RoutePattern::Dynamic { pattern, .. } => {
+                if let Some(prefix) = pattern.split('{').next() {
+                    dynamic_prefixes.push(norm_route_path(prefix));
+                }
+            }
+        }
+    }
+    for rule in &doc.seo.redirects {
+        known_static_routes.insert(norm_route_path(&rule.from));
+    }
+    for col_route in crate::collections::planned_collection_routes(doc) {
+        known_static_routes.insert(norm_route_path(&col_route));
+    }
+    check_expanded_page_body(
+        doc,
+        page,
+        page_path,
+        expanded,
+        &known_static_routes,
+        &dynamic_prefixes,
+        diags,
+    );
+}
+
+fn check_expanded_page_body(
+    doc: &SiteDocument,
+    page: &sws_ir::Page,
+    page_path: &str,
+    expanded: &ExpandedBody,
+    known_static_routes: &BTreeSet<String>,
+    dynamic_prefixes: &[String],
+    diags: &mut Vec<CompilerDiagnostic>,
+) {
         if expanded.limit_exceeded {
             diags.push(CompilerDiagnostic::error(
                 "expansion_limit_exceeded",
@@ -759,7 +843,7 @@ pub(crate) fn run_diagnostics_with_expanded(
         let check_page_semantics = matches!(page.route, RoutePattern::Static { .. })
             || !page.body.is_empty();
         if !check_page_semantics {
-            continue;
+            return;
         }
 
         // Headings: exactly one <h1>, starts with h1, no skipped levels
@@ -767,13 +851,13 @@ pub(crate) fn run_diagnostics_with_expanded(
         if h1_count == 0 {
             diags.push(CompilerDiagnostic::error(
                 "missing_h1",
-                page_path.clone(),
+                page_path,
                 format!("page '{}' must contain exactly one <h1>", page.id),
             ));
         } else if h1_count > 1 {
             diags.push(CompilerDiagnostic::error(
                 "multiple_h1",
-                page_path.clone(),
+                page_path,
                 format!(
                     "page '{}' contains {h1_count} <h1> elements; expected exactly 1",
                     page.id
@@ -807,26 +891,26 @@ pub(crate) fn run_diagnostics_with_expanded(
         if stats.header_count == 0 {
             diags.push(CompilerDiagnostic::error(
                 "missing_header_landmark",
-                page_path.clone(),
+                page_path,
                 format!("page '{}' is missing a <header> landmark", page.id),
             ));
         }
         if stats.main_count == 0 {
             diags.push(CompilerDiagnostic::error(
                 "missing_main_landmark",
-                page_path.clone(),
+                page_path,
                 format!("page '{}' is missing <main id=\"main\" tabindex=\"-1\">", page.id),
             ));
         } else if stats.main_count > 1 {
             diags.push(CompilerDiagnostic::error(
                 "multiple_main_landmarks",
-                page_path.clone(),
+                page_path,
                 format!("page '{}' has multiple <main> landmarks", page.id),
             ));
         } else if stats.valid_main_count == 0 {
             diags.push(CompilerDiagnostic::error(
                 "invalid_main_landmark",
-                page_path.clone(),
+                page_path,
                 format!(
                     "<main> on page '{}' must have id=\"main\" and tabindex=\"-1\"",
                     page.id
@@ -836,14 +920,14 @@ pub(crate) fn run_diagnostics_with_expanded(
         if stats.footer_count == 0 {
             diags.push(CompilerDiagnostic::error(
                 "missing_footer_landmark",
-                page_path.clone(),
+                page_path,
                 format!("page '{}' is missing a <footer> landmark", page.id),
             ));
         }
         if !stats.has_skip_link {
             diags.push(CompilerDiagnostic::error(
                 "missing_skip_link",
-                page_path.clone(),
+                page_path,
                 format!(
                     "page '{}' is missing <a class=\"skip-link\" href=\"#main\">",
                     page.id
@@ -952,25 +1036,4 @@ pub(crate) fn run_diagnostics_with_expanded(
                 }
             }
         }
-    }
-
-    // 6. Plugin lint diagnostics
-    if let Some(reg) = registry {
-        for pd in reg.collect_diagnostics(doc, raw_input) {
-            let code = format!("plugin:{}:{}", pd.plugin_id, pd.rule);
-            let msg = match pd.citation {
-                Some(cit) if !cit.is_empty() => format!("{} ({cit})", pd.message),
-                _ => pd.message,
-            };
-            let diag = match pd.severity {
-                DiagnosticSeverity::Error => CompilerDiagnostic::error(code, pd.path, msg),
-                DiagnosticSeverity::Warning | DiagnosticSeverity::Advisory => {
-                    CompilerDiagnostic::warning(code, pd.path, msg)
-                }
-            };
-            diags.push(diag);
-        }
-    }
-
-    diags
 }

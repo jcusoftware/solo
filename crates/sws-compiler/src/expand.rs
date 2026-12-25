@@ -316,7 +316,23 @@ pub(crate) fn expand_page_body_for_route(
     page_route: &str,
     nodes: &[Node],
 ) -> ExpandedBody {
+    expand_page_body_with_scope(doc, page_route, nodes, BTreeMap::new())
+}
+
+pub(crate) fn expand_page_body_with_scope(
+    doc: &SiteDocument,
+    page_route: &str,
+    nodes: &[Node],
+    extra_scope: BTreeMap<String, Value>,
+) -> ExpandedBody {
     let mut ctx = EvalContext::new(doc, page_route, false);
+    if !extra_scope.is_empty() {
+        let overlay = extra_scope
+            .into_iter()
+            .map(|(k, v)| (k, ScopeVal::Shared(Rc::new(v))))
+            .collect();
+        ctx.scopes.push(overlay);
+    }
     let expanded = expand_nodes(&mut ctx, nodes);
     ExpandedBody {
         nodes: expanded,
