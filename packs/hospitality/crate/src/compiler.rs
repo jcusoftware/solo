@@ -435,6 +435,7 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
         components: BTreeMap::new(),
         forms: BTreeMap::new(),
         collections: Vec::new(),
+        events: None,
         pages,
         seo: SeoMeta {
             title_template: None,
@@ -2684,48 +2685,12 @@ fn events_enabled(v: &VenueManifest) -> bool {
 fn events_page(v: &VenueManifest, base_url: &str, events: &EventsConfig) -> Page {
     let timezone = events.timezone.trim();
 
-    let main_children = vec![
-        el("h1", &[], &[], vec![txt("Upcoming free events")]),
-        el(
-            "p",
-            &[],
-            &[],
-            vec![txt(format!(
-                "Times are shown in the venue’s local time ({timezone})."
-            ))],
-        ),
-        el(
-            "p",
-            &["form-status"],
-            &[("id", "event-status"), ("role", "status")],
-            Vec::new(),
-        ),
-        el(
-            "noscript",
-            &[],
-            &[],
-            vec![el(
-                "p",
-                &[],
-                &[],
-                vec![
-                    el(
-                        "a",
-                        &[],
-                        &[("href", "/api/events")],
-                        vec![txt("View the event data")],
-                    ),
-                    txt(" or contact the venue for upcoming dates."),
-                ],
-            )],
-        ),
-        el(
-            "ul",
-            &[],
-            &[("id", "event-list"), ("data-timezone", timezone)],
-            Vec::new(),
-        ),
-    ];
+    let main_children = sws_compiler::events::build_events_main_children(
+        timezone,
+        "Upcoming free events",
+        &format!("Times are shown in the venue’s local time ({timezone})."),
+        " or contact the venue for upcoming dates.",
+    );
 
     let mut nodes = site_header_nodes(v);
     nodes.push(el(

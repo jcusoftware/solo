@@ -54,6 +54,9 @@
           },
           "type": "array"
         },
+        "kind": {
+          "$ref": "#/$defs/CollectionKind"
+        },
         "name": {
           "minLength": 1,
           "type": "string"
@@ -172,6 +175,16 @@
         "title"
       ],
       "type": "object"
+    },
+    "CollectionKind": {
+      "description": "Semantic kind for a [`CollectionDef`] (`#110`, `#107`, `#108`).",
+      "enum": [
+        "generic",
+        "blog",
+        "events",
+        "gallery"
+      ],
+      "type": "string"
     },
     "CollectionRouting": {
       "additionalProperties": false,
@@ -344,6 +357,14 @@
         }
       },
       "type": "object"
+    },
+    "EventsSource": {
+      "description": "Event source for the core public events calendar (`#110`).",
+      "enum": [
+        "d1_or_cms",
+        "google_calendar_sync"
+      ],
+      "type": "string"
     },
     "FocalPoint": {
       "additionalProperties": false,
@@ -1215,6 +1236,46 @@
         }
       },
       "type": "object"
+    },
+    "SiteEventsConfig": {
+      "additionalProperties": false,
+      "description": "Site-level public events calendar configuration (`#110`).",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "heading": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/EventsSource",
+          "default": "d1_or_cms"
+        },
+        "timezone": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "timezone"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://solo-website-system.example/schemas/site-document.v1.json",
@@ -1251,6 +1312,16 @@
       "additionalProperties": true,
       "default": {},
       "type": "object"
+    },
+    "events": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SiteEventsConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "forms": {
       "additionalProperties": {

@@ -17,7 +17,7 @@ pub(crate) struct PlannedCollectionPage {
     pub(crate) diag_path: String,
 }
 
-fn normalize_route(raw: &str) -> String {
+pub(crate) fn normalize_route(raw: &str) -> String {
     let trimmed = raw.trim_end_matches('/');
     if trimmed.is_empty() {
         "/".to_string()
@@ -26,7 +26,7 @@ fn normalize_route(raw: &str) -> String {
     }
 }
 
-fn paginated_route(list_path: &str, page_num: usize) -> String {
+pub(crate) fn paginated_route(list_path: &str, page_num: usize) -> String {
     let base = normalize_route(list_path);
     if page_num <= 1 {
         base
@@ -37,11 +37,11 @@ fn paginated_route(list_path: &str, page_num: usize) -> String {
     }
 }
 
-fn detail_route(pattern: &str, slug: &str) -> String {
+pub(crate) fn detail_route(pattern: &str, slug: &str) -> String {
     normalize_route(&pattern.replace("{slug}", slug))
 }
 
-fn output_path_for_route(route: &str) -> String {
+pub(crate) fn output_path_for_route(route: &str) -> String {
     let trimmed = route.trim_matches('/');
     if trimmed.is_empty() {
         "index.html".to_string()
@@ -52,7 +52,12 @@ fn output_path_for_route(route: &str) -> String {
     }
 }
 
-fn elem(tag: &str, attrs: BTreeMap<String, String>, classes: Vec<&str>, children: Vec<Node>) -> Node {
+pub(crate) fn elem(
+    tag: &str,
+    attrs: BTreeMap<String, String>,
+    classes: Vec<&str>,
+    children: Vec<Node>,
+) -> Node {
     Node::Element {
         uid: None,
         id: attrs.get("id").cloned(),
@@ -64,14 +69,14 @@ fn elem(tag: &str, attrs: BTreeMap<String, String>, classes: Vec<&str>, children
     }
 }
 
-fn text(value: impl Into<String>) -> Node {
+pub(crate) fn text(value: impl Into<String>) -> Node {
     Node::Text {
         uid: None,
         value: value.into(),
     }
 }
 
-fn build_nav_header(doc: &SiteDocument) -> Node {
+pub(crate) fn build_nav_header(doc: &SiteDocument) -> Node {
     let mut nav_links = Vec::new();
     let mut seen_routes = BTreeSet::new();
     for p in &doc.pages {
@@ -127,7 +132,7 @@ fn build_nav_header(doc: &SiteDocument) -> Node {
     )
 }
 
-fn build_footer(doc: &SiteDocument) -> Node {
+pub(crate) fn build_footer(doc: &SiteDocument) -> Node {
     elem(
         "footer",
         BTreeMap::new(),
@@ -136,7 +141,7 @@ fn build_footer(doc: &SiteDocument) -> Node {
     )
 }
 
-fn build_pagination_nav(list_path: &str, current: usize, total_pages: usize) -> Node {
+pub(crate) fn build_pagination_nav(list_path: &str, current: usize, total_pages: usize) -> Node {
     let mut items = Vec::new();
     if current > 1 {
         items.push(elem(
@@ -524,6 +529,12 @@ pub(crate) fn plan_collection_pages(
                 ),
             ]);
             let expanded = expand_page_body_with_scope(doc, &route, &body, scope);
+            let json_ld = crate::events::event_list_json_ld_blocks(
+                doc,
+                col,
+                page_items,
+                &routing.detail_pattern,
+            );
             let page = Page {
                 id: format!("collection-{}-page-{page_num}", col.id),
                 route: RoutePattern::Static { path: route },
@@ -533,7 +544,7 @@ pub(crate) fn plan_collection_pages(
                 noindex: false,
                 is_not_found: false,
                 open_graph: None,
-                json_ld: Vec::new(),
+                json_ld,
                 scripts: Vec::new(),
                 body,
             };
@@ -579,6 +590,8 @@ pub(crate) fn plan_collection_pages(
                 ),
             ]);
             let expanded = expand_page_body_with_scope(doc, &route, &body, scope);
+            let json_ld =
+                crate::events::event_detail_json_ld_blocks(doc, col, item, &route);
             let page = Page {
                 id: format!("collection-{}-{}", col.id, item.slug),
                 route: RoutePattern::Static { path: route },
@@ -588,7 +601,7 @@ pub(crate) fn plan_collection_pages(
                 noindex: false,
                 is_not_found: false,
                 open_graph: None,
-                json_ld: Vec::new(),
+                json_ld,
                 scripts: Vec::new(),
                 body,
             };
@@ -694,6 +707,7 @@ mod tests {
             uid: Some("col.blog".to_string()),
             id: "blog".to_string(),
             name: "Journal".to_string(),
+            kind: sws_ir::CollectionKind::Generic,
             description: Some("Updates and notes.".to_string()),
             fields: vec![CollectionFieldSchema {
                 name: "author".to_string(),

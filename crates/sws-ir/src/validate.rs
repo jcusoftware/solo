@@ -454,6 +454,32 @@ pub fn validate_ir(doc: &SiteDocument) -> Vec<IrValidationError> {
         errors.extend(validate_collection(&path, collection, doc));
     }
 
+    if let Some(events) = &doc.events {
+        let tz = events.timezone.trim();
+        let tz_ok = !tz.is_empty()
+            && tz.len() <= 64
+            && !tz.starts_with('/')
+            && !tz.ends_with('/')
+            && !tz.contains("..")
+            && tz
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+' | b'/'));
+        if !tz_ok {
+            errors.push(IrValidationError::new(
+                "events.timezone",
+                "events.timezone must be a valid IANA time zone",
+            ));
+        }
+        if let Some(path) = &events.path
+            && !is_valid_static_route(path)
+        {
+            errors.push(IrValidationError::new(
+                "events.path",
+                "events.path must be a valid static route",
+            ));
+        }
+    }
+
     let allow_r2 = doc
         .metadata
         .get("asset_backend")

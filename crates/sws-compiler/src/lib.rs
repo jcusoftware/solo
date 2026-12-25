@@ -4,6 +4,7 @@
 pub mod collections;
 pub mod diagnostics;
 pub mod escape;
+pub mod events;
 mod expand;
 pub mod fonts;
 pub mod forms;
@@ -180,8 +181,36 @@ fn compile_site_internal(
         registry,
         &expanded_bodies,
     );
-    let (planned_collections, mut col_diags) = collections::plan_collection_pages(doc);
+    let (mut planned_collections, mut col_diags) = collections::plan_collection_pages(doc);
     diagnostics.append(&mut col_diags);
+    if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled) {
+        let ev_route = ev_cfg
+            .path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("/events");
+        let already_defined = doc.pages.iter().any(|p| match &p.route {
+            RoutePattern::Static { path } => {
+                collections::normalize_route(path) == collections::normalize_route(ev_route)
+            }
+            RoutePattern::Dynamic { .. } => false,
+        }) || planned_collections.iter().any(|cp| match &cp.page.route {
+            RoutePattern::Static { path } => {
+                collections::normalize_route(path) == collections::normalize_route(ev_route)
+            }
+            RoutePattern::Dynamic { .. } => false,
+        });
+        if !already_defined {
+            let ev_page = events::build_static_events_page(doc, ev_cfg);
+            let ev_expanded = expand::expand_page_body_for_route(doc, ev_route, &ev_page.body);
+            planned_collections.push(collections::PlannedCollectionPage {
+                page: ev_page,
+                expanded: ev_expanded,
+                diag_path: "events".to_string(),
+            });
+        }
+    }
     for cp in &planned_collections {
         diagnostics::check_synthesized_page_diagnostics(
             doc,
@@ -339,6 +368,14 @@ fn compile_site_internal(
             return Err(CompileError::new(msg, diagnostics));
         }
         files.insert(path.clone(), content.clone());
+    }
+
+    if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled)
+        && let Some(ev_files) = events::events_extra_files(&doc.slug, ev_cfg)
+    {
+        for (path, content) in ev_files {
+            files.entry(path).or_insert(content);
+        }
     }
 
     // Ensure no emitted file path is also a directory prefix of another emitted path
@@ -720,6 +757,15 @@ fn render_sitemap_xml(doc: &SiteDocument) -> String {
             })
             .collect();
         r.extend(collections::planned_collection_routes(doc));
+        if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled) {
+            let ev_route = ev_cfg
+                .path
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("/events");
+            r.push(collections::normalize_route(ev_route));
+        }
         r
     };
 
@@ -866,6 +912,7 @@ mod tests {
             components: BTreeMap::new(),
             forms: BTreeMap::new(),
             collections: Vec::new(),
+            events: None,
             pages: vec![valid_page(
                 "home",
                 "/",

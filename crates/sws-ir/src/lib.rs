@@ -16,10 +16,11 @@ pub use patch::{IrError, IrPatch, apply_patch};
 pub use schema::site_document_json_schema;
 pub use types::{
     Breakpoint, CollectionDef, CollectionFieldKind, CollectionFieldSchema, CollectionItem,
-    CollectionRouting, CollectionSchemaPatch, ComponentDef, ContrastPair, CropRect, DesignTokens,
-    FocalPoint, FontTokens, FormFieldKind, FormFieldOption, FormFieldSchema, FormSchema,
-    IrStyleRule, JsonLdBlock, MediaAsset, Node, Page, PageOpenGraph, PropKind, PropSpec,
-    RedirectRule, RoutePattern, ScriptRef, SeoMeta, SiteDocument,
+    CollectionKind, CollectionRouting, CollectionSchemaPatch, ComponentDef, ContrastPair, CropRect,
+    DesignTokens, EventsSource, FocalPoint, FontTokens, FormFieldKind, FormFieldOption,
+    FormFieldSchema, FormSchema, IrStyleRule, JsonLdBlock, MediaAsset, Node, Page, PageOpenGraph,
+    PropKind, PropSpec, RedirectRule, RoutePattern, ScriptRef, SeoMeta, SiteDocument,
+    SiteEventsConfig,
 };
 pub use validate::{
     IrValidationError, MAX_COLLECTIONS, MAX_COLLECTION_FIELDS, MAX_COLLECTION_ITEMS,
@@ -200,6 +201,7 @@ mod tests {
             components,
             forms,
             collections: Vec::new(),
+            events: None,
             pages: vec![
                 Page {
                     id: "home".to_string(),
