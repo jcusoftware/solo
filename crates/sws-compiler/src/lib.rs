@@ -13,6 +13,7 @@ pub mod forms;
 pub mod gallery;
 pub mod media;
 pub mod preview;
+pub mod search;
 pub mod starters;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -216,6 +217,28 @@ fn compile_site_internal(
             });
         }
     }
+    let mut search_index_json: Option<(String, String)> = None;
+    if let Some(search_cfg) = doc.search.as_ref().filter(|s| s.enabled) {
+        let (search_route, index_path) = search::search_paths(search_cfg);
+        let page_refs: Vec<(&Page, &expand::ExpandedBody)> = doc
+            .pages
+            .iter()
+            .zip(expanded_bodies.iter())
+            .collect();
+        match search::build_search_index(doc, search_cfg, &page_refs, &planned_collections) {
+            Ok((json_str, directory)) => {
+                search_index_json = Some((index_path, json_str));
+                if !search::has_custom_search_page(doc, &search_route) {
+                    planned_collections.push(search::build_search_page(
+                        doc,
+                        search_cfg,
+                        &directory,
+                    ));
+                }
+            }
+            Err(diag) => diagnostics.push(diag),
+        }
+    }
     for cp in &planned_collections {
         diagnostics::check_synthesized_page_diagnostics(
             doc,
@@ -257,6 +280,7 @@ fn compile_site_internal(
         .scripts
         .iter()
         .any(|s| s.src == gallery::GALLERY_LIGHTBOX_JS_SRC);
+    let mut needs_search_js = doc.scripts.iter().any(|s| s.src == search::SEARCH_JS_SRC);
 
     for (p_idx, page) in doc.pages.iter().enumerate() {
         let Some(out_path) = output_path_for_page(page) else {
@@ -278,6 +302,9 @@ fn compile_site_internal(
             .any(|s| s.src == gallery::GALLERY_LIGHTBOX_JS_SRC)
         {
             needs_gallery_js = true;
+        }
+        if page.scripts.iter().any(|s| s.src == search::SEARCH_JS_SRC) {
+            needs_search_js = true;
         }
         if files.contains_key(&out_path) {
             let msg = format!("duplicate compiled output path '{out_path}' for page '{}'", page.id);
@@ -326,6 +353,9 @@ fn compile_site_internal(
             .any(|s| s.src == gallery::GALLERY_LIGHTBOX_JS_SRC)
         {
             needs_gallery_js = true;
+        }
+        if cp.page.scripts.iter().any(|s| s.src == search::SEARCH_JS_SRC) {
+            needs_search_js = true;
         }
         lowercased_paths.insert(out_path.to_ascii_lowercase(), out_path.clone());
         let html = render_page_html(doc, &cp.page, &cp.expanded);
@@ -381,6 +411,9 @@ fn compile_site_internal(
             gallery::GALLERY_LIGHTBOX_JS.to_string(),
         ));
     }
+    if needs_search_js {
+        reserved_files.push(("js/search.js", search::SEARCH_JS.to_string()));
+    }
     if options.include_headers_file {
         reserved_files.push(("_headers", sws_security::headers::render_headers_file()));
     }
@@ -416,6 +449,9 @@ fn compile_site_internal(
 
     for (path, content) in col_bundle.extra_files {
         files.insert(path, content);
+    }
+    if let Some((index_path, json_str)) = search_index_json {
+        files.insert(index_path, json_str);
     }
 
     if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled)
@@ -830,6 +866,10 @@ fn render_sitemap_xml(doc: &SiteDocument) -> String {
                 .unwrap_or("/events");
             r.push(collections::normalize_route(ev_route));
         }
+        if let Some(search_cfg) = doc.search.as_ref().filter(|s| s.enabled) {
+            let (search_route, _) = search::search_paths(search_cfg);
+            r.push(search_route);
+        }
         r
     };
 
@@ -977,6 +1017,7 @@ mod tests {
             forms: BTreeMap::new(),
             collections: Vec::new(),
             events: None,
+            search: None,
             pages: vec![valid_page(
                 "home",
                 "/",

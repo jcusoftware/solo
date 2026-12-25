@@ -626,6 +626,10 @@ pub(crate) fn run_diagnostics_with_expanded(
             .unwrap_or("/events");
         known_static_routes.insert(norm_route_path(ev_route));
     }
+    if let Some(search_cfg) = doc.search.as_ref().filter(|s| s.enabled) {
+        let (search_route, _) = crate::search::search_paths(search_cfg);
+        known_static_routes.insert(norm_route_path(&search_route));
+    }
 
     // 5. Per-page semantic HTML, WCAG 2.2 AA, links, SEO, and overlay checks
     for (p_idx, page) in doc.pages.iter().enumerate() {
@@ -784,6 +788,10 @@ pub(crate) fn check_synthesized_page_diagnostics(
             .filter(|s| !s.is_empty())
             .unwrap_or("/events");
         known_static_routes.insert(norm_route_path(ev_route));
+    }
+    if let Some(search_cfg) = doc.search.as_ref().filter(|s| s.enabled) {
+        let (search_route, _) = crate::search::search_paths(search_cfg);
+        known_static_routes.insert(norm_route_path(&search_route));
     }
     check_expanded_page_body(
         doc,

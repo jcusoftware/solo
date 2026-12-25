@@ -1268,6 +1268,37 @@
       ],
       "type": "object"
     },
+    "SearchConfig": {
+      "additionalProperties": false,
+      "description": "Site-level static search index configuration (`#109`).",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "index_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_index_bytes": {
+          "maximum": 131072,
+          "minimum": 1024,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "search_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "SeoMeta": {
       "additionalProperties": false,
       "description": "Site-wide SEO, robots.txt, and sitemap configuration.",
@@ -1449,6 +1480,16 @@
         "$ref": "#/$defs/ScriptRef"
       },
       "type": "array"
+    },
+    "search": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SearchConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "seo": {
       "$ref": "#/$defs/SeoMeta",

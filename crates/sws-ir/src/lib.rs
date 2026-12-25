@@ -19,8 +19,8 @@ pub use types::{
     CollectionItem, CollectionKind, CollectionRouting, CollectionSchemaPatch, ComponentDef,
     ContrastPair, CropRect, DesignTokens, EventsSource, FocalPoint, FontTokens, FormFieldKind,
     FormFieldOption, FormFieldSchema, FormSchema, IrStyleRule, JsonLdBlock, MediaAsset, Node, Page,
-    PageOpenGraph, PropKind, PropSpec, RedirectRule, RoutePattern, ScriptRef, SeoMeta,
-    SiteDocument, SiteEventsConfig,
+    PageOpenGraph, PropKind, PropSpec, RedirectRule, RoutePattern, ScriptRef, SearchConfig,
+    SeoMeta, SiteDocument, SiteEventsConfig,
 };
 pub use validate::{
     IrValidationError, MAX_COLLECTIONS, MAX_COLLECTION_FIELDS, MAX_COLLECTION_ITEMS,
@@ -202,6 +202,7 @@ mod tests {
             forms,
             collections: Vec::new(),
             events: None,
+            search: None,
             pages: vec![
                 Page {
                     id: "home".to_string(),

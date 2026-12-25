@@ -204,6 +204,7 @@ pub(crate) fn convert_site(
         forms: BTreeMap::new(),
         collections: Vec::new(),
         events: None,
+        search: None,
         pages,
         seo: SeoMeta {
             title_template: None,

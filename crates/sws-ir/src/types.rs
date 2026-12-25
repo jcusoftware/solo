@@ -57,6 +57,8 @@ pub struct SiteDocument {
     pub collections: Vec<CollectionDef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub events: Option<SiteEventsConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<SearchConfig>,
     #[serde(default)]
     #[cfg_attr(feature = "jsonschema", schemars(extend("minItems" = 1)))]
     pub pages: Vec<Page>,
@@ -87,6 +89,7 @@ impl Default for SiteDocument {
             forms: BTreeMap::new(),
             collections: Vec::new(),
             events: None,
+            search: None,
             pages: Vec::new(),
             seo: SeoMeta::default(),
             media: BTreeMap::new(),
@@ -612,6 +615,21 @@ pub enum EventsSource {
     #[default]
     D1OrCms,
     GoogleCalendarSync,
+}
+
+/// Site-level static search index configuration (`#109`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct SearchConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minimum" = 1024, "maximum" = 131072)))]
+    pub max_index_bytes: Option<usize>,
 }
 
 /// Site-level public events calendar configuration (`#110`).

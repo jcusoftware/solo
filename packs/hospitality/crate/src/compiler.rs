@@ -436,6 +436,7 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
         forms: BTreeMap::new(),
         collections: Vec::new(),
         events: None,
+        search: None,
         pages,
         seo: SeoMeta {
             title_template: None,

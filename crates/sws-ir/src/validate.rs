@@ -480,6 +480,39 @@ pub fn validate_ir(doc: &SiteDocument) -> Vec<IrValidationError> {
         }
     }
 
+    if let Some(search) = &doc.search {
+        if let Some(path) = &search.search_path
+            && !is_valid_static_route(path)
+        {
+            errors.push(IrValidationError::new(
+                "search.search_path",
+                "search.search_path must be a valid static route",
+            ));
+        }
+        if let Some(idx_path) = &search.index_path {
+            let valid = !idx_path.is_empty()
+                && !idx_path.starts_with('/')
+                && !idx_path.contains("..")
+                && !idx_path.contains('\\')
+                && idx_path.ends_with(".json")
+                && !idx_path.bytes().any(|b| b <= 0x20 || b == 0x7f);
+            if !valid {
+                errors.push(IrValidationError::new(
+                    "search.index_path",
+                    "search.index_path must be a safe relative .json path",
+                ));
+            }
+        }
+        if let Some(max_bytes) = search.max_index_bytes
+            && !(1024..=131_072).contains(&max_bytes)
+        {
+            errors.push(IrValidationError::new(
+                "search.max_index_bytes",
+                "search.max_index_bytes must be between 1024 and 131072 bytes",
+            ));
+        }
+    }
+
     let allow_r2 = doc
         .metadata
         .get("asset_backend")

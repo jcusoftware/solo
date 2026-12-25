@@ -279,6 +279,24 @@ fn populate_collection_css(sheet: &mut Stylesheet) {
             ".sws-embed-player",
             &[("width", "100%"), ("aspect-ratio", "16 / 9"), ("border", "0")],
         ),
+        (
+            ".sws-search-form",
+            &[
+                ("display", "flex"),
+                ("flex-wrap", "wrap"),
+                ("gap", "0.5rem"),
+                ("align-items", "center"),
+                ("margin", "1rem 0"),
+            ],
+        ),
+        (
+            ".sws-search-form input, .sws-search-form button",
+            &[("min-height", "44px"), ("padding", "0.4rem 0.75rem")],
+        ),
+        (
+            ".sws-search-results, .sws-search-directory",
+            &[("display", "grid"), ("gap", "0.75rem"), ("padding-left", "1.25rem")],
+        ),
     ];
     for (selector, decls) in rules {
         let mut map = BTreeMap::new();
@@ -978,6 +996,7 @@ mod tests {
             forms: BTreeMap::new(),
             collections: Vec::new(),
             events: None,
+            search: None,
             pages: vec![Page {
                 id: "index".to_string(),
                 route: RoutePattern::Static {

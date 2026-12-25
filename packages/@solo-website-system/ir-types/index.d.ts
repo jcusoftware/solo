@@ -710,6 +710,16 @@ export interface ScriptRef {
 }
 
 /**
+ * Site-level static search index configuration (`#109`).
+ */
+export interface SearchConfig {
+  enabled?: boolean;
+  index_path?: string | null;
+  max_index_bytes?: number | null;
+  search_path?: string | null;
+}
+
+/**
  * Site-wide SEO, robots.txt, and sitemap configuration.
  */
 export interface SeoMeta {
@@ -739,6 +749,7 @@ export interface SiteDocument {
   pages: Page[];
   schema_version?: number;
   scripts?: ScriptRef[];
+  search?: SearchConfig | null;
   seo?: SeoMeta;
   slug: string;
   styles?: IrStyleRule[];
