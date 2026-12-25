@@ -593,6 +593,7 @@ pub(crate) fn plan_collections_bundle(doc: &SiteDocument) -> PlannedCollectionsB
                 json_ld,
                 scripts: Vec::new(),
                 body,
+                translations: BTreeMap::new(),
             };
             planned.push(PlannedCollectionPage {
                 page,
@@ -650,6 +651,7 @@ pub(crate) fn plan_collections_bundle(doc: &SiteDocument) -> PlannedCollectionsB
                 json_ld,
                 scripts: Vec::new(),
                 body,
+                translations: BTreeMap::new(),
             };
             planned.push(PlannedCollectionPage {
                 page,
@@ -749,6 +751,7 @@ mod tests {
                         vec![elem("p", BTreeMap::new(), Vec::new(), vec![text("Demo")])],
                     ),
                 ],
+                translations: BTreeMap::new(),
             }],
             ..SiteDocument::default()
         };
@@ -872,6 +875,7 @@ mod tests {
             json_ld: Vec::new(),
             scripts: Vec::new(),
             body: vec![elem("h1", BTreeMap::new(), Vec::new(), vec![text("Col")])],
+            translations: BTreeMap::new(),
         });
         let err = compile_site(&doc, None, &CompileOptions::default()).unwrap_err();
         assert!(

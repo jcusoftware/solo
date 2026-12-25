@@ -358,6 +358,7 @@ fn each_command_case(doc: &SiteDocument) -> Vec<(&'static str, Command)> {
         json_ld: Vec::new(),
         scripts: Vec::new(),
         body: vec![element("extra.main", "main", vec![text("extra.t", "x")])],
+        translations: Default::default(),
     };
     vec![
         (
@@ -775,6 +776,7 @@ fn random_page(id: &str) -> crate::types::Page {
             "main",
             vec![text(&format!("{id}.t"), "x")],
         )],
+        translations: Default::default(),
     }
 }
 

@@ -320,6 +320,7 @@ mod tests {
                     }],
                 },
             ],
+            translations: BTreeMap::new(),
         });
 
         let compiled = crate::compile_site(&doc, None, &crate::CompileOptions::default())

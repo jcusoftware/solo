@@ -15,6 +15,10 @@ use crate::collections::{
     elem, normalize_route, paginated_route, text,
 };
 use crate::escape::esc_html;
+
+/// Progressive-enhancement client script for moderated blog comments (`#113`).
+pub const COMMENTS_JS: &str = include_str!("comments.js");
+pub const COMMENTS_JS_SRC: &str = "/js/comments.js";
 use crate::expand::expand_page_body_with_scope;
 
 #[derive(Debug, Clone)]
@@ -555,6 +559,209 @@ fn build_archive_nodes(
     ]
 }
 
+fn build_comments_section(post_slug: &str, source_route: &str) -> Node {
+    let field = |children: Vec<Node>| elem("div", BTreeMap::new(), vec!["field"], children);
+    let label = |for_id: &str, txt: &str| {
+        elem(
+            "label",
+            BTreeMap::from([("for".to_string(), for_id.to_string())]),
+            Vec::new(),
+            vec![text(txt)],
+        )
+    };
+    let help = |id: &str, txt: &str| {
+        elem(
+            "p",
+            BTreeMap::from([("id".to_string(), id.to_string())]),
+            vec!["field-help"],
+            vec![text(txt)],
+        )
+    };
+
+    let form = elem(
+        "form",
+        BTreeMap::from([
+            ("action".to_string(), "/api/comments".to_string()),
+            ("method".to_string(), "post".to_string()),
+            ("data-sws-comment-form".to_string(), "true".to_string()),
+        ]),
+        vec!["sws-comment-form"],
+        vec![
+            elem(
+                "input",
+                BTreeMap::from([
+                    ("type".to_string(), "hidden".to_string()),
+                    ("name".to_string(), "post_slug".to_string()),
+                    ("value".to_string(), post_slug.to_string()),
+                ]),
+                Vec::new(),
+                Vec::new(),
+            ),
+            elem(
+                "input",
+                BTreeMap::from([
+                    ("type".to_string(), "hidden".to_string()),
+                    ("name".to_string(), "source_route".to_string()),
+                    ("value".to_string(), source_route.to_string()),
+                ]),
+                Vec::new(),
+                Vec::new(),
+            ),
+            elem(
+                "div",
+                BTreeMap::from([("aria-hidden".to_string(), "true".to_string())]),
+                vec!["hp"],
+                vec![
+                    label("comment-website", "Leave this field blank"),
+                    elem(
+                        "input",
+                        BTreeMap::from([
+                            ("id".to_string(), "comment-website".to_string()),
+                            ("type".to_string(), "text".to_string()),
+                            ("name".to_string(), "website".to_string()),
+                            ("tabindex".to_string(), "-1".to_string()),
+                            ("autocomplete".to_string(), "off".to_string()),
+                        ]),
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                ],
+            ),
+            field(vec![
+                label("comment-author", "Name"),
+                elem(
+                    "input",
+                    BTreeMap::from([
+                        ("id".to_string(), "comment-author".to_string()),
+                        ("name".to_string(), "author_name".to_string()),
+                        ("type".to_string(), "text".to_string()),
+                        ("required".to_string(), "required".to_string()),
+                        ("maxlength".to_string(), "100".to_string()),
+                        ("autocomplete".to_string(), "name".to_string()),
+                        (
+                            "aria-describedby".to_string(),
+                            "comment-author-help".to_string(),
+                        ),
+                    ]),
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                help("comment-author-help", "Required, up to 100 characters."),
+            ]),
+            field(vec![
+                label("comment-email", "Email (optional, never published)"),
+                elem(
+                    "input",
+                    BTreeMap::from([
+                        ("id".to_string(), "comment-email".to_string()),
+                        ("name".to_string(), "author_email".to_string()),
+                        ("type".to_string(), "email".to_string()),
+                        ("maxlength".to_string(), "254".to_string()),
+                        ("autocomplete".to_string(), "email".to_string()),
+                        (
+                            "aria-describedby".to_string(),
+                            "comment-email-help".to_string(),
+                        ),
+                    ]),
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                help("comment-email-help", "Optional; kept private for moderation only."),
+            ]),
+            field(vec![
+                label("comment-body", "Comment"),
+                elem(
+                    "textarea",
+                    BTreeMap::from([
+                        ("id".to_string(), "comment-body".to_string()),
+                        ("name".to_string(), "body".to_string()),
+                        ("required".to_string(), "required".to_string()),
+                        ("maxlength".to_string(), "2000".to_string()),
+                        ("rows".to_string(), "4".to_string()),
+                        (
+                            "aria-describedby".to_string(),
+                            "comment-body-help".to_string(),
+                        ),
+                    ]),
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                help(
+                    "comment-body-help",
+                    "Comments are reviewed before appearing. Up to 2,000 characters.",
+                ),
+            ]),
+            elem(
+                "div",
+                BTreeMap::from([
+                    (
+                        "data-sitekey".to_string(),
+                        "1x00000000000000000000AA".to_string(),
+                    ),
+                    ("data-action".to_string(), "comment".to_string()),
+                ]),
+                vec!["cf-turnstile"],
+                Vec::new(),
+            ),
+            elem(
+                "noscript",
+                BTreeMap::new(),
+                Vec::new(),
+                vec![elem(
+                    "p",
+                    BTreeMap::new(),
+                    Vec::new(),
+                    vec![text(
+                        "JavaScript is required to complete the Turnstile security check before submitting a comment.",
+                    )],
+                )],
+            ),
+            elem(
+                "button",
+                BTreeMap::from([("type".to_string(), "submit".to_string())]),
+                Vec::new(),
+                vec![text("Post comment")],
+            ),
+            elem(
+                "p",
+                BTreeMap::from([
+                    ("role".to_string(), "status".to_string()),
+                    ("aria-live".to_string(), "polite".to_string()),
+                ]),
+                vec!["form-status"],
+                Vec::new(),
+            ),
+        ],
+    );
+
+    elem(
+        "section",
+        BTreeMap::from([
+            ("id".to_string(), "comments".to_string()),
+            ("aria-labelledby".to_string(), "comments-heading".to_string()),
+        ]),
+        vec!["sws-comments"],
+        vec![
+            elem(
+                "h2",
+                BTreeMap::from([("id".to_string(), "comments-heading".to_string())]),
+                Vec::new(),
+                vec![text("Comments")],
+            ),
+            elem(
+                "ul",
+                BTreeMap::from([
+                    ("id".to_string(), "comments-list".to_string()),
+                    ("data-post-slug".to_string(), post_slug.to_string()),
+                ]),
+                vec!["sws-comments-list"],
+                Vec::new(),
+            ),
+            form,
+        ],
+    )
+}
+
 fn build_article_json_ld(doc: &SiteDocument, post: &BlogPost<'_>) -> JsonLdBlock {
     let base = doc.base_url.trim_end_matches('/');
     let abs_url = format!("{base}{}", post.url);
@@ -595,7 +802,33 @@ fn build_article_json_ld(doc: &SiteDocument, post: &BlogPost<'_>) -> JsonLdBlock
             "url": doc.base_url,
         }),
     );
+    obj.insert("url".to_string(), json!(abs_url));
     obj.insert("mainEntityOfPage".to_string(), json!(abs_url));
+    obj.insert("inLanguage".to_string(), json!(doc.locale));
+    if let Some(raw_img) = post
+        .item
+        .fields
+        .get("cover_image")
+        .or_else(|| post.item.fields.get("image"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let resolved = if let Some(media_id) = raw_img.strip_prefix("media:") {
+            doc.media.get(media_id).map(|asset| {
+                format!("{base}/{}", asset.src.trim().trim_start_matches('/'))
+            })
+        } else if raw_img.starts_with('/') {
+            Some(format!("{base}{raw_img}"))
+        } else if sws_ir::is_valid_https_url(raw_img) {
+            Some(raw_img.to_string())
+        } else {
+            None
+        };
+        if let Some(img_url) = resolved {
+            obj.insert("image".to_string(), json!(img_url));
+        }
+    }
     if !post.tags.is_empty() {
         let keywords: Vec<&str> = post.tags.iter().map(|t| t.name.as_str()).collect();
         obj.insert("keywords".to_string(), json!(keywords));
@@ -971,6 +1204,7 @@ pub(crate) fn plan_blog_collection(
                 json_ld: Vec::new(),
                 scripts: Vec::new(),
                 body,
+                translations: BTreeMap::new(),
             },
             expanded,
             diag_path,
@@ -985,13 +1219,40 @@ pub(crate) fn plan_blog_collection(
     for (i_idx, post) in posts.iter().enumerate() {
         let diag_path = format!("collections[{c_idx}].items[{i_idx}]");
         if register_route(&post.url, &diag_path) {
-            let body = if let Some(comp_name) = &routing.detail_component
+            let mut body = if let Some(comp_name) = &routing.detail_component
                 && let Some(comp) = doc.components.get(comp_name)
             {
                 comp.template.clone()
             } else {
                 build_blog_detail_nodes(doc, col, &routing.list_path, post)
             };
+            let mut scripts = Vec::new();
+            if blog_cfg.comments_enabled {
+                let c_node = build_comments_section(&post.item.slug, &post.url);
+                let mut appended = false;
+                for node in &mut body {
+                    if let Node::Element { tag, children, .. } = node
+                        && tag.eq_ignore_ascii_case("main")
+                    {
+                        children.push(c_node.clone());
+                        appended = true;
+                        break;
+                    }
+                }
+                if !appended {
+                    body.push(c_node);
+                }
+                scripts.push(sws_ir::ScriptRef {
+                    src: COMMENTS_JS_SRC.to_string(),
+                    async_load: false,
+                    defer: true,
+                });
+                scripts.push(sws_ir::ScriptRef {
+                    src: crate::forms::TURNSTILE_SCRIPT_SRC.to_string(),
+                    async_load: true,
+                    defer: true,
+                });
+            }
             let expanded = expand_page_body_with_scope(doc, &post.url, &body, BTreeMap::new());
             planned.push(PlannedCollectionPage {
                 page: Page {
@@ -1006,8 +1267,9 @@ pub(crate) fn plan_blog_collection(
                     is_not_found: false,
                     open_graph: None,
                     json_ld: vec![build_article_json_ld(doc, post)],
-                    scripts: Vec::new(),
+                    scripts,
                     body,
+                    translations: BTreeMap::new(),
                 },
                 expanded,
                 diag_path: diag_path.clone(),
@@ -1067,6 +1329,7 @@ pub(crate) fn plan_blog_collection(
                 json_ld: Vec::new(),
                 scripts: Vec::new(),
                 body,
+                translations: BTreeMap::new(),
             },
             expanded,
             diag_path,
@@ -1103,6 +1366,7 @@ pub(crate) fn plan_blog_collection(
                 json_ld: Vec::new(),
                 scripts: Vec::new(),
                 body,
+                translations: BTreeMap::new(),
             },
             expanded,
             diag_path,
@@ -1140,6 +1404,7 @@ pub(crate) fn plan_blog_collection(
                 json_ld: Vec::new(),
                 scripts: Vec::new(),
                 body,
+                translations: BTreeMap::new(),
             },
             expanded,
             diag_path,
@@ -1231,6 +1496,7 @@ mod tests {
                         vec![elem("p", BTreeMap::new(), Vec::new(), vec![text("Demo")])],
                     ),
                 ],
+                translations: BTreeMap::new(),
             }],
             ..SiteDocument::default()
         };

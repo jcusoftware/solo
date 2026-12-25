@@ -389,6 +389,108 @@ pub fn validate_ir(doc: &SiteDocument) -> Vec<IrValidationError> {
             0,
             &mut errors,
         );
+
+        for (code, variant) in &page.translations {
+            let v_base = format!("pages[{idx}].translations.{code}");
+            if !is_valid_locale_code(code) {
+                errors.push(IrValidationError::new(
+                    v_base.clone(),
+                    format!("translation locale code '{code}' must be a valid BCP-47 tag"),
+                ));
+            }
+            if !is_valid_static_route(&variant.path) {
+                errors.push(IrValidationError::new(
+                    format!("{v_base}.path"),
+                    format!("translation route '{}' must be a safe static route starting with '/'", variant.path),
+                ));
+            } else if !seen_routes.insert(canonical_route_key(&variant.path)) {
+                errors.push(IrValidationError::new(
+                    format!("{v_base}.path"),
+                    format!("duplicate route '{}' in translation '{code}'", variant.path),
+                ));
+            }
+            if variant.title.trim().is_empty() {
+                errors.push(IrValidationError::new(
+                    format!("{v_base}.title"),
+                    "translation title must not be empty",
+                ));
+            }
+            if let Some(og) = &variant.open_graph {
+                errors.extend(validate_page_open_graph(
+                    &format!("{v_base}.open_graph"),
+                    og,
+                    &doc.media,
+                ));
+            }
+            validate_nodes(
+                doc,
+                &variant.body,
+                &format!("{v_base}.body"),
+                0,
+                &mut errors,
+            );
+        }
+    }
+
+    if !doc.locales.is_empty() {
+        let mut seen_locale_codes = BTreeSet::new();
+        let mut default_count = 0usize;
+        for (l_idx, loc) in doc.locales.iter().enumerate() {
+            let l_path = format!("locales[{l_idx}]");
+            if !is_valid_locale_code(&loc.code) {
+                errors.push(IrValidationError::new(
+                    format!("{l_path}.code"),
+                    format!("locale code '{}' must be a valid BCP-47 tag", loc.code),
+                ));
+            } else if !seen_locale_codes.insert(loc.code.to_ascii_lowercase()) {
+                errors.push(IrValidationError::new(
+                    format!("{l_path}.code"),
+                    format!("duplicate locale code '{}'", loc.code),
+                ));
+            }
+            if loc.label.trim().is_empty() {
+                errors.push(IrValidationError::new(
+                    format!("{l_path}.label"),
+                    "locale label must not be empty",
+                ));
+            }
+            if let Some(prefix) = &loc.path_prefix
+                && !prefix.is_empty()
+                && !is_valid_static_route(prefix)
+            {
+                errors.push(IrValidationError::new(
+                    format!("{l_path}.path_prefix"),
+                    format!("locale path_prefix '{prefix}' must start with '/'"),
+                ));
+            }
+            if loc.is_default {
+                default_count += 1;
+            }
+        }
+        if default_count > 1 {
+            errors.push(IrValidationError::new(
+                "locales",
+                "at most one locale may set is_default = true",
+            ));
+        }
+    }
+
+    for (page_id, items) in &doc.faqs {
+        for (f_idx, item) in items.iter().enumerate() {
+            let f_path = format!("faqs.{page_id}[{f_idx}]");
+            if item.question.trim().is_empty() {
+                errors.push(IrValidationError::new(
+                    format!("{f_path}.question"),
+                    "FAQ question must not be empty",
+                ));
+            }
+            if item.answer.trim().is_empty() {
+                errors.push(IrValidationError::new(
+                    format!("{f_path}.answer"),
+                    "FAQ answer must not be empty",
+                ));
+            }
+        }
     }
 
     for (idx, allow) in doc.seo.robots_allow.iter().enumerate() {
@@ -649,6 +751,24 @@ pub fn validate_media_asset(
 
 fn has_line_break_or_nul(s: &str) -> bool {
     s.bytes().any(|b| matches!(b, b'\r' | b'\n' | 0))
+}
+
+/// Return `true` if `code` is a valid BCP-47-like language tag (e.g. `en`, `en-US`, `fr-CA`).
+#[must_use]
+pub fn is_valid_locale_code(code: &str) -> bool {
+    let mut parts = code.split('-');
+    let Some(lang) = parts.next() else {
+        return false;
+    };
+    if !(2..=3).contains(&lang.len()) || !lang.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return false;
+    }
+    for sub in parts {
+        if !(2..=8).contains(&sub.len()) || !sub.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Return `true` if `id` matches `^[a-z0-9][a-z0-9_-]{0,63}$`.

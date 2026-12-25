@@ -160,6 +160,7 @@ fn full_document() -> SiteDocument {
             defer: false,
         }],
         body: body.clone(),
+        translations: BTreeMap::new(),
     });
     doc.pages.push(Page {
         id: "post".to_string(),
@@ -176,6 +177,7 @@ fn full_document() -> SiteDocument {
         json_ld: vec![],
         scripts: vec![],
         body,
+        translations: BTreeMap::new(),
     });
     doc.data
         .insert("k".to_string(), json!([1, "two", null, {"x": true}]));

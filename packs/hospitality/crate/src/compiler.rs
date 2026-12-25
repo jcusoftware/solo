@@ -343,6 +343,7 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
         }],
         scripts: index_scripts,
         body: build_index_body(v),
+        translations: BTreeMap::new(),
     }];
     if let Some(events) = events.filter(|e| e.enabled) {
         pages.push(events_page(v, &base_url, events));
@@ -368,6 +369,7 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
         json_ld: Vec::new(),
         scripts: Vec::new(),
         body: build_404_body(v),
+        translations: BTreeMap::new(),
     });
     if let Some(c) = &v.checkout {
         pages.push(Page {
@@ -384,6 +386,7 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
             json_ld: Vec::new(),
             scripts: checkout_scripts(),
             body: build_takeout_body(v, c),
+            translations: BTreeMap::new(),
         });
     }
 
@@ -437,6 +440,8 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
         collections: Vec::new(),
         events: None,
         search: None,
+        locales: Vec::new(),
+        faqs: BTreeMap::new(),
         pages,
         seo: SeoMeta {
             title_template: None,
@@ -2720,6 +2725,7 @@ fn events_page(v: &VenueManifest, base_url: &str, events: &EventsConfig) -> Page
             defer: true,
         }],
         body: nodes,
+        translations: BTreeMap::new(),
     }
 }
 
@@ -3110,6 +3116,7 @@ fn booking_page(v: &VenueManifest, base_url: &str) -> Page {
         json_ld: Vec::new(),
         scripts: booking_scripts(),
         body: build_booking_body(v),
+        translations: BTreeMap::new(),
     }
 }
 

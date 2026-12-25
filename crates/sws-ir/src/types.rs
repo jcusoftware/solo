@@ -59,6 +59,10 @@ pub struct SiteDocument {
     pub events: Option<SiteEventsConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search: Option<SearchConfig>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locales: Vec<LocaleConfig>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub faqs: BTreeMap<String, Vec<FaqItem>>,
     #[serde(default)]
     #[cfg_attr(feature = "jsonschema", schemars(extend("minItems" = 1)))]
     pub pages: Vec<Page>,
@@ -90,6 +94,8 @@ impl Default for SiteDocument {
             collections: Vec::new(),
             events: None,
             search: None,
+            locales: Vec::new(),
+            faqs: BTreeMap::new(),
             pages: Vec::new(),
             seo: SeoMeta::default(),
             media: BTreeMap::new(),
@@ -317,6 +323,60 @@ pub struct Page {
     pub scripts: Vec<ScriptRef>,
     #[serde(default)]
     pub body: Vec<Node>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub translations: BTreeMap<String, PageLocaleVariant>,
+}
+
+/// Site-level locale configuration for multilingual sites (`#111`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct LocaleConfig {
+    /// Stable editor identity; unique across the document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+    pub uid: Option<String>,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$")))]
+    pub code: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_prefix: Option<String>,
+    #[serde(default)]
+    pub is_default: bool,
+}
+
+/// Per-locale page variant (`#111`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct PageLocaleVariant {
+    /// Stable editor identity; unique across the document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+    pub uid: Option<String>,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^/")))]
+    pub path: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_graph: Option<PageOpenGraph>,
+    #[serde(default)]
+    pub body: Vec<Node>,
+}
+
+/// Frequently asked question item attached to a page for `FAQPage` JSON-LD (`#115`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct FaqItem {
+    /// Stable editor identity; unique across the document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+    pub uid: Option<String>,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub question: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub answer: String,
 }
 
 /// Route pattern for a [`Page`].
@@ -680,6 +740,10 @@ pub struct BlogAuthor {
     pub url: Option<String>,
 }
 
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// Configuration for a [`CollectionKind::Blog`] collection (`#107`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
@@ -696,6 +760,8 @@ pub struct BlogConfig {
     pub atom_path: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub authors: BTreeMap<String, BlogAuthor>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub comments_enabled: bool,
 }
 
 /// Schema-driven repeatable content collection (`#104`).

@@ -639,6 +639,7 @@ mod tests {
                     json_ld: Vec::new(),
                     scripts: Vec::new(),
                     body: Vec::new(),
+                    translations: BTreeMap::new(),
                 }],
                 ..SiteDocument::default()
             })

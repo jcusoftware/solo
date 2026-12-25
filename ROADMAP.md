@@ -216,36 +216,36 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 ### `v0.5.0-alpha.1` — Collections & Content Model
 
-**Status:** Open (0/3 issues closed — Backlog).
+**Status:** Shipped on `main` (PR #206; `#104`–`#106`).
 
 **Exit:** collections round-trip losslessly through the Rust reducer, native and Wasm output stay byte-identical, and legacy files keep building without writes.
 
-- [ ] #104 collections in the canonical IR.
-- [ ] #105 generated TypeScript types and JSON Schema for collections.
-- [ ] #106 collection list and detail pages.
+- [x] #104 collections in the canonical IR.
+- [x] #105 generated TypeScript types and JSON Schema for collections.
+- [x] #106 collection list and detail pages.
 
 ### `v0.5.0-beta.1` — Blog, Search & Media Content
 
-**Status:** Open (0/4 issues closed — Backlog).
+**Status:** Shipped on `main` (PR #208; `#107`–`#110`).
 
 **Exit:** the fictional demo gains a blog and gallery that pass the a11y and header gates.
 
-- [ ] #107 blog collection (posts, tags, categories, authors) with RSS/Atom.
-- [ ] #108 galleries with a no-JS fallback, privacy-enhanced click-to-load embeds and downloads.
-- [ ] #109 static site search index generated at compile.
-- [ ] #110 generic events promoted from the hospitality pack to core.
+- [x] #107 blog collection (posts, tags, categories, authors) with RSS/Atom.
+- [x] #108 galleries with a no-JS fallback, privacy-enhanced click-to-load embeds and downloads.
+- [x] #109 static site search index generated at compile.
+- [x] #110 generic events promoted from the hospitality pack to core.
 
 ### `v0.5.0` — Multilingual, Scheduling & Restore Points
 
-**Status:** Open (0/5 issues closed — Backlog).
+**Status:** Implementation ready for review (`#111`, `#113`, `#114`, `#115` verified locally; `#112` verified locally and awaiting live cardless Workers Free Cron Trigger verification per `#69`).
 
 **Exit:** a scheduled post publishes on time on a cardless account, and a restore returns a site to an earlier revision with an audited trail.
 
-- [ ] #111 per-locale pages with hreflang and a locale switcher.
-- [ ] #112 scheduled publishing through Cron Triggers and the #64 pipeline.
-- [ ] #113 moderated, Turnstile-protected comments.
-- [ ] #114 site-wide restore points over #62 revisions.
-- [ ] #115 extended JSON-LD (Article, Event, FAQ).
+- [x] #111 per-locale pages with hreflang and a locale switcher.
+- [ ] #112 scheduled publishing through Cron Triggers and the #64 pipeline (local implementation & tests complete; live cardless Workers Free Cron verification pending maintainer approval).
+- [x] #113 moderated, Turnstile-protected comments.
+- [x] #114 site-wide restore points over #62 revisions.
+- [x] #115 extended JSON-LD (Article, Event, FAQ).
 
 ---
 

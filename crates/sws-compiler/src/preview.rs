@@ -997,6 +997,8 @@ mod tests {
             collections: Vec::new(),
             events: None,
             search: None,
+            locales: Vec::new(),
+            faqs: BTreeMap::new(),
             pages: vec![Page {
                 id: "index".to_string(),
                 route: RoutePattern::Static {
@@ -1040,6 +1042,7 @@ mod tests {
                     ),
                     elem("footer", BTreeMap::new(), vec![text("Footer")]),
                 ],
+                translations: BTreeMap::new(),
             }],
             seo: Default::default(),
             media: BTreeMap::new(),

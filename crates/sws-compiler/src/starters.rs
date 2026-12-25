@@ -636,6 +636,7 @@ fn build_starter_doc(spec: &StarterSpec) -> SiteDocument {
                 )],
             ),
         ],
+        translations: BTreeMap::new(),
     };
 
     let not_found_page = Page {
@@ -706,6 +707,7 @@ fn build_starter_doc(spec: &StarterSpec) -> SiteDocument {
                 )],
             ),
         ],
+        translations: BTreeMap::new(),
     };
 
     SiteDocument {
@@ -732,6 +734,8 @@ fn build_starter_doc(spec: &StarterSpec) -> SiteDocument {
         collections: Vec::new(),
         events: None,
         search: None,
+        locales: Vec::new(),
+        faqs: BTreeMap::new(),
         pages: vec![home_page, not_found_page],
         seo: SeoMeta {
             title_template: Some(format!("%s | {}", spec.meta.name)),

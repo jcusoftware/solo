@@ -11,6 +11,8 @@ mod expand;
 pub mod fonts;
 pub mod forms;
 pub mod gallery;
+pub mod i18n;
+pub mod jsonld;
 pub mod media;
 pub mod preview;
 pub mod search;
@@ -188,6 +190,8 @@ fn compile_site_internal(
     let mut col_bundle = collections::plan_collections_bundle(doc);
     let mut planned_collections = col_bundle.pages;
     diagnostics.append(&mut col_bundle.diagnostics);
+    diagnostics.append(&mut i18n::missing_translation_diagnostics(doc));
+    let localized_pages = i18n::plan_localized_pages(doc);
 
     if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled) {
         let ev_route = ev_cfg
@@ -258,7 +262,7 @@ fn compile_site_internal(
         ));
     }
 
-    let styles_css = emit_stylesheet(doc).map_err(|err_msg| {
+    let mut styles_css = emit_stylesheet(doc).map_err(|err_msg| {
         let diag = CompilerDiagnostic {
             level: DiagnosticLevel::Error,
             code: "invalid_css".to_string(),
@@ -268,6 +272,9 @@ fn compile_site_internal(
         diagnostics.push(diag);
         CompileError::new(err_msg, diagnostics.clone())
     })?;
+    if !doc.locales.is_empty() || !localized_pages.is_empty() {
+        styles_css.push_str(i18n::LOCALE_SWITCHER_CSS);
+    }
 
     let mut files = BTreeMap::new();
     // Tracks lowercased output paths so case-insensitive filesystems
@@ -281,6 +288,7 @@ fn compile_site_internal(
         .iter()
         .any(|s| s.src == gallery::GALLERY_LIGHTBOX_JS_SRC);
     let mut needs_search_js = doc.scripts.iter().any(|s| s.src == search::SEARCH_JS_SRC);
+    let mut needs_comments_js = doc.scripts.iter().any(|s| s.src == blog::COMMENTS_JS_SRC);
 
     for (p_idx, page) in doc.pages.iter().enumerate() {
         let Some(out_path) = output_path_for_page(page) else {
@@ -332,6 +340,74 @@ fn compile_site_internal(
         files.insert(out_path, html);
     }
 
+    for lp in &localized_pages {
+        let Some(out_path) = output_path_for_page(&lp.page) else {
+            continue;
+        };
+        if lp.page.scripts.iter().any(|s| s.src == "/js/forms.js")
+            || lp.expanded.has_generated_form
+        {
+            needs_forms_js = true;
+        }
+        if lp.page.scripts.iter().any(|s| s.src == embeds::EMBEDS_JS_SRC)
+            || lp.expanded.has_embed
+        {
+            needs_embeds_js = true;
+        }
+        if lp
+            .page
+            .scripts
+            .iter()
+            .any(|s| s.src == gallery::GALLERY_LIGHTBOX_JS_SRC)
+        {
+            needs_gallery_js = true;
+        }
+        if lp.page.scripts.iter().any(|s| s.src == search::SEARCH_JS_SRC) {
+            needs_search_js = true;
+        }
+        if files.contains_key(&out_path) {
+            let msg = format!(
+                "duplicate compiled output path '{out_path}' for localized page '{}'",
+                lp.page.id
+            );
+            diagnostics.push(CompilerDiagnostic::error(
+                "output_path_collision",
+                out_path,
+                msg.clone(),
+            ));
+            return Err(CompileError::new(msg, diagnostics));
+        }
+        let lowercased = out_path.to_ascii_lowercase();
+        if let Some(previous) = lowercased_paths.get(&lowercased) {
+            let msg = format!(
+                "output paths '{previous}' and '{out_path}' differ only by case and collide on case-insensitive filesystems; rename one route or use a single casing"
+            );
+            diagnostics.push(CompilerDiagnostic::error(
+                "output_path_collision",
+                out_path.clone(),
+                msg.clone(),
+            ));
+            return Err(CompileError::new(msg, diagnostics));
+        }
+        lowercased_paths.insert(lowercased, out_path.clone());
+        let default_route = lp
+            .alternates
+            .first()
+            .and_then(|(_, abs)| abs.strip_prefix(doc.base_url.trim_end_matches('/')))
+            .unwrap_or("/");
+        let html = render_page_html_with_locale(
+            doc,
+            &lp.page,
+            &lp.expanded,
+            Some(LocaleRenderContext {
+                active_locale: &lp.locale,
+                alternates: &lp.alternates,
+                default_route,
+            }),
+        );
+        files.insert(out_path, html);
+    }
+
     for cp in &planned_collections {
         let Some(out_path) = output_path_for_page(&cp.page) else {
             continue;
@@ -356,6 +432,9 @@ fn compile_site_internal(
         }
         if cp.page.scripts.iter().any(|s| s.src == search::SEARCH_JS_SRC) {
             needs_search_js = true;
+        }
+        if cp.page.scripts.iter().any(|s| s.src == blog::COMMENTS_JS_SRC) {
+            needs_comments_js = true;
         }
         lowercased_paths.insert(out_path.to_ascii_lowercase(), out_path.clone());
         let html = render_page_html(doc, &cp.page, &cp.expanded);
@@ -413,6 +492,9 @@ fn compile_site_internal(
     }
     if needs_search_js {
         reserved_files.push(("js/search.js", search::SEARCH_JS.to_string()));
+    }
+    if needs_comments_js {
+        reserved_files.push(("js/comments.js", blog::COMMENTS_JS.to_string()));
     }
     if options.include_headers_file {
         reserved_files.push(("_headers", sws_security::headers::render_headers_file()));
@@ -518,13 +600,48 @@ fn output_path_for_page(page: &Page) -> Option<String> {
     }
 }
 
+struct LocaleRenderContext<'a> {
+    active_locale: &'a str,
+    alternates: &'a [(String, String)],
+    default_route: &'a str,
+}
+
 fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::ExpandedBody) -> String {
-    let lang = doc
+    let alternates = i18n::hreflang_links_for_page(doc, page);
+    if alternates.is_empty() {
+        render_page_html_with_locale(doc, page, expanded, None)
+    } else {
+        let default_code = i18n::default_locale_code(doc);
+        let default_route = match &page.route {
+            RoutePattern::Static { path } => path.as_str(),
+            RoutePattern::Dynamic { pattern, .. } => pattern.as_str(),
+        };
+        render_page_html_with_locale(
+            doc,
+            page,
+            expanded,
+            Some(LocaleRenderContext {
+                active_locale: &default_code,
+                alternates: &alternates,
+                default_route,
+            }),
+        )
+    }
+}
+
+fn render_page_html_with_locale(
+    doc: &SiteDocument,
+    page: &Page,
+    expanded: &expand::ExpandedBody,
+    locale_ctx: Option<LocaleRenderContext<'_>>,
+) -> String {
+    let default_lang = doc
         .locale
         .split('-')
         .next()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("en");
+    let lang = locale_ctx.as_ref().map(|c| c.active_locale).unwrap_or(default_lang);
 
     let effective_title = match &doc.seo.title_template {
         Some(tmpl) if !page.is_not_found && tmpl.contains("%s") => {
@@ -759,6 +876,16 @@ fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::Expanded
         }
     }
     let _ = writeln!(out, "<link rel=\"icon\" href=\"data:,\">");
+    if let Some(ctx) = &locale_ctx {
+        for (hreflang, href) in ctx.alternates {
+            let _ = writeln!(
+                out,
+                "<link rel=\"alternate\" hreflang=\"{}\" href=\"{}\">",
+                esc_html(hreflang),
+                esc_html(href)
+            );
+        }
+    }
     for (_, face) in fonts::resolve_used_font_faces(&doc.tokens.fonts) {
         let _ = writeln!(
             out,
@@ -773,6 +900,15 @@ fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::Expanded
             out,
             "<script type=\"application/ld+json\">{}</script>",
             esc_json_ld(&ld.data)
+        );
+    }
+    if let Some(faq_items) = doc.faqs.get(&page.id)
+        && let Some(faq_ld) = jsonld::build_faq_json_ld(faq_items)
+    {
+        let _ = writeln!(
+            out,
+            "<script type=\"application/ld+json\">{}</script>",
+            esc_json_ld(&faq_ld.data)
         );
     }
 
@@ -791,10 +927,29 @@ fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::Expanded
 
     let _ = writeln!(out, "</head>");
     let _ = writeln!(out, "<body>");
+    if let Some(ctx) = &locale_ctx {
+        out.push_str(&i18n::render_locale_switcher_html(
+            doc,
+            page,
+            ctx.default_route,
+            ctx.active_locale,
+        ));
+    }
 
     // The page body was expanded once in `compile_site_internal` and shared
     // with the diagnostics pass; render it without re-expanding (issue #13).
-    out.push_str(&expand::render_expanded_html(&expanded.nodes));
+    let mut body_html = expand::render_expanded_html(&expanded.nodes);
+    if let Some(faq_items) = doc.faqs.get(&page.id)
+        && !faq_items.is_empty()
+    {
+        let faq_html = jsonld::render_faq_section_html(faq_items);
+        if let Some(main_end) = body_html.rfind("</main>") {
+            body_html.insert_str(main_end, &faq_html);
+        } else {
+            body_html.push_str(&faq_html);
+        }
+    }
+    out.push_str(&body_html);
     if !out.ends_with('\n') {
         out.push('\n');
     }
@@ -856,6 +1011,13 @@ fn render_sitemap_xml(doc: &SiteDocument) -> String {
                 RoutePattern::Dynamic { .. } => None,
             })
             .collect();
+        for page in &doc.pages {
+            if !page.is_not_found && !page.noindex {
+                for variant in page.translations.values() {
+                    r.push(variant.path.clone());
+                }
+            }
+        }
         r.extend(collections::planned_collection_routes(doc));
         if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled) {
             let ev_route = ev_cfg
@@ -883,11 +1045,31 @@ fn render_sitemap_xml(doc: &SiteDocument) -> String {
         routes.push(route);
     }
 
+    let alternates_by_route = i18n::sitemap_alternates_by_route(doc);
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-    out.push_str("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
+    if alternates_by_route.is_empty() {
+        out.push_str("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
+    } else {
+        out.push_str("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n");
+    }
     for route in routes {
         let full_url = format!("{base}{route}");
-        let _ = writeln!(out, "  <url><loc>{}</loc></url>", esc_html(&full_url));
+        let norm = normalize_sitemap_route(&route);
+        if let Some(alts) = alternates_by_route.get(&norm) {
+            let _ = writeln!(out, "  <url>");
+            let _ = writeln!(out, "    <loc>{}</loc>", esc_html(&full_url));
+            for (hreflang, href) in alts {
+                let _ = writeln!(
+                    out,
+                    "    <xhtml:link rel=\"alternate\" hreflang=\"{}\" href=\"{}\"/>",
+                    esc_html(hreflang),
+                    esc_html(href)
+                );
+            }
+            let _ = writeln!(out, "  </url>");
+        } else {
+            let _ = writeln!(out, "  <url><loc>{}</loc></url>", esc_html(&full_url));
+        }
     }
     out.push_str("</urlset>\n");
     out
@@ -972,6 +1154,7 @@ mod tests {
                 ),
                 elem("footer", BTreeMap::new(), vec![text("Footer")]),
             ],
+            translations: BTreeMap::new(),
         }
     }
 
@@ -1018,6 +1201,8 @@ mod tests {
             collections: Vec::new(),
             events: None,
             search: None,
+            locales: Vec::new(),
+            faqs: BTreeMap::new(),
             pages: vec![valid_page(
                 "home",
                 "/",
@@ -1159,6 +1344,7 @@ mod tests {
             json_ld: Vec::new(),
             scripts: Vec::new(),
             body: Vec::new(),
+            translations: BTreeMap::new(),
         });
 
         let opts = CompileOptions::default();

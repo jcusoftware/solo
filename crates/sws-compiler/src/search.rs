@@ -366,6 +366,7 @@ pub(crate) fn build_search_page(
             defer: true,
         }],
         body,
+        translations: BTreeMap::new(),
     };
 
     PlannedCollectionPage {
@@ -483,6 +484,7 @@ mod tests {
                             vec![elem("p", BTreeMap::new(), Vec::new(), vec![text("Demo")])],
                         ),
                     ],
+                    translations: BTreeMap::new(),
                 },
                 Page {
                     id: "hidden".to_string(),
@@ -516,6 +518,7 @@ mod tests {
                         ),
                         elem("footer", BTreeMap::new(), Vec::new(), vec![text("F")]),
                     ],
+                    translations: BTreeMap::new(),
                 },
             ],
             ..SiteDocument::default()
@@ -581,6 +584,7 @@ mod tests {
                     ),
                     elem("footer", BTreeMap::new(), Vec::new(), vec![text("F")]),
                 ],
+                translations: BTreeMap::new(),
             });
         }
         let err = compile_site(&doc, None, &CompileOptions::default()).unwrap_err();

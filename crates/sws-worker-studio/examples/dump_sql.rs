@@ -13,6 +13,30 @@ use serde_json::json;
 
 fn main() {
     let flag = |f: &str| std::env::args().any(|a| a == f);
+    if flag("--comments") {
+        let rows: Vec<_> = sws_worker_studio::comments::sql::ALL
+            .iter()
+            .map(|(name, sql)| json!({ "name": name, "sql": sql, "tenant": true }))
+            .collect();
+        println!("{}", serde_json::Value::Array(rows));
+        return;
+    }
+    if flag("--restore") {
+        let rows: Vec<_> = sws_worker_studio::restore::sql::ALL
+            .iter()
+            .map(|(name, sql)| json!({ "name": name, "sql": sql, "tenant": true }))
+            .collect();
+        println!("{}", serde_json::Value::Array(rows));
+        return;
+    }
+    if flag("--schedule") {
+        let rows: Vec<_> = sws_worker_studio::schedule::sql::ALL
+            .iter()
+            .map(|(name, sql)| json!({ "name": name, "sql": sql, "tenant": true }))
+            .collect();
+        println!("{}", serde_json::Value::Array(rows));
+        return;
+    }
     if flag("--auth") {
         let rows: Vec<_> = sws_worker_studio::auth_repo::ALL
             .iter()
