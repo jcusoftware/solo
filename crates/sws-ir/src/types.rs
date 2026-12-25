@@ -53,6 +53,8 @@ pub struct SiteDocument {
     pub components: BTreeMap<String, ComponentDef>,
     #[serde(default)]
     pub forms: BTreeMap<String, FormSchema>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collections: Vec<CollectionDef>,
     #[serde(default)]
     #[cfg_attr(feature = "jsonschema", schemars(extend("minItems" = 1)))]
     pub pages: Vec<Page>,
@@ -81,6 +83,7 @@ impl Default for SiteDocument {
             styles: Vec::new(),
             components: BTreeMap::new(),
             forms: BTreeMap::new(),
+            collections: Vec::new(),
             pages: Vec::new(),
             seo: SeoMeta::default(),
             media: BTreeMap::new(),
@@ -522,4 +525,116 @@ pub enum Node {
         #[serde(default)]
         body: Vec<Node>,
     },
+}
+
+const fn default_collection_page_size() -> u32 {
+    10
+}
+
+/// Supported value kinds for fields in a [`CollectionDef`] (`#104`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum CollectionFieldKind {
+    Text,
+    RichText,
+    Number,
+    Boolean,
+    Date,
+    Slug,
+    Url,
+    MediaRef,
+    StringList,
+}
+
+/// Field schema within a [`CollectionDef`] (`#104`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct CollectionFieldSchema {
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z][a-z0-9_]{0,63}$")))]
+    pub name: String,
+    #[serde(default)]
+    pub label: String,
+    pub kind: CollectionFieldKind,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_value: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// Static list and item-detail routing configuration for a [`CollectionDef`] (`#104`, `#106`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct CollectionRouting {
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^/")))]
+    pub list_path: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^/")))]
+    pub detail_pattern: String,
+    #[serde(default = "default_collection_page_size")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minimum" = 1, "maximum" = 100)))]
+    pub page_size: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_component: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail_component: Option<String>,
+}
+
+/// Single entry inside a [`CollectionDef`] (`#104`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct CollectionItem {
+    /// Stable editor identity; unique across the document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+    pub uid: Option<String>,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9]+(?:-[a-z0-9]+)*$")))]
+    pub slug: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default)]
+    pub fields: BTreeMap<String, Value>,
+}
+
+/// Schema-driven repeatable content collection (`#104`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct CollectionDef {
+    /// Stable editor identity; unique across the document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+    pub uid: Option<String>,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9]+(?:-[a-z0-9]+)*$")))]
+    pub id: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub fields: Vec<CollectionFieldSchema>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing: Option<CollectionRouting>,
+    #[serde(default)]
+    pub items: Vec<CollectionItem>,
+}
+
+/// Schema-only update payload for `Command::UpdateCollection` (`#104`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct CollectionSchemaPatch {
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9]+(?:-[a-z0-9]+)*$")))]
+    pub id: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub fields: Vec<CollectionFieldSchema>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing: Option<CollectionRouting>,
 }

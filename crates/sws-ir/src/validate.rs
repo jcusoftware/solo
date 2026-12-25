@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::types::{
-    FormFieldKind, FormSchema, MediaAsset, Node, PageOpenGraph, RedirectRule, RoutePattern,
-    SiteDocument,
+    CollectionDef, CollectionFieldKind, FormFieldKind, FormSchema, MediaAsset, Node,
+    PageOpenGraph, RedirectRule, RoutePattern, SiteDocument,
 };
 
 /// Default cardless per-asset byte limit (`#63`: 1 MiB) and site total (`50 MiB`).
@@ -25,6 +25,14 @@ pub const MAX_FORM_FIELD_CHARS: usize = 8_000;
 pub const MAX_FORM_AGGREGATE_CHARS: usize = 12_000;
 /// Maximum selectable options on a [`FormFieldKind::Select`] field (`#103`).
 pub const MAX_FORM_SELECT_OPTIONS: usize = 100;
+/// Upper bound on collections per [`SiteDocument`] (`#104`).
+pub const MAX_COLLECTIONS: usize = 64;
+/// Upper bound on schema fields per [`CollectionDef`] (`#104`).
+pub const MAX_COLLECTION_FIELDS: usize = 64;
+/// Upper bound on items per [`CollectionDef`] (`#104`).
+pub const MAX_COLLECTION_ITEMS: usize = 2_000;
+/// Upper bound on items per paginated collection list page (`#104`, `#106`).
+pub const MAX_COLLECTION_PAGE_SIZE: u32 = 100;
 
 /// Single validation error with a JSON-pointer-like path and human-readable message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -421,6 +429,29 @@ pub fn validate_ir(doc: &SiteDocument) -> Vec<IrValidationError> {
 
     for (form_key, form) in &doc.forms {
         errors.extend(validate_form_schema(form_key, form));
+    }
+
+    if doc.collections.len() > MAX_COLLECTIONS {
+        errors.push(IrValidationError::new(
+            "collections",
+            format!("collections count {} exceeds maximum ({MAX_COLLECTIONS})", doc.collections.len()),
+        ));
+    }
+    let mut seen_collection_ids = BTreeSet::new();
+    for (idx, collection) in doc.collections.iter().enumerate() {
+        let path = format!("collections[{idx}]");
+        if !is_valid_slug(&collection.id) {
+            errors.push(IrValidationError::new(
+                format!("{path}.id"),
+                "collection id must match ^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            ));
+        } else if !seen_collection_ids.insert(collection.id.as_str()) {
+            errors.push(IrValidationError::new(
+                format!("{path}.id"),
+                format!("duplicate collection id '{}'", collection.id),
+            ));
+        }
+        errors.extend(validate_collection(&path, collection, doc));
     }
 
     let allow_r2 = doc
@@ -1057,6 +1088,223 @@ pub fn validate_redirects(redirects: &[RedirectRule]) -> Vec<IrValidationError> 
                 format!("seo.redirects[{idx}].to"),
                 format!("redirect chain from '{start}' loops back to '{start}'"),
             ));
+        }
+    }
+
+    errors
+}
+
+/// Return `true` if `name` matches `^[a-z][a-z0-9_]{0,63}$`.
+#[must_use]
+pub fn is_valid_collection_field_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 64
+        && bytes[0].is_ascii_lowercase()
+        && bytes[1..]
+            .iter()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
+}
+
+fn is_valid_collection_url(url: &str) -> bool {
+    (url.starts_with('/') && !url.starts_with("//") && !url.bytes().any(|b| b <= 0x20 || b == 0x7f))
+        || is_valid_https_url(url)
+}
+
+/// Validate a single [`CollectionDef`] against schema, routing, and item field constraints (`#104`).
+#[must_use]
+pub fn validate_collection(
+    base_path: &str,
+    collection: &CollectionDef,
+    doc: &SiteDocument,
+) -> Vec<IrValidationError> {
+    let mut errors = Vec::new();
+    if collection.name.trim().is_empty() {
+        errors.push(IrValidationError::new(
+            format!("{base_path}.name"),
+            "collection name must not be empty",
+        ));
+    }
+    if collection.fields.len() > MAX_COLLECTION_FIELDS {
+        errors.push(IrValidationError::new(
+            format!("{base_path}.fields"),
+            format!(
+                "collection '{}' has {} fields (max {MAX_COLLECTION_FIELDS})",
+                collection.id,
+                collection.fields.len()
+            ),
+        ));
+    }
+
+    let mut field_map: BTreeMap<&str, CollectionFieldKind> = BTreeMap::new();
+    for (f_idx, field) in collection.fields.iter().enumerate() {
+        let f_path = format!("{base_path}.fields[{f_idx}]");
+        if !is_valid_collection_field_name(&field.name) {
+            errors.push(IrValidationError::new(
+                format!("{f_path}.name"),
+                format!(
+                    "collection field name '{}' must match ^[a-z][a-z0-9_]{{0,63}}$",
+                    field.name
+                ),
+            ));
+        } else if field_map.insert(field.name.as_str(), field.kind).is_some() {
+            errors.push(IrValidationError::new(
+                format!("{f_path}.name"),
+                format!("duplicate collection field '{}'", field.name),
+            ));
+        }
+    }
+
+    if let Some(routing) = &collection.routing {
+        let r_path = format!("{base_path}.routing");
+        let list_norm = canonical_route_key(&routing.list_path);
+        if !is_valid_static_route(&routing.list_path)
+            || list_norm == "/api"
+            || list_norm.starts_with("/api/")
+            || list_norm == "/404"
+            || list_norm == "/404.html"
+        {
+            errors.push(IrValidationError::new(
+                format!("{r_path}.list_path"),
+                format!(
+                    "collection list_path '{}' must be a safe non-/api, non-/404 static route",
+                    routing.list_path
+                ),
+            ));
+        }
+        let detail_norm = canonical_route_key(&routing.detail_pattern);
+        if !is_valid_dynamic_route(&routing.detail_pattern)
+            || !routing.detail_pattern.contains("{slug}")
+            || detail_norm == "/api"
+            || detail_norm.starts_with("/api/")
+        {
+            errors.push(IrValidationError::new(
+                format!("{r_path}.detail_pattern"),
+                format!(
+                    "collection detail_pattern '{}' must be a safe dynamic route containing {{slug}}",
+                    routing.detail_pattern
+                ),
+            ));
+        }
+        if routing.page_size == 0 || routing.page_size > MAX_COLLECTION_PAGE_SIZE {
+            errors.push(IrValidationError::new(
+                format!("{r_path}.page_size"),
+                format!("collection page_size must be between 1 and {MAX_COLLECTION_PAGE_SIZE}"),
+            ));
+        }
+        if let Some(comp) = &routing.list_component
+            && !doc.components.contains_key(comp)
+        {
+            errors.push(IrValidationError::new(
+                format!("{r_path}.list_component"),
+                format!("referenced list_component '{comp}' is not defined"),
+            ));
+        }
+        if let Some(comp) = &routing.detail_component
+            && !doc.components.contains_key(comp)
+        {
+            errors.push(IrValidationError::new(
+                format!("{r_path}.detail_component"),
+                format!("referenced detail_component '{comp}' is not defined"),
+            ));
+        }
+    }
+
+    if collection.items.len() > MAX_COLLECTION_ITEMS {
+        errors.push(IrValidationError::new(
+            format!("{base_path}.items"),
+            format!(
+                "collection '{}' has {} items (max {MAX_COLLECTION_ITEMS})",
+                collection.id,
+                collection.items.len()
+            ),
+        ));
+    }
+
+    let mut seen_item_slugs = BTreeSet::new();
+    for (i_idx, item) in collection.items.iter().enumerate() {
+        let i_path = format!("{base_path}.items[{i_idx}]");
+        if !is_valid_slug(&item.slug) {
+            errors.push(IrValidationError::new(
+                format!("{i_path}.slug"),
+                "collection item slug must match ^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            ));
+        } else if !seen_item_slugs.insert(item.slug.as_str()) {
+            errors.push(IrValidationError::new(
+                format!("{i_path}.slug"),
+                format!("duplicate item slug '{}' in collection '{}'", item.slug, collection.id),
+            ));
+        }
+        if item.title.trim().is_empty() {
+            errors.push(IrValidationError::new(
+                format!("{i_path}.title"),
+                "collection item title must not be empty",
+            ));
+        }
+
+        for field in &collection.fields {
+            if !field.required {
+                continue;
+            }
+            let val = item.fields.get(&field.name);
+            let missing = match val {
+                None | Some(serde_json::Value::Null) => true,
+                Some(serde_json::Value::String(s))
+                    if matches!(
+                        field.kind,
+                        CollectionFieldKind::Text
+                            | CollectionFieldKind::RichText
+                            | CollectionFieldKind::Date
+                            | CollectionFieldKind::Slug
+                            | CollectionFieldKind::Url
+                            | CollectionFieldKind::MediaRef
+                    ) =>
+                {
+                    s.trim().is_empty()
+                }
+                _ => false,
+            };
+            if missing {
+                errors.push(IrValidationError::new(
+                    format!("{i_path}.fields.{}", field.name),
+                    format!("required field '{}' is missing or empty", field.name),
+                ));
+            }
+        }
+
+        for (key, val) in &item.fields {
+            let val_path = format!("{i_path}.fields.{key}");
+            let Some(&kind) = field_map.get(key.as_str()) else {
+                errors.push(IrValidationError::new(
+                    val_path,
+                    format!("unknown field '{key}' not declared in collection '{}'", collection.id),
+                ));
+                continue;
+            };
+            if val.is_null() {
+                continue;
+            }
+            let valid = match kind {
+                CollectionFieldKind::Text
+                | CollectionFieldKind::RichText
+                | CollectionFieldKind::Date => val.is_string(),
+                CollectionFieldKind::Slug => val.as_str().is_some_and(is_valid_slug),
+                CollectionFieldKind::Url => val.as_str().is_some_and(is_valid_collection_url),
+                CollectionFieldKind::MediaRef => val
+                    .as_str()
+                    .is_some_and(|id| id.is_empty() || doc.media.contains_key(id)),
+                CollectionFieldKind::Number => val.as_f64().is_some_and(f64::is_finite),
+                CollectionFieldKind::Boolean => val.is_boolean(),
+                CollectionFieldKind::StringList => val
+                    .as_array()
+                    .is_some_and(|arr| arr.iter().all(|v| v.is_string())),
+            };
+            if !valid {
+                errors.push(IrValidationError::new(
+                    val_path,
+                    format!("field '{key}' value does not match declared kind {kind:?}"),
+                ));
+            }
         }
     }
 

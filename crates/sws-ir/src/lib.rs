@@ -15,16 +15,19 @@ pub mod validate;
 pub use patch::{IrError, IrPatch, apply_patch};
 pub use schema::site_document_json_schema;
 pub use types::{
-    Breakpoint, ComponentDef, ContrastPair, CropRect, DesignTokens, FocalPoint, FontTokens,
-    FormFieldKind, FormFieldOption, FormFieldSchema, FormSchema, IrStyleRule, JsonLdBlock,
-    MediaAsset, Node, Page, PageOpenGraph, PropKind, PropSpec, RedirectRule, RoutePattern,
-    ScriptRef, SeoMeta, SiteDocument,
+    Breakpoint, CollectionDef, CollectionFieldKind, CollectionFieldSchema, CollectionItem,
+    CollectionRouting, CollectionSchemaPatch, ComponentDef, ContrastPair, CropRect, DesignTokens,
+    FocalPoint, FontTokens, FormFieldKind, FormFieldOption, FormFieldSchema, FormSchema,
+    IrStyleRule, JsonLdBlock, MediaAsset, Node, Page, PageOpenGraph, PropKind, PropSpec,
+    RedirectRule, RoutePattern, ScriptRef, SeoMeta, SiteDocument,
 };
 pub use validate::{
-    IrValidationError, MAX_FORM_AGGREGATE_CHARS, MAX_FORM_BODY_BYTES, MAX_FORM_FIELDS,
+    IrValidationError, MAX_COLLECTIONS, MAX_COLLECTION_FIELDS, MAX_COLLECTION_ITEMS,
+    MAX_COLLECTION_PAGE_SIZE, MAX_FORM_AGGREGATE_CHARS, MAX_FORM_BODY_BYTES, MAX_FORM_FIELDS,
     MAX_FORM_FIELD_CHARS, MAX_FORM_SELECT_OPTIONS, MAX_REDIRECT_RULES, is_newsletter_form,
-    is_valid_dynamic_route, is_valid_form_field_name, is_valid_form_id, is_valid_hex_color,
-    is_valid_https_url, is_valid_slug, is_valid_static_route, validate_form_schema, validate_ir,
+    is_valid_collection_field_name, is_valid_dynamic_route, is_valid_form_field_name,
+    is_valid_form_id, is_valid_hex_color, is_valid_https_url, is_valid_slug,
+    is_valid_static_route, validate_collection, validate_form_schema, validate_ir,
     validate_media_asset, validate_page_open_graph, validate_redirects,
 };
 
@@ -196,6 +199,7 @@ mod tests {
             }],
             components,
             forms,
+            collections: Vec::new(),
             pages: vec![
                 Page {
                     id: "home".to_string(),

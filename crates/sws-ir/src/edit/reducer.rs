@@ -11,7 +11,7 @@ use super::ids::{
     check_editable, child_lists, child_lists_mut, for_each_node, is_valid_uid, subtree_uids,
 };
 use crate::patch::{IrError, IrPatch, apply_patch};
-use crate::types::{Node, RoutePattern, SiteDocument};
+use crate::types::{CollectionSchemaPatch, Node, RoutePattern, SiteDocument};
 use crate::validate::{
     CARDLESS_MAX_SITE_MEDIA_BYTES, R2_MAX_SITE_MEDIA_BYTES, is_valid_dynamic_route,
     is_valid_https_url, is_valid_static_route, validate_form_schema, validate_media_asset,
@@ -903,6 +903,298 @@ fn apply_command(
                 vec![format!("forms/{id}")],
             ))
         }
+        Command::InsertCollection { collection, index } => {
+            let existing = all_existing_uids(doc);
+            let Some(c_uid) = collection.uid.as_deref() else {
+                return Err(err(
+                    ErrorCode::MissingUid,
+                    "inserted collection must carry a uid",
+                ));
+            };
+            if !is_valid_uid(c_uid) {
+                return Err(err(
+                    ErrorCode::InvalidUid,
+                    format!("uid '{c_uid}' must match ^[a-z0-9][a-z0-9._-]{{0,63}}$"),
+                )
+                .with_paths(vec![c_uid.to_string()]));
+            }
+            if existing.contains(c_uid) {
+                return Err(err(
+                    ErrorCode::DuplicateUid,
+                    format!("uid '{c_uid}' is already in use"),
+                )
+                .with_paths(vec![c_uid.to_string()]));
+            }
+            let mut batch_seen = BTreeSet::new();
+            batch_seen.insert(c_uid.to_string());
+            let mut touched = vec!["collections".to_string(), format!("collection:{c_uid}")];
+            for item in &collection.items {
+                let Some(i_uid) = item.uid.as_deref() else {
+                    return Err(err(
+                        ErrorCode::MissingUid,
+                        "every inserted collection item must carry a uid",
+                    ));
+                };
+                if !is_valid_uid(i_uid) {
+                    return Err(err(
+                        ErrorCode::InvalidUid,
+                        format!("uid '{i_uid}' must match ^[a-z0-9][a-z0-9._-]{{0,63}}$"),
+                    )
+                    .with_paths(vec![i_uid.to_string()]));
+                }
+                if existing.contains(i_uid) || !batch_seen.insert(i_uid.to_string()) {
+                    return Err(err(
+                        ErrorCode::DuplicateUid,
+                        format!("uid '{i_uid}' is already in use"),
+                    )
+                    .with_paths(vec![i_uid.to_string()]));
+                }
+                touched.push(format!("collection:{c_uid}/item:{i_uid}"));
+            }
+            let at = checked_index(*index, doc.collections.len(), "collections")?;
+            doc.collections.insert(at, collection.clone());
+            Ok((
+                Command::RemoveCollection {
+                    uid: c_uid.to_string(),
+                },
+                touched,
+            ))
+        }
+        Command::UpdateCollection { uid, schema } => {
+            let Some(col) = doc
+                .collections
+                .iter_mut()
+                .find(|c| c.uid.as_deref() == Some(uid.as_str()))
+            else {
+                return Err(not_found("collection", uid));
+            };
+            let previous = CollectionSchemaPatch {
+                id: col.id.clone(),
+                name: col.name.clone(),
+                description: col.description.clone(),
+                fields: col.fields.clone(),
+                routing: col.routing.clone(),
+            };
+            col.id = schema.id.clone();
+            col.name = schema.name.clone();
+            col.description = schema.description.clone();
+            col.fields = schema.fields.clone();
+            col.routing = schema.routing.clone();
+            Ok((
+                Command::UpdateCollection {
+                    uid: uid.clone(),
+                    schema: previous,
+                },
+                vec![format!("collection:{uid}/schema")],
+            ))
+        }
+        Command::RemoveCollection { uid } => {
+            let Some(pos) = doc
+                .collections
+                .iter()
+                .position(|c| c.uid.as_deref() == Some(uid.as_str()))
+            else {
+                return Err(not_found("collection", uid));
+            };
+            let removed = doc.collections.remove(pos);
+            let mut touched = vec!["collections".to_string(), format!("collection:{uid}")];
+            for item in &removed.items {
+                if let Some(i_uid) = item.uid.as_deref() {
+                    touched.push(format!("collection:{uid}/item:{i_uid}"));
+                }
+            }
+            Ok((
+                Command::InsertCollection {
+                    collection: removed,
+                    index: Some(pos),
+                },
+                touched,
+            ))
+        }
+        Command::MoveCollection { uid, index } => {
+            let Some(pos) = doc
+                .collections
+                .iter()
+                .position(|c| c.uid.as_deref() == Some(uid.as_str()))
+            else {
+                return Err(not_found("collection", uid));
+            };
+            let col = doc.collections.remove(pos);
+            if *index > doc.collections.len() {
+                return Err(err(
+                    ErrorCode::InvalidIndex,
+                    format!(
+                        "collection index {index} out of bounds (max {})",
+                        doc.collections.len()
+                    ),
+                ));
+            }
+            doc.collections.insert(*index, col);
+            Ok((
+                Command::MoveCollection {
+                    uid: uid.clone(),
+                    index: pos,
+                },
+                vec!["collections".to_string(), format!("collection:{uid}")],
+            ))
+        }
+        Command::InsertCollectionItem {
+            collection_uid,
+            item,
+            index,
+        } => {
+            let existing = all_existing_uids(doc);
+            let Some(i_uid) = item.uid.as_deref() else {
+                return Err(err(
+                    ErrorCode::MissingUid,
+                    "inserted collection item must carry a uid",
+                ));
+            };
+            if !is_valid_uid(i_uid) {
+                return Err(err(
+                    ErrorCode::InvalidUid,
+                    format!("uid '{i_uid}' must match ^[a-z0-9][a-z0-9._-]{{0,63}}$"),
+                )
+                .with_paths(vec![i_uid.to_string()]));
+            }
+            if existing.contains(i_uid) {
+                return Err(err(
+                    ErrorCode::DuplicateUid,
+                    format!("uid '{i_uid}' is already in use"),
+                )
+                .with_paths(vec![i_uid.to_string()]));
+            }
+            let Some(col) = doc
+                .collections
+                .iter_mut()
+                .find(|c| c.uid.as_deref() == Some(collection_uid.as_str()))
+            else {
+                return Err(not_found("collection", collection_uid));
+            };
+            let at = checked_index(*index, col.items.len(), "collection items")?;
+            col.items.insert(at, item.clone());
+            Ok((
+                Command::RemoveCollectionItem {
+                    collection_uid: collection_uid.clone(),
+                    item_uid: i_uid.to_string(),
+                },
+                vec![
+                    format!("collection:{collection_uid}/items"),
+                    format!("collection:{collection_uid}/item:{i_uid}"),
+                ],
+            ))
+        }
+        Command::UpdateCollectionItem {
+            collection_uid,
+            item_uid,
+            item,
+        } => {
+            if mode == Mode::Strict && item.uid.as_deref() != Some(item_uid.as_str()) {
+                return Err(err(
+                    ErrorCode::InvalidValue,
+                    format!("updated item uid must match item_uid '{item_uid}'"),
+                )
+                .with_paths(vec![item_uid.clone()]));
+            }
+            let Some(col) = doc
+                .collections
+                .iter_mut()
+                .find(|c| c.uid.as_deref() == Some(collection_uid.as_str()))
+            else {
+                return Err(not_found("collection", collection_uid));
+            };
+            let Some(slot) = col
+                .items
+                .iter_mut()
+                .find(|it| it.uid.as_deref() == Some(item_uid.as_str()))
+            else {
+                return Err(not_found("collection item", item_uid));
+            };
+            let previous = slot.clone();
+            *slot = item.clone();
+            slot.uid = Some(item_uid.clone());
+            Ok((
+                Command::UpdateCollectionItem {
+                    collection_uid: collection_uid.clone(),
+                    item_uid: item_uid.clone(),
+                    item: previous,
+                },
+                vec![format!("collection:{collection_uid}/item:{item_uid}")],
+            ))
+        }
+        Command::RemoveCollectionItem {
+            collection_uid,
+            item_uid,
+        } => {
+            let Some(col) = doc
+                .collections
+                .iter_mut()
+                .find(|c| c.uid.as_deref() == Some(collection_uid.as_str()))
+            else {
+                return Err(not_found("collection", collection_uid));
+            };
+            let Some(pos) = col
+                .items
+                .iter()
+                .position(|it| it.uid.as_deref() == Some(item_uid.as_str()))
+            else {
+                return Err(not_found("collection item", item_uid));
+            };
+            let removed = col.items.remove(pos);
+            Ok((
+                Command::InsertCollectionItem {
+                    collection_uid: collection_uid.clone(),
+                    item: removed,
+                    index: Some(pos),
+                },
+                vec![
+                    format!("collection:{collection_uid}/items"),
+                    format!("collection:{collection_uid}/item:{item_uid}"),
+                ],
+            ))
+        }
+        Command::MoveCollectionItem {
+            collection_uid,
+            item_uid,
+            index,
+        } => {
+            let Some(col) = doc
+                .collections
+                .iter_mut()
+                .find(|c| c.uid.as_deref() == Some(collection_uid.as_str()))
+            else {
+                return Err(not_found("collection", collection_uid));
+            };
+            let Some(pos) = col
+                .items
+                .iter()
+                .position(|it| it.uid.as_deref() == Some(item_uid.as_str()))
+            else {
+                return Err(not_found("collection item", item_uid));
+            };
+            let item = col.items.remove(pos);
+            if *index > col.items.len() {
+                return Err(err(
+                    ErrorCode::InvalidIndex,
+                    format!(
+                        "collection item index {index} out of bounds (max {})",
+                        col.items.len()
+                    ),
+                ));
+            }
+            col.items.insert(*index, item);
+            Ok((
+                Command::MoveCollectionItem {
+                    collection_uid: collection_uid.clone(),
+                    item_uid: item_uid.clone(),
+                    index: pos,
+                },
+                vec![
+                    format!("collection:{collection_uid}/items"),
+                    format!("collection:{collection_uid}/item:{item_uid}"),
+                ],
+            ))
+        }
     }
 }
 
@@ -961,15 +1253,30 @@ fn page_node_fields(body: &[Node]) -> Vec<String> {
     out
 }
 
-/// Check that every node of `nodes` has a valid, intra-unique `uid` that is
-/// not already used anywhere in `doc`.
-fn check_fresh(doc: &SiteDocument, nodes: &[Node]) -> Result<(), CommandError> {
+fn all_existing_uids(doc: &SiteDocument) -> BTreeSet<String> {
     let mut existing = BTreeSet::new();
     for_each_node(doc, &mut |n, _| {
         if let Some(uid) = n.uid() {
             existing.insert(uid.to_string());
         }
     });
+    for col in &doc.collections {
+        if let Some(uid) = col.uid.as_deref() {
+            existing.insert(uid.to_string());
+        }
+        for item in &col.items {
+            if let Some(uid) = item.uid.as_deref() {
+                existing.insert(uid.to_string());
+            }
+        }
+    }
+    existing
+}
+
+/// Check that every node of `nodes` has a valid, intra-unique `uid` that is
+/// not already used anywhere in `doc`.
+fn check_fresh(doc: &SiteDocument, nodes: &[Node]) -> Result<(), CommandError> {
+    let existing = all_existing_uids(doc);
     let mut seen = BTreeSet::new();
     let mut stack: Vec<&Node> = nodes.iter().rev().collect();
     while let Some(node) = stack.pop() {

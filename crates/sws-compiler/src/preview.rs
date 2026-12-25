@@ -793,6 +793,7 @@ mod tests {
             }],
             components: BTreeMap::new(),
             forms: BTreeMap::new(),
+            collections: Vec::new(),
             pages: vec![Page {
                 id: "index".to_string(),
                 route: RoutePattern::Static {

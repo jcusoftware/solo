@@ -2464,3 +2464,198 @@ fn form_schema_commands_round_trip_and_enforce_strict_invariants() {
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::NotFound);
 }
+
+#[test]
+fn collections_create_update_move_remove_and_undo_redo_round_trip() {
+    use crate::{
+        CollectionDef, CollectionFieldKind, CollectionFieldSchema, CollectionItem,
+        CollectionRouting, CollectionSchemaPatch,
+    };
+
+    let base = upgraded();
+    let orig_canonical = canonical_json(&base);
+    let mut history = History::new(base.clone()).expect("upgraded doc");
+
+    let blog = CollectionDef {
+        uid: Some("col.blog".to_string()),
+        id: "blog".to_string(),
+        name: "Blog".to_string(),
+        description: Some("Journal entries".to_string()),
+        fields: vec![
+            CollectionFieldSchema {
+                name: "author".to_string(),
+                label: "Author".to_string(),
+                kind: CollectionFieldKind::Text,
+                required: true,
+                default_value: None,
+                description: None,
+            },
+            CollectionFieldSchema {
+                name: "published_on".to_string(),
+                label: "Published on".to_string(),
+                kind: CollectionFieldKind::Date,
+                required: false,
+                default_value: None,
+                description: None,
+            },
+        ],
+        routing: Some(CollectionRouting {
+            list_path: "/blog".to_string(),
+            detail_pattern: "/blog/{slug}".to_string(),
+            page_size: 2,
+            list_component: None,
+            detail_component: None,
+        }),
+        items: vec![CollectionItem {
+            uid: Some("col.blog.hello".to_string()),
+            slug: "hello-world".to_string(),
+            title: "Hello World".to_string(),
+            summary: Some("First post".to_string()),
+            draft: false,
+            fields: std::collections::BTreeMap::from([
+                ("author".to_string(), json!("Alex Mercer")),
+                ("published_on".to_string(), json!("2026-01-01")),
+            ]),
+        }],
+    };
+    let notes = CollectionDef {
+        uid: Some("col.notes".to_string()),
+        id: "notes".to_string(),
+        name: "Notes".to_string(),
+        description: None,
+        fields: Vec::new(),
+        routing: None,
+        items: Vec::new(),
+    };
+
+    // Insert two collections.
+    let tx1 = history
+        .apply(&CommandBatch::new(vec![
+            Command::InsertCollection {
+                collection: blog.clone(),
+                index: None,
+            },
+            Command::InsertCollection {
+                collection: notes.clone(),
+                index: Some(0),
+            },
+        ]))
+        .expect("insert collections");
+    assert!(tx1.touched.contains(&"collections".to_string()));
+    assert!(tx1.touched.contains(&"collection:col.blog".to_string()));
+    assert!(tx1.touched.contains(&"collection:col.blog/item:col.blog.hello".to_string()));
+    assert_eq!(history.document().collections[0].id, "notes");
+    assert_eq!(history.document().collections[1].id, "blog");
+
+    // Move collection.
+    history
+        .apply(&CommandBatch::new(vec![Command::MoveCollection {
+            uid: "col.blog".to_string(),
+            index: 0,
+        }]))
+        .expect("move collection");
+    assert_eq!(history.document().collections[0].id, "blog");
+
+    // Update collection schema in place.
+    history
+        .apply(&CommandBatch::new(vec![Command::UpdateCollection {
+            uid: "col.blog".to_string(),
+            schema: CollectionSchemaPatch {
+                id: "journal".to_string(),
+                name: "Journal".to_string(),
+                description: Some("Updated journal".to_string()),
+                fields: blog.fields.clone(),
+                routing: blog.routing.clone(),
+            },
+        }]))
+        .expect("update collection");
+    assert_eq!(history.document().collections[0].id, "journal");
+    assert_eq!(history.document().collections[0].items.len(), 1);
+
+    // Insert, update, move, remove collection item.
+    let second_item = CollectionItem {
+        uid: Some("col.blog.second".to_string()),
+        slug: "second-post".to_string(),
+        title: "Second Post".to_string(),
+        summary: None,
+        draft: false,
+        fields: std::collections::BTreeMap::from([("author".to_string(), json!("Sam Rivera"))]),
+    };
+    history
+        .apply(&CommandBatch::new(vec![Command::InsertCollectionItem {
+            collection_uid: "col.blog".to_string(),
+            item: second_item.clone(),
+            index: Some(0),
+        }]))
+        .expect("insert item");
+    assert_eq!(history.document().collections[0].items[0].slug, "second-post");
+
+    let mut updated_second = second_item.clone();
+    updated_second.title = "Second Post Revised".to_string();
+    history
+        .apply(&CommandBatch::new(vec![Command::UpdateCollectionItem {
+            collection_uid: "col.blog".to_string(),
+            item_uid: "col.blog.second".to_string(),
+            item: updated_second.clone(),
+        }]))
+        .expect("update item");
+    assert_eq!(
+        history.document().collections[0].items[0].title,
+        "Second Post Revised"
+    );
+
+    history
+        .apply(&CommandBatch::new(vec![Command::MoveCollectionItem {
+            collection_uid: "col.blog".to_string(),
+            item_uid: "col.blog.second".to_string(),
+            index: 1,
+        }]))
+        .expect("move item");
+    assert_eq!(history.document().collections[0].items[1].slug, "second-post");
+
+    // Lossless save + reopen round-trip.
+    let saved = checked_output(history.document()).expect("lossless output");
+    let (reopened, dropped) = parse_and_validate_lossless(&saved, EditOptions::default())
+        .expect("reopen lossless");
+    assert!(dropped.is_empty());
+    assert_eq!(reopened, *history.document());
+
+    // Remove item & collection, then undo everything back to exact initial canonical JSON.
+    history
+        .apply(&CommandBatch::new(vec![Command::RemoveCollectionItem {
+            collection_uid: "col.blog".to_string(),
+            item_uid: "col.blog.second".to_string(),
+        }]))
+        .expect("remove item");
+    history
+        .apply(&CommandBatch::new(vec![Command::RemoveCollection {
+            uid: "col.blog".to_string(),
+        }]))
+        .expect("remove collection");
+
+    while history.can_undo() {
+        history.undo().expect("undo step");
+    }
+    assert_eq!(canonical_json(history.document()), orig_canonical);
+
+    // Redo all steps and verify final state.
+    while history.can_redo() {
+        history.redo().expect("redo step");
+    }
+    assert_eq!(history.document().collections.len(), 1);
+    assert_eq!(history.document().collections[0].id, "notes");
+}
+
+#[test]
+fn legacy_document_without_collections_upgrades_byte_identically_and_omits_empty_field() {
+    let legacy = legacy_doc();
+    assert!(legacy.collections.is_empty());
+    let serialized = canonical_json(&legacy);
+    assert!(
+        !serialized.contains("\"collections\""),
+        "empty collections must be skipped on serialization for legacy compatibility"
+    );
+    let (upgraded_doc, report) = assign_stable_ids(&legacy).expect("upgrade succeeds");
+    assert!(upgraded_doc.collections.is_empty());
+    assert!(report.marker_written);
+}

@@ -836,6 +836,7 @@ mod tests {
             }],
             components: BTreeMap::new(),
             forms: BTreeMap::new(),
+            collections: Vec::new(),
             pages: vec![valid_page(
                 "home",
                 "/",
