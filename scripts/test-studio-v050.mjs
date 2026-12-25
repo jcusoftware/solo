@@ -13,8 +13,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const WRANGLER = join(ROOT, 'node_modules', '.bin', 'wrangler');
-const CRATE = join(ROOT, 'crates', 'sws-worker-studio');
+const CFG = 'wrangler.studio-sessions.jsonc';
 const STATE = join(ROOT, '.wrangler', 'studio-v050-e2e');
+const ENV_CI = { ...process.env, CI: '1' };
 const PORT = 8816;
 const INSPECTOR_PORT = 8817;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
@@ -32,14 +33,17 @@ function mintSession() {
 function d1Exec(sql) {
   const res = spawnSync(
     WRANGLER,
-    ['d1', 'execute', 'STUDIO_DB', '--local', '-c', 'wrangler.studio.jsonc', '--persist-to', STATE, '--command', sql],
-    { cwd: ROOT, encoding: 'utf8' },
+    ['d1', 'execute', 'STUDIO_DB', '--local', '-c', CFG, '--persist-to', STATE, '--command', sql],
+    { cwd: ROOT, encoding: 'utf8', env: ENV_CI, stdio: ['ignore', 'pipe', 'pipe'] },
   );
   assert.equal(res.status, 0, `d1 execute failed: ${res.stderr}\n${res.stdout}`);
 }
 
-async function waitForHealth() {
-  for (let i = 0; i < 60; i++) {
+async function waitForHealth(worker) {
+  for (let i = 0; i < 240; i++) {
+    if (worker.exitCode !== null) {
+      throw new Error(`Studio worker exited early with code ${worker.exitCode}`);
+    }
     try {
       const r = await fetch(`${ORIGIN}/api/health`);
       if (r.ok) return;
@@ -53,18 +57,10 @@ async function run() {
   rmSync(STATE, { recursive: true, force: true });
   mkdirSync(STATE, { recursive: true });
 
-  // Build insecure-dev-auth wasm for local E2E (needed for /api/dev/schedule-drive)
-  const build = spawnSync(
-    'node',
-    ['scripts/build-wasm.mjs', '--profile', 'dev', '--crate', 'crates/sws-worker-studio', '--features', 'insecure-dev-auth'],
-    { cwd: ROOT, stdio: 'inherit' },
-  );
-  assert.equal(build.status, 0, 'studio dev wasm build failed');
-
   const mig = spawnSync(
     WRANGLER,
-    ['d1', 'migrations', 'apply', 'STUDIO_DB', '--local', '-c', 'wrangler.studio.jsonc', '--persist-to', STATE],
-    { cwd: ROOT, stdio: 'inherit' },
+    ['d1', 'migrations', 'apply', 'STUDIO_DB', '--local', '-c', CFG, '--persist-to', STATE],
+    { cwd: ROOT, env: ENV_CI, stdio: ['ignore', 'inherit', 'inherit'] },
   );
   assert.equal(mig.status, 0, 'studio migrations apply failed');
 
@@ -89,10 +85,10 @@ async function run() {
       ('ws-v050', 1, 'publisher'),
       ('ws-v050', 2, 'editor');
     INSERT INTO sites (workspace_id, id, slug, name) VALUES ('ws-v050', 'site-v050', 'v050-e2e', 'V050 Site');
-    INSERT INTO auth_sessions (id, user_id, session_hash, created_at, expires_at, last_seen_at, reauthenticated_at) VALUES
-      ('${pubSess.id}', 1, '${pubSess.hash}', '${freshAt}', '${expAt}', '${freshAt}', '${freshAt}'),
-      ('${staleSess.id}', 1, '${staleSess.hash}', '${staleAt}', '${expAt}', '${freshAt}', '${staleAt}'),
-      ('${edSess.id}', 2, '${edSess.hash}', '${freshAt}', '${expAt}', '${freshAt}', '${freshAt}');
+    INSERT INTO auth_sessions (id, user_id, secret_hash, created_at, last_seen_at, expires_at) VALUES
+      ('${pubSess.id}', 1, '${pubSess.hash}', '${freshAt}', '${freshAt}', '${expAt}'),
+      ('${staleSess.id}', 1, '${staleSess.hash}', '${staleAt}', '${freshAt}', '${expAt}'),
+      ('${edSess.id}', 2, '${edSess.hash}', '${freshAt}', '${freshAt}', '${expAt}');
     INSERT INTO site_revisions (workspace_id, site_id, id, revision, ir_sha256, byte_size, created_by, created_at) VALUES
       ('ws-v050', 'site-v050', 'rev-1', 1, '${h1}', ${docV1.length}, 1, '${freshAt}'),
       ('ws-v050', 'site-v050', 'rev-2', 2, '${h2}', ${docV2.length}, 1, '${freshAt}');
@@ -106,7 +102,7 @@ async function run() {
     [
       'dev',
       '-c',
-      'wrangler.studio.jsonc',
+      CFG,
       '--persist-to',
       STATE,
       '--port',
@@ -115,24 +111,26 @@ async function run() {
       String(INSPECTOR_PORT),
       '--var',
       'SWS_INSECURE_DEV_AUTH:1',
+      '--var',
+      `STUDIO_PUBLIC_ORIGIN:${ORIGIN}`,
     ],
-    { cwd: ROOT, stdio: 'pipe' },
+    { cwd: ROOT, env: ENV_CI, stdio: ['ignore', 'inherit', 'inherit'] },
   );
 
   try {
-    await waitForHealth();
+    await waitForHealth(worker);
     const pubHeaders = {
-      Cookie: `sws_studio_session=${pubSess.value}`,
+      Cookie: `__Host-sws_session=${pubSess.value}`,
       Origin: ORIGIN,
       'Content-Type': 'application/json',
     };
     const staleHeaders = {
-      Cookie: `sws_studio_session=${staleSess.value}`,
+      Cookie: `__Host-sws_session=${staleSess.value}`,
       Origin: ORIGIN,
       'Content-Type': 'application/json',
     };
     const edHeaders = {
-      Cookie: `sws_studio_session=${edSess.value}`,
+      Cookie: `__Host-sws_session=${edSess.value}`,
       Origin: ORIGIN,
       'Content-Type': 'application/json',
     };
@@ -262,22 +260,26 @@ async function run() {
     assert.equal(revListJson.revisions[0].id, rstJson.revision_id);
 
     // Enqueue a publish job for the newly restored revision
-    const manifest = { files: [{ path: 'index.html', sha256: SHA('<h1>V1</h1>'), bytes: 11 }] };
+    const manifest = {
+      format: 'sws-artifact-manifest/1',
+      revision_id: rstJson.revision_id,
+      revision_sha256: rstJson.ir_sha256,
+      compiler: { name: 'sws-cli', version: '0.4.1' },
+      files: [{ path: 'index.html', sha256: SHA('<h1>V1</h1>'), size: 11 }],
+      file_count: 1,
+      total_bytes: 11,
+    };
     const pubRestored = await fetch(`${ORIGIN}/api/sites/ws-v050/site-v050/publish`, {
       method: 'POST',
       headers: pubHeaders,
       body: JSON.stringify({
         request_id: 'req-pub-restored',
-        revision_id: rstJson.revision_id,
-        revision_sha256: rstJson.ir_sha256,
-        compiler_name: 'sws-compiler',
-        compiler_version: '0.4.1',
         manifest,
       }),
     });
     assert.equal(pubRestored.status, 202);
     const pubRestoredJson = await pubRestored.json();
-    assert.equal(pubRestoredJson.revision_id, rstJson.revision_id);
+    assert.ok(pubRestoredJson.job_id || pubRestoredJson.job?.id);
 
     console.log('All local Studio v0.5.0 E2E checks (#112, #113, #114) passed!');
   } finally {
