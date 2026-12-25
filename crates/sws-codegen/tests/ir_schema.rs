@@ -458,6 +458,55 @@ fn added_by_generated() -> Vec<String> {
         "/$defs/RedirectRule/required=[\"from\",\"to\"]".to_string(),
         "/$defs/RedirectRule/type=\"object\"".to_string(),
         "/$defs/SeoMeta/properties/redirects/type=\"array\"".to_string(),
+        "/properties/collections/type=\"array\"".to_string(),
+        "/$defs/CollectionDef/additionalProperties=false".to_string(),
+        "/$defs/CollectionDef/properties/description/type=[\"null\",\"string\"]".to_string(),
+        "/$defs/CollectionDef/properties/fields/type=\"array\"".to_string(),
+        "/$defs/CollectionDef/properties/id/pattern=\"^[a-z0-9]+(?:-[a-z0-9]+)*$\"".to_string(),
+        "/$defs/CollectionDef/properties/id/type=\"string\"".to_string(),
+        "/$defs/CollectionDef/properties/items/type=\"array\"".to_string(),
+        "/$defs/CollectionDef/properties/name/minLength=1".to_string(),
+        "/$defs/CollectionDef/properties/name/type=\"string\"".to_string(),
+        "/$defs/CollectionDef/properties/routing/anyOf/1/type=\"null\"".to_string(),
+        "/$defs/CollectionDef/properties/routing/anyOf[2 branches]".to_string(),
+        "/$defs/CollectionDef/properties/uid/pattern=\"^[a-z0-9][a-z0-9._-]{0,63}$\"".to_string(),
+        "/$defs/CollectionDef/properties/uid/type=[\"null\",\"string\"]".to_string(),
+        "/$defs/CollectionDef/required=[\"id\",\"name\"]".to_string(),
+        "/$defs/CollectionDef/type=\"object\"".to_string(),
+        "/$defs/CollectionFieldKind/enum=[\"boolean\",\"date\",\"media_ref\",\"number\",\"rich_text\",\"slug\",\"string_list\",\"text\",\"url\"]".to_string(),
+        "/$defs/CollectionFieldKind/type=\"string\"".to_string(),
+        "/$defs/CollectionFieldSchema/additionalProperties=false".to_string(),
+        "/$defs/CollectionFieldSchema/properties/description/type=[\"null\",\"string\"]".to_string(),
+        "/$defs/CollectionFieldSchema/properties/label/type=\"string\"".to_string(),
+        "/$defs/CollectionFieldSchema/properties/name/pattern=\"^[a-z][a-z0-9_]{0,63}$\"".to_string(),
+        "/$defs/CollectionFieldSchema/properties/name/type=\"string\"".to_string(),
+        "/$defs/CollectionFieldSchema/properties/required/type=\"boolean\"".to_string(),
+        "/$defs/CollectionFieldSchema/required=[\"kind\",\"name\"]".to_string(),
+        "/$defs/CollectionFieldSchema/type=\"object\"".to_string(),
+        "/$defs/CollectionItem/additionalProperties=false".to_string(),
+        "/$defs/CollectionItem/properties/draft/type=\"boolean\"".to_string(),
+        "/$defs/CollectionItem/properties/fields/type=\"object\"".to_string(),
+        "/$defs/CollectionItem/properties/slug/pattern=\"^[a-z0-9]+(?:-[a-z0-9]+)*$\"".to_string(),
+        "/$defs/CollectionItem/properties/slug/type=\"string\"".to_string(),
+        "/$defs/CollectionItem/properties/summary/type=[\"null\",\"string\"]".to_string(),
+        "/$defs/CollectionItem/properties/title/minLength=1".to_string(),
+        "/$defs/CollectionItem/properties/title/type=\"string\"".to_string(),
+        "/$defs/CollectionItem/properties/uid/pattern=\"^[a-z0-9][a-z0-9._-]{0,63}$\"".to_string(),
+        "/$defs/CollectionItem/properties/uid/type=[\"null\",\"string\"]".to_string(),
+        "/$defs/CollectionItem/required=[\"slug\",\"title\"]".to_string(),
+        "/$defs/CollectionItem/type=\"object\"".to_string(),
+        "/$defs/CollectionRouting/additionalProperties=false".to_string(),
+        "/$defs/CollectionRouting/properties/detail_component/type=[\"null\",\"string\"]".to_string(),
+        "/$defs/CollectionRouting/properties/detail_pattern/pattern=\"^/\"".to_string(),
+        "/$defs/CollectionRouting/properties/detail_pattern/type=\"string\"".to_string(),
+        "/$defs/CollectionRouting/properties/list_component/type=[\"null\",\"string\"]".to_string(),
+        "/$defs/CollectionRouting/properties/list_path/pattern=\"^/\"".to_string(),
+        "/$defs/CollectionRouting/properties/list_path/type=\"string\"".to_string(),
+        "/$defs/CollectionRouting/properties/page_size/maximum=100".to_string(),
+        "/$defs/CollectionRouting/properties/page_size/minimum=1".to_string(),
+        "/$defs/CollectionRouting/properties/page_size/type=\"integer\"".to_string(),
+        "/$defs/CollectionRouting/required=[\"detail_pattern\",\"list_path\"]".to_string(),
+        "/$defs/CollectionRouting/type=\"object\"".to_string(),
     ];
     for i in 0..6 {
         let node = format!("/$defs/Node/oneOf/{i}/properties");
@@ -563,4 +612,86 @@ fn legacy_annotations_are_preserved() {
     for (ptr, text) in found {
         assert_eq!(new.pointer(&ptr), Some(&text), "annotation {ptr} changed");
     }
+}
+
+#[test]
+fn collections_schema_validates_valid_documents_and_rejects_invalid_fixtures() {
+    let schema = generated();
+    let mut doc = rich_base();
+    doc["collections"] = json!([
+        {
+            "uid": "col.blog",
+            "id": "blog",
+            "name": "Blog",
+            "description": "Journal posts",
+            "fields": [
+                { "name": "author", "label": "Author", "kind": "text", "required": true },
+                { "name": "tags", "label": "Tags", "kind": "string_list", "required": false }
+            ],
+            "routing": {
+                "list_path": "/blog",
+                "detail_pattern": "/blog/{slug}",
+                "page_size": 10
+            },
+            "items": [
+                {
+                    "uid": "col.blog.hello",
+                    "slug": "hello-world",
+                    "title": "Hello World",
+                    "summary": "Intro post",
+                    "draft": false,
+                    "fields": {
+                        "author": "Alex Mercer",
+                        "tags": ["news"]
+                    }
+                }
+            ]
+        }
+    ]);
+    assert!(ok(&schema, &doc), "valid collection document must pass");
+
+    // Invalid collection fixtures must be rejected:
+    let mut bad_id = doc.clone();
+    bad_id["collections"][0]["id"] = json!("Invalid_Slug");
+    assert!(!ok(&schema, &bad_id), "invalid collection id rejected");
+
+    let mut empty_name = doc.clone();
+    empty_name["collections"][0]["name"] = json!("");
+    assert!(!ok(&schema, &empty_name), "empty collection name rejected");
+
+    let mut bad_field_name = doc.clone();
+    bad_field_name["collections"][0]["fields"][0]["name"] = json!("Bad-Field");
+    assert!(!ok(&schema, &bad_field_name), "invalid field name rejected");
+
+    let mut bad_field_kind = doc.clone();
+    bad_field_kind["collections"][0]["fields"][0]["kind"] = json!("unknown_kind");
+    assert!(!ok(&schema, &bad_field_kind), "unknown field kind rejected");
+
+    let mut bad_page_size = doc.clone();
+    bad_page_size["collections"][0]["routing"]["page_size"] = json!(0);
+    assert!(!ok(&schema, &bad_page_size), "page_size 0 rejected");
+
+    let mut over_page_size = doc.clone();
+    over_page_size["collections"][0]["routing"]["page_size"] = json!(101);
+    assert!(!ok(&schema, &over_page_size), "page_size 101 rejected");
+
+    let mut bad_list_path = doc.clone();
+    bad_list_path["collections"][0]["routing"]["list_path"] = json!("blog");
+    assert!(!ok(&schema, &bad_list_path), "list_path without / rejected");
+
+    let mut bad_item_slug = doc.clone();
+    bad_item_slug["collections"][0]["items"][0]["slug"] = json!("Bad Slug");
+    assert!(!ok(&schema, &bad_item_slug), "invalid item slug rejected");
+
+    let mut empty_item_title = doc.clone();
+    empty_item_title["collections"][0]["items"][0]["title"] = json!("");
+    assert!(!ok(&schema, &empty_item_title), "empty item title rejected");
+
+    let mut bad_col_uid = doc.clone();
+    bad_col_uid["collections"][0]["uid"] = json!("Bad Uid");
+    assert!(!ok(&schema, &bad_col_uid), "invalid collection uid rejected");
+
+    let mut bad_item_uid = doc.clone();
+    bad_item_uid["collections"][0]["items"][0]["uid"] = json!("-bad");
+    assert!(!ok(&schema, &bad_item_uid), "invalid item uid rejected");
 }

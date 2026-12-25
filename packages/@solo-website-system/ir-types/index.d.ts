@@ -24,6 +24,76 @@ export interface Breakpoint {
 }
 
 /**
+ * Schema-driven repeatable content collection (`#104`).
+ */
+export interface CollectionDef {
+  description?: string | null;
+  fields?: CollectionFieldSchema[];
+  id: string;
+  items?: CollectionItem[];
+  name: string;
+  routing?: CollectionRouting | null;
+  /**
+   * Stable editor identity; unique across the document.
+   */
+  uid?: string | null;
+}
+
+/**
+ * Supported value kinds for fields in a [`CollectionDef`] (`#104`).
+ */
+export type CollectionFieldKind = "text" | "rich_text" | "number" | "boolean" | "date" | "slug" | "url" | "media_ref" | "string_list";
+
+/**
+ * Field schema within a [`CollectionDef`] (`#104`).
+ */
+export interface CollectionFieldSchema {
+  default_value?: unknown;
+  description?: string | null;
+  kind: CollectionFieldKind;
+  label?: string;
+  name: string;
+  required?: boolean;
+}
+
+/**
+ * Single entry inside a [`CollectionDef`] (`#104`).
+ */
+export interface CollectionItem {
+  draft?: boolean;
+  fields?: Record<string, unknown>;
+  slug: string;
+  summary?: string | null;
+  title: string;
+  /**
+   * Stable editor identity; unique across the document.
+   */
+  uid?: string | null;
+}
+
+/**
+ * Static list and item-detail routing configuration for a [`CollectionDef`] (`#104`, `#106`).
+ */
+export interface CollectionRouting {
+  detail_component?: string | null;
+  detail_pattern: string;
+  list_component?: string | null;
+  list_path: string;
+  page_size?: number;
+}
+
+/**
+ * Schema-only update payload for `Command::UpdateCollection` (`#104`).
+ */
+export interface CollectionSchemaPatch {
+  description?: string | null;
+  fields?: CollectionFieldSchema[];
+  id: string;
+  name: string;
+  routing?: CollectionRouting | null;
+}
+
+/**
  * One editor command. Nodes are addressed by `uid`, never by array index.
  */
 export type Command =
@@ -171,6 +241,48 @@ export type Command =
   | {
     id: string;
     op: "remove_form_schema";
+  }
+  | {
+    collection: CollectionDef;
+    index?: number | null;
+    op: "insert_collection";
+  }
+  | {
+    op: "update_collection";
+    schema: CollectionSchemaPatch;
+    uid: string;
+  }
+  | {
+    op: "remove_collection";
+    uid: string;
+  }
+  | {
+    index: number;
+    op: "move_collection";
+    uid: string;
+  }
+  | {
+    collection_uid: string;
+    index?: number | null;
+    item: CollectionItem;
+    op: "insert_collection_item";
+  }
+  | {
+    collection_uid: string;
+    item: CollectionItem;
+    item_uid: string;
+    op: "update_collection_item";
+  }
+  | {
+    collection_uid: string;
+    item_uid: string;
+    op: "remove_collection_item";
+  }
+  | {
+    collection_uid: string;
+    index: number;
+    item_uid: string;
+    op: "move_collection_item";
   };
 
 /**
@@ -580,6 +692,7 @@ export interface SeoMeta {
 export interface SiteDocument {
   base_url: string;
   breakpoints?: Breakpoint[];
+  collections?: CollectionDef[];
   components?: Record<string, ComponentDef>;
   data?: Record<string, unknown>;
   forms?: Record<string, FormSchema>;

@@ -1,4 +1,5 @@
 import type {
+  CollectionDef,
   Command,
   CommandBatch,
   ContainerRef,
@@ -171,6 +172,10 @@ export interface FormsProjection {
   max_fields: number;
   max_body_bytes: number;
   max_field_chars: number;
+}
+
+export interface CollectionsProjection {
+  collections: CollectionDef[];
 }
 
 export interface TokensProjection {
@@ -356,6 +361,7 @@ export interface WasmEditingSessionHandle {
   get_media?(): string;
   get_seo?(): string;
   get_forms?(): string;
+  get_collections?(): string;
   get_starters?(): string;
   get_starter_ir?(id: string): string;
   get_diagnostics(): string;
@@ -538,6 +544,7 @@ export declare class StudioEngine {
   getMedia(): MediaProjection;
   getSeo(): SeoProjection;
   getForms(): FormsProjection;
+  getCollections(): CollectionsProjection;
   listStarters(): StarterMeta[];
   getStarterIr(id: string): string;
   getDiagnostics(): DiagnosticsProjection;

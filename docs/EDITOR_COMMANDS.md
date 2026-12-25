@@ -67,6 +67,18 @@ The same checks run after every batch, so a batch can never produce a document t
 | `set_attr` | `uid`, `attr`, `value?` (none removes) | `set_attr` (previous) |
 | `set_text` | `uid` of a `text` node, `value` | `set_text` (previous) |
 | `set_tag` / `set_classes` / `set_style_refs` | `uid` of an element, value | same op with previous value |
+| `insert_collection` / `remove_collection` | `collection`, `index?` / `uid` | `remove_collection` / `insert_collection` with index |
+| `update_collection` | `uid`, `schema` (`CollectionSchemaPatch`, preserves `items`) | `update_collection` with previous schema |
+| `move_collection` | `uid`, `index` | `move_collection` to old index |
+| `insert_collection_item` / `remove_collection_item` | `collection_uid`, `item`, `index?` / `collection_uid`, `item_uid` | `remove_collection_item` / `insert_collection_item` with index |
+| `update_collection_item` | `collection_uid`, `item_uid`, `item` | `update_collection_item` with previous item |
+| `move_collection_item` | `collection_uid`, `item_uid`, `index` | `move_collection_item` to old index |
+
+### Collection IR compatibility policy (`#104`)
+
+- `SiteDocument.collections` is optional (`#[serde(default, skip_serializing_if = "Vec::is_empty")]`) and `schema_version` remains `1`.
+- Legacy IR documents without `"collections"` parse, validate, build, and re-serialize without writing or adding an empty `"collections": []` key.
+- `CollectionDef.uid` and `CollectionItem.uid` share the document-wide `uid` namespace (`^[a-z0-9][a-z0-9._-]{0,63}$`) and are assigned deterministically by `assign_stable_ids` (`collection.{id}` and `collection.{id}.{slug}`) when collections exist.
 
 Only `set_site_meta`, `set_color_token`, `set_font_token`, `set_data_value` and `upsert_style_rule` go through `apply_patch` (for its validation); page, node, attr, text, tag, class, style-ref, `clear_font_token`, `remove_*` and `insert_*` commands are implemented in the reducer. Legacy `IrPatch` ops and the MCP tools behave as before on documents **without** the `sws.ir` marker (moving MCP onto the reducer is issue #68). On a **marked** document the legacy node-level ops that add or destroy nodes (`set_node_text`, `insert_child_node`, `remove_node`, and `upsert_page` with nodes that lack a `uid`, or whose `uid`s are invalid or collide with another node in the document) are refused, leaving the document unchanged, with an error telling the caller to use an edit command batch, because they would drop child `uid`s or add nodes without one and leave a document the editor refuses (`missing_uid`); `set_node_attr`, `set_site_meta`, tokens, data, styles, `remove_page` and `upsert_page` with fully identified nodes keep working. A page-rename command is intentionally not provided.
 

@@ -207,6 +207,73 @@ try {
   assert.notEqual(wasmFiles['styles.css'], baseFiles['styles.css'], 'token change did not change styles.css');
   assert.ok(!wasmFiles['index.html'].includes(section.uid), 'uid leaked into HTML');
 
+  // 8b. Collections round-trip + byte-identical native vs Wasm list/detail compilation (#104, #106).
+  const colBatch = batchOf([
+    {
+      op: 'insert_collection',
+      collection: {
+        uid: 'col.journal',
+        id: 'journal',
+        name: 'Journal',
+        description: 'Seasonal kitchen notes',
+        fields: [{ name: 'author', label: 'Author', kind: 'text', required: true }],
+        routing: { list_path: '/journal', detail_pattern: '/journal/{slug}', page_size: 2 },
+        items: [
+          {
+            uid: 'col.journal.1',
+            slug: 'spring-menu',
+            title: 'Spring Menu Notes',
+            summary: 'Fresh seasonal ingredients',
+            draft: false,
+            fields: { author: 'Alex Mercer' },
+          },
+          {
+            uid: 'col.journal.2',
+            slug: 'hearth-bread',
+            title: 'Hearth Bread Process',
+            summary: 'Fermentation schedule',
+            draft: false,
+            fields: { author: 'Sam Rivera' },
+          },
+          {
+            uid: 'col.journal.3',
+            slug: 'cellar-notes',
+            title: 'Cellar Notes',
+            summary: 'Autumn pairings',
+            draft: false,
+            fields: { author: 'Jordan Lee' },
+          },
+        ],
+      },
+    },
+  ]);
+  const nc = nativeApply('saved.json', colBatch, 'col.json', 'col-tx.json');
+  const wc = wasmApply(saved, colBatch);
+  assert.equal(wc.doc, nc.doc, 'collection edit differs native vs Wasm');
+  const wcUndo = wasmUndo(wc.doc, wc.tx);
+  assert.equal(wcUndo.document, saved, 'Wasm collection undo is not exact');
+  cli('build', file('col.json'), file('out-col-native'));
+  const colNativeFiles = {};
+  (function walk(dir, prefix) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(path.join(dir, entry.name), rel);
+      else colNativeFiles[rel] = fs.readFileSync(path.join(dir, entry.name));
+    }
+  })(file('out-col-native'), '');
+  const colWasmFiles = JSON.parse(wasm.compile_site(wc.doc)).files;
+  assert.deepEqual(Object.keys(colWasmFiles).sort(), Object.keys(colNativeFiles).sort(), 'collection file sets differ');
+  for (const name of Object.keys(colNativeFiles)) {
+    assert.ok(
+      colNativeFiles[name].equals(Buffer.from(colWasmFiles[name], 'utf8')),
+      `native and Wasm collection output differ for ${name}`,
+    );
+  }
+  assert.ok(colWasmFiles['journal/index.html'], 'collection list page 1 missing');
+  assert.ok(colWasmFiles['journal/page/2/index.html'], 'collection list page 2 missing');
+  assert.ok(colWasmFiles['journal/spring-menu/index.html'], 'collection detail page missing');
+  step('collections round-trip + native == wasm list/detail output');
+
   // 9. Read-only guarantee: the source manifest was never written.
   assert.equal(sha(fs.readFileSync(venue)), venueHash, 'venue.json was modified');
   console.log('gate: editing gate PASSED');

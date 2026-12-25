@@ -939,3 +939,176 @@ fn undo_restores_an_empty_font_stack_and_refuses_a_forged_transaction() {
     assert!(String::from_utf8_lossy(&failed.stderr).contains("invalid_value"));
     assert!(!nowhere.exists());
 }
+
+#[test]
+fn collection_edit_undo_redo_save_reopen_and_build_gate() {
+    let dir = TempDir::new("collection-gate");
+    let fixtures = legacy_fixtures(dir.path());
+    let base = dir.path().join("base.json");
+    ok(&solo(&[Path::new("edit"), Path::new("upgrade"), &fixtures[0], Path::new("--out"), &base]));
+
+    let batch_path = dir.path().join("col-batch.json");
+    let batch = json!({
+        "version": 1,
+        "commands": [
+            {
+                "op": "insert_collection",
+                "collection": {
+                    "uid": "col.journal",
+                    "id": "journal",
+                    "name": "Journal",
+                    "description": "Seasonal kitchen notes",
+                    "fields": [
+                        { "name": "author", "label": "Author", "kind": "text", "required": true }
+                    ],
+                    "routing": {
+                        "list_path": "/journal",
+                        "detail_pattern": "/journal/{slug}",
+                        "page_size": 2
+                    },
+                    "items": [
+                        {
+                            "uid": "col.journal.1",
+                            "slug": "spring-menu",
+                            "title": "Spring Menu Notes",
+                            "summary": "Fresh seasonal ingredients",
+                            "draft": false,
+                            "fields": { "author": "Alex Mercer" }
+                        },
+                        {
+                            "uid": "col.journal.2",
+                            "slug": "hearth-bread",
+                            "title": "Hearth Bread Process",
+                            "summary": "Fermentation schedule",
+                            "draft": false,
+                            "fields": { "author": "Sam Rivera" }
+                        }
+                    ]
+                }
+            },
+            {
+                "op": "insert_collection_item",
+                "collection_uid": "col.journal",
+                "item": {
+                    "uid": "col.journal.3",
+                    "slug": "cellar-notes",
+                    "title": "Cellar Notes",
+                    "summary": "Autumn pairings",
+                    "draft": false,
+                    "fields": { "author": "Jordan Lee" }
+                }
+            },
+            {
+                "op": "move_collection_item",
+                "collection_uid": "col.journal",
+                "item_uid": "col.journal.3",
+                "index": 0
+            }
+        ]
+    });
+    fs::write(&batch_path, batch.to_string()).unwrap();
+
+    let edited = dir.path().join("edited.json");
+    let tx = dir.path().join("tx.json");
+    ok(&solo(&[
+        Path::new("edit"),
+        Path::new("apply"),
+        &base,
+        &batch_path,
+        Path::new("--out"),
+        &edited,
+        Path::new("--transaction"),
+        &tx,
+    ]));
+
+    let reopened = dir.path().join("reopened.json");
+    ok(&solo(&[Path::new("edit"), Path::new("upgrade"), &edited, Path::new("--out"), &reopened]));
+    assert_eq!(fs::read(&edited).unwrap(), fs::read(&reopened).unwrap());
+
+    ok(&solo(&[Path::new("check"), &edited]));
+    let out_dir = dir.path().join("out");
+    ok(&solo(&[Path::new("build"), &edited, &out_dir]));
+    let built = file_map(&out_dir);
+    assert!(built.contains_key("journal/index.html"));
+    assert!(built.contains_key("journal/page/2/index.html"));
+    assert!(built.contains_key("journal/cellar-notes/index.html"));
+    let page1 = String::from_utf8_lossy(&built["journal/index.html"]);
+    assert!(page1.contains("Cellar Notes"));
+    assert!(page1.contains("href=\"/journal/page/2\""));
+
+    let restored = dir.path().join("restored.json");
+    ok(&solo(&[
+        Path::new("edit"),
+        Path::new("undo"),
+        &edited,
+        &tx,
+        Path::new("--out"),
+        &restored,
+    ]));
+    assert_eq!(fs::read(&restored).unwrap(), fs::read(&base).unwrap());
+}
+
+#[test]
+fn mcp_apply_command_batch_handles_collections() {
+    let dir = TempDir::new("mcp-collections");
+    let fixtures = legacy_fixtures(dir.path());
+    let base = dir.path().join("base.json");
+    ok(&solo(&[Path::new("edit"), Path::new("upgrade"), &fixtures[0], Path::new("--out"), &base]));
+    let ir_json = fs::read_to_string(&base).unwrap();
+    let batch = json!({
+        "version": 1,
+        "commands": [
+            {
+                "op": "insert_collection",
+                "collection": {
+                    "uid": "col.notes",
+                    "id": "notes",
+                    "name": "Notes",
+                    "fields": [],
+                    "routing": {
+                        "list_path": "/notes",
+                        "detail_pattern": "/notes/{slug}",
+                        "page_size": 5
+                    },
+                    "items": [
+                        {
+                            "uid": "col.notes.1",
+                            "slug": "first-note",
+                            "title": "First Note",
+                            "draft": false,
+                            "fields": {}
+                        }
+                    ]
+                }
+            }
+        ]
+    });
+    let req = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "apply_command_batch",
+            "arguments": {
+                "ir_json": ir_json,
+                "batch_json": batch
+            }
+        }
+    });
+    let mut child = Command::new(env!("CARGO_BIN_EXE_solo"))
+        .args(["mcp", "--root", p(dir.path())])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn mcp");
+    {
+        use std::io::Write;
+        let mut stdin = child.stdin.take().expect("stdin");
+        writeln!(stdin, "{req}").expect("write");
+    }
+    let out = child.wait_with_output().expect("mcp wait");
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("col.notes"), "expected collection in MCP output: {stdout}");
+}

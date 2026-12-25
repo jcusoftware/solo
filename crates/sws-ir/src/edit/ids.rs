@@ -180,24 +180,33 @@ fn capped(mut paths: Vec<String>) -> Vec<String> {
     paths
 }
 
-/// Verify every node carries a valid `uid` and that all are unique across the
-/// whole document. Pure uid check (does not need the marker).
+/// Verify every node, collection, and collection item carries a valid `uid`
+/// and that all are unique across the whole document. Pure uid check (does not
+/// need the marker).
 pub fn check_uids(doc: &SiteDocument) -> Result<(), CommandError> {
     let mut missing = Vec::new();
     let mut invalid = Vec::new();
     let mut duplicate = Vec::new();
-    let mut seen: BTreeMap<&str, String> = BTreeMap::new();
-    for_each_node(doc, &mut |node, path| match node.uid() {
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    let mut record = |uid_opt: Option<&str>, path: &str| match uid_opt {
         None => missing.push(path.to_string()),
         Some(uid) if !is_valid_uid(uid) => invalid.push(format!("{path} ({uid})")),
         Some(uid) => {
             if let Some(first) = seen.get(uid) {
                 duplicate.push(format!("{uid}: {first} and {path}"));
             } else {
-                seen.insert(uid, path.to_string());
+                seen.insert(uid.to_string(), path.to_string());
             }
         }
-    });
+    };
+    for_each_node(doc, &mut |node, path| record(node.uid(), path));
+    for (c_idx, col) in doc.collections.iter().enumerate() {
+        let c_path = format!("collections[{c_idx}]");
+        record(col.uid.as_deref(), &c_path);
+        for (i_idx, item) in col.items.iter().enumerate() {
+            record(item.uid.as_deref(), &format!("{c_path}.items[{i_idx}]"));
+        }
+    }
     if !missing.is_empty() {
         return Err(CommandError::new(
             ErrorCode::MissingUid,
@@ -340,6 +349,17 @@ pub fn next_id(doc: &SiteDocument, prefix: &str) -> String {
     used.extend(doc.styles.iter().map(|r| r.id.as_str()));
     used.extend(doc.breakpoints.iter().map(|b| b.id.as_str()));
     used.extend(doc.components.keys().map(String::as_str));
+    for col in &doc.collections {
+        used.insert(col.id.as_str());
+        if let Some(uid) = col.uid.as_deref() {
+            used.insert(uid);
+        }
+        for item in &col.items {
+            if let Some(uid) = item.uid.as_deref() {
+                used.insert(uid);
+            }
+        }
+    }
     (1usize..)
         .map(|n| format!("{prefix}-{n}"))
         .find(|candidate| !used.contains(candidate.as_str()))
@@ -520,6 +540,20 @@ pub fn assign_stable_ids(
             taken.insert(uid.to_string());
         }
     });
+    for col in &doc.collections {
+        if let Some(uid) = col.uid.as_deref()
+            && is_valid_uid(uid)
+        {
+            taken.insert(uid.to_string());
+        }
+        for item in &col.items {
+            if let Some(uid) = item.uid.as_deref()
+                && is_valid_uid(uid)
+            {
+                taken.insert(uid.to_string());
+            }
+        }
+    }
     let mut assigner = Assigner {
         taken,
         kept_seen: BTreeSet::new(),
@@ -542,6 +576,62 @@ pub fn assign_stable_ids(
             &format!("components.{name}.template"),
             &scope,
         );
+    }
+    for (c_idx, col) in out.collections.iter_mut().enumerate() {
+        let c_path = format!("collections[{c_idx}]");
+        let c_slug = match slugify(&col.id) {
+            s if s.is_empty() => "collection".to_string(),
+            s => trim_uid(s, 24),
+        };
+        let c_reason = match col.uid.as_deref() {
+            Some(uid) if is_valid_uid(uid) => {
+                if assigner.kept_seen.insert(uid.to_string()) {
+                    assigner.kept += 1;
+                    None
+                } else {
+                    Some("duplicate_uid")
+                }
+            }
+            Some(_) => Some("invalid_uid"),
+            None => Some("new"),
+        };
+        if let Some(reason) = c_reason {
+            let uid = assigner.fresh(&format!("collection.{c_slug}"));
+            col.uid = Some(uid.clone());
+            assigner.assigned.push(AssignedId {
+                uid,
+                path: c_path.clone(),
+                reason: reason.to_string(),
+            });
+        }
+        for (i_idx, item) in col.items.iter_mut().enumerate() {
+            let i_path = format!("{c_path}.items[{i_idx}]");
+            let i_slug = match slugify(&item.slug) {
+                s if s.is_empty() => "item".to_string(),
+                s => trim_uid(s, 24),
+            };
+            let i_reason = match item.uid.as_deref() {
+                Some(uid) if is_valid_uid(uid) => {
+                    if assigner.kept_seen.insert(uid.to_string()) {
+                        assigner.kept += 1;
+                        None
+                    } else {
+                        Some("duplicate_uid")
+                    }
+                }
+                Some(_) => Some("invalid_uid"),
+                None => Some("new"),
+            };
+            if let Some(reason) = i_reason {
+                let uid = assigner.fresh(&format!("collection.{c_slug}.{i_slug}"));
+                item.uid = Some(uid.clone());
+                assigner.assigned.push(AssignedId {
+                    uid,
+                    path: i_path,
+                    reason: reason.to_string(),
+                });
+            }
+        }
     }
 
     let marker_written = match out

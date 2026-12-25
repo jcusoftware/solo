@@ -202,6 +202,7 @@ pub(crate) fn convert_site(
         styles: default_import_styles(),
         components: BTreeMap::new(),
         forms: BTreeMap::new(),
+        collections: Vec::new(),
         pages,
         seo: SeoMeta {
             title_template: None,

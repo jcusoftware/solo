@@ -250,6 +250,109 @@ fn batches(doc: &Value) -> Vec<Value> {
                 "id": "quote"
             }
         ] }),
+        json!({ "version": 1, "commands": [
+            {
+                "op": "insert_collection",
+                "collection": {
+                    "uid": "col.blog",
+                    "id": "blog",
+                    "name": "Blog",
+                    "description": "Articles",
+                    "fields": [
+                        { "name": "author", "label": "Author", "kind": "text", "required": true }
+                    ],
+                    "routing": {
+                        "list_path": "/blog",
+                        "detail_pattern": "/blog/{slug}",
+                        "page_size": 10
+                    },
+                    "items": [
+                        {
+                            "uid": "col.blog.first",
+                            "slug": "first-post",
+                            "title": "First Post",
+                            "draft": false,
+                            "fields": { "author": "Alex Mercer" }
+                        }
+                    ]
+                }
+            },
+            {
+                "op": "insert_collection",
+                "index": 0,
+                "collection": {
+                    "uid": "col.notes",
+                    "id": "notes",
+                    "name": "Notes",
+                    "fields": [],
+                    "items": []
+                }
+            },
+            {
+                "op": "move_collection",
+                "uid": "col.blog",
+                "index": 0
+            },
+            {
+                "op": "update_collection",
+                "uid": "col.blog",
+                "schema": {
+                    "id": "journal",
+                    "name": "Journal",
+                    "fields": [
+                        { "name": "author", "label": "Author", "kind": "text", "required": true }
+                    ],
+                    "routing": {
+                        "list_path": "/journal",
+                        "detail_pattern": "/journal/{slug}",
+                        "page_size": 5
+                    }
+                }
+            },
+            {
+                "op": "insert_collection_item",
+                "collection_uid": "col.blog",
+                "index": 0,
+                "item": {
+                    "uid": "col.blog.second",
+                    "slug": "second-post",
+                    "title": "Second Post",
+                    "draft": false,
+                    "fields": { "author": "Sam Rivera" }
+                }
+            },
+            {
+                "op": "update_collection_item",
+                "collection_uid": "col.blog",
+                "item_uid": "col.blog.second",
+                "item": {
+                    "uid": "col.blog.second",
+                    "slug": "second-post",
+                    "title": "Second Post Updated",
+                    "draft": false,
+                    "fields": { "author": "Sam Rivera" }
+                }
+            },
+            {
+                "op": "move_collection_item",
+                "collection_uid": "col.blog",
+                "item_uid": "col.blog.second",
+                "index": 1
+            },
+            {
+                "op": "remove_collection_item",
+                "collection_uid": "col.blog",
+                "item_uid": "col.blog.second"
+            },
+            {
+                "op": "remove_collection",
+                "uid": "col.blog"
+            },
+            {
+                "op": "remove_collection",
+                "uid": "col.notes"
+            }
+        ] }),
     ]
 }
 
@@ -293,7 +396,7 @@ fn batches_transactions_and_inverses_from_the_reducer_validate() {
         })
         .collect();
     assert_eq!(ops, schema_ops, "ops exercised vs ops in the schema");
-    assert_eq!(schema_ops.len(), 29);
+    assert_eq!(schema_ops.len(), 37);
 }
 
 #[test]

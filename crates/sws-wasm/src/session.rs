@@ -22,8 +22,8 @@ use sws_ir::edit::{
     checked_output, parse_and_validate_lossless, parse_batch,
 };
 use sws_ir::{
-    DesignTokens, FormSchema, MAX_FORM_BODY_BYTES, MAX_FORM_FIELD_CHARS, MAX_FORM_FIELDS, Node,
-    Page, PageOpenGraph, RoutePattern, SeoMeta, SiteDocument, validate_ir,
+    CollectionDef, DesignTokens, FormSchema, MAX_FORM_BODY_BYTES, MAX_FORM_FIELD_CHARS,
+    MAX_FORM_FIELDS, Node, Page, PageOpenGraph, RoutePattern, SeoMeta, SiteDocument, validate_ir,
 };
 use sws_plugin::{PluginDiagnostic, PluginRegistry};
 
@@ -215,6 +215,11 @@ struct FormsProjectionOutput {
     max_fields: usize,
     max_body_bytes: usize,
     max_field_chars: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct CollectionsProjectionOutput {
+    collections: Vec<CollectionDef>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -461,6 +466,13 @@ impl EditingSessionCore {
             max_fields: MAX_FORM_FIELDS,
             max_body_bytes: MAX_FORM_BODY_BYTES,
             max_field_chars: MAX_FORM_FIELD_CHARS,
+        })
+    }
+
+    /// Return `SiteDocument::collections` (#106).
+    pub fn collections_json(&self) -> Result<String, String> {
+        serialize(&CollectionsProjectionOutput {
+            collections: self.doc().collections.clone(),
         })
     }
 

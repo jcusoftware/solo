@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::types::{
-    FormSchema, IrStyleRule, MediaAsset, Node, Page, PageOpenGraph, RoutePattern, SeoMeta,
+    CollectionDef, CollectionItem, CollectionSchemaPatch, FormSchema, IrStyleRule, MediaAsset, Node,
+    Page, PageOpenGraph, RoutePattern, SeoMeta,
 };
 
 /// Current (and only) command batch format version. Independent of
@@ -300,6 +301,60 @@ pub enum Command {
         #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9_-]{0,63}$")))]
         id: String,
     },
+    /// Insert a new collection schema (and optional initial items) (`#104`).
+    InsertCollection {
+        collection: CollectionDef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<usize>,
+    },
+    /// Update a collection's schema, fields, and routing in place while keeping its `uid` and `items` (`#104`).
+    UpdateCollection {
+        #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+        uid: String,
+        schema: CollectionSchemaPatch,
+    },
+    /// Remove a collection by `uid` (`#104`).
+    RemoveCollection {
+        #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+        uid: String,
+    },
+    /// Move a collection to `index` in `doc.collections` (`#104`).
+    MoveCollection {
+        #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+        uid: String,
+        index: usize,
+    },
+    /// Insert an item into a collection (`#104`).
+    InsertCollectionItem {
+        #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+        collection_uid: String,
+        item: CollectionItem,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<usize>,
+    },
+    /// Replace an existing item in place (`#104`).
+    UpdateCollectionItem {
+        #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+        collection_uid: String,
+        #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+        item_uid: String,
+        item: CollectionItem,
+    },
+    /// Remove an item from a collection (`#104`).
+    RemoveCollectionItem {
+        #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+        collection_uid: String,
+        #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+        item_uid: String,
+    },
+    /// Move an item to `index` within its collection (`#104`).
+    MoveCollectionItem {
+        #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+        collection_uid: String,
+        #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+        item_uid: String,
+        index: usize,
+    },
 }
 
 impl Command {
@@ -323,6 +378,8 @@ impl Command {
                 | Self::SetSiteSeo { .. }
                 | Self::UpsertMediaAsset { .. }
                 | Self::UpsertFormSchema { .. }
+                | Self::UpdateCollection { .. }
+                | Self::UpdateCollectionItem { .. }
         )
     }
 }
