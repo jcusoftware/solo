@@ -399,7 +399,11 @@ fn compile_site_internal(
             doc,
             &lp.page,
             &lp.expanded,
-            Some((&lp.locale, &lp.alternates, default_route)),
+            Some(LocaleRenderContext {
+                active_locale: &lp.locale,
+                alternates: &lp.alternates,
+                default_route,
+            }),
         );
         files.insert(out_path, html);
     }
@@ -596,6 +600,12 @@ fn output_path_for_page(page: &Page) -> Option<String> {
     }
 }
 
+struct LocaleRenderContext<'a> {
+    active_locale: &'a str,
+    alternates: &'a [(String, String)],
+    default_route: &'a str,
+}
+
 fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::ExpandedBody) -> String {
     let alternates = i18n::hreflang_links_for_page(doc, page);
     if alternates.is_empty() {
@@ -610,7 +620,11 @@ fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::Expanded
             doc,
             page,
             expanded,
-            Some((&default_code, &alternates, default_route)),
+            Some(LocaleRenderContext {
+                active_locale: &default_code,
+                alternates: &alternates,
+                default_route,
+            }),
         )
     }
 }
@@ -619,7 +633,7 @@ fn render_page_html_with_locale(
     doc: &SiteDocument,
     page: &Page,
     expanded: &expand::ExpandedBody,
-    locale_ctx: Option<(&str, &[(String, String)], &str)>,
+    locale_ctx: Option<LocaleRenderContext<'_>>,
 ) -> String {
     let default_lang = doc
         .locale
@@ -627,7 +641,7 @@ fn render_page_html_with_locale(
         .next()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("en");
-    let lang = locale_ctx.map(|(code, _, _)| code).unwrap_or(default_lang);
+    let lang = locale_ctx.as_ref().map(|c| c.active_locale).unwrap_or(default_lang);
 
     let effective_title = match &doc.seo.title_template {
         Some(tmpl) if !page.is_not_found && tmpl.contains("%s") => {
@@ -862,8 +876,8 @@ fn render_page_html_with_locale(
         }
     }
     let _ = writeln!(out, "<link rel=\"icon\" href=\"data:,\">");
-    if let Some((_, alternates, _)) = locale_ctx {
-        for (hreflang, href) in alternates {
+    if let Some(ctx) = &locale_ctx {
+        for (hreflang, href) in ctx.alternates {
             let _ = writeln!(
                 out,
                 "<link rel=\"alternate\" hreflang=\"{}\" href=\"{}\">",
@@ -913,12 +927,12 @@ fn render_page_html_with_locale(
 
     let _ = writeln!(out, "</head>");
     let _ = writeln!(out, "<body>");
-    if let Some((active_locale, _, default_route)) = locale_ctx {
+    if let Some(ctx) = &locale_ctx {
         out.push_str(&i18n::render_locale_switcher_html(
             doc,
             page,
-            default_route,
-            active_locale,
+            ctx.default_route,
+            ctx.active_locale,
         ));
     }
 
