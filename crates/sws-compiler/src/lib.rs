@@ -12,6 +12,7 @@ pub mod fonts;
 pub mod forms;
 pub mod gallery;
 pub mod i18n;
+pub mod jsonld;
 pub mod media;
 pub mod preview;
 pub mod search;
@@ -880,6 +881,15 @@ fn render_page_html_with_locale(
             esc_json_ld(&ld.data)
         );
     }
+    if let Some(faq_items) = doc.faqs.get(&page.id)
+        && let Some(faq_ld) = jsonld::build_faq_json_ld(faq_items)
+    {
+        let _ = writeln!(
+            out,
+            "<script type=\"application/ld+json\">{}</script>",
+            esc_json_ld(&faq_ld.data)
+        );
+    }
 
     for s in &merged_scripts {
         if !expand::is_safe_script_src(&s.src) {
@@ -907,7 +917,18 @@ fn render_page_html_with_locale(
 
     // The page body was expanded once in `compile_site_internal` and shared
     // with the diagnostics pass; render it without re-expanding (issue #13).
-    out.push_str(&expand::render_expanded_html(&expanded.nodes));
+    let mut body_html = expand::render_expanded_html(&expanded.nodes);
+    if let Some(faq_items) = doc.faqs.get(&page.id)
+        && !faq_items.is_empty()
+    {
+        let faq_html = jsonld::render_faq_section_html(faq_items);
+        if let Some(main_end) = body_html.rfind("</main>") {
+            body_html.insert_str(main_end, &faq_html);
+        } else {
+            body_html.push_str(&faq_html);
+        }
+    }
+    out.push_str(&body_html);
     if !out.ends_with('\n') {
         out.push('\n');
     }
@@ -1160,6 +1181,7 @@ mod tests {
             events: None,
             search: None,
             locales: Vec::new(),
+            faqs: BTreeMap::new(),
             pages: vec![valid_page(
                 "home",
                 "/",

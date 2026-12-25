@@ -256,7 +256,7 @@ pub fn event_json_ld_for_item(
         .or_else(|| item.fields.get("free"))
         .and_then(Value::as_bool);
     let abs_url = format!("{}{}", doc.base_url.trim_end_matches('/'), detail_url);
-    Some(build_event_json_ld(
+    let mut val = build_event_json_ld(
         &item.title,
         start,
         end,
@@ -264,7 +264,19 @@ pub fn event_json_ld_for_item(
         location,
         Some(&abs_url),
         is_free,
-    ))
+    );
+    if let Some(map) = val.as_object_mut() {
+        map.entry("eventStatus".to_string())
+            .or_insert_with(|| json!("https://schema.org/EventScheduled"));
+        map.entry("organizer".to_string()).or_insert_with(|| {
+            json!({
+                "@type": "Organization",
+                "name": doc.name,
+                "url": doc.base_url,
+            })
+        });
+    }
+    Some(val)
 }
 
 /// Attach `Event` JSON-LD block to a collection detail page if applicable.

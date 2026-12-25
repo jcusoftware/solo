@@ -595,7 +595,33 @@ fn build_article_json_ld(doc: &SiteDocument, post: &BlogPost<'_>) -> JsonLdBlock
             "url": doc.base_url,
         }),
     );
+    obj.insert("url".to_string(), json!(abs_url));
     obj.insert("mainEntityOfPage".to_string(), json!(abs_url));
+    obj.insert("inLanguage".to_string(), json!(doc.locale));
+    if let Some(raw_img) = post
+        .item
+        .fields
+        .get("cover_image")
+        .or_else(|| post.item.fields.get("image"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let resolved = if let Some(media_id) = raw_img.strip_prefix("media:") {
+            doc.media.get(media_id).map(|asset| {
+                format!("{base}/{}", asset.src.trim().trim_start_matches('/'))
+            })
+        } else if raw_img.starts_with('/') {
+            Some(format!("{base}{raw_img}"))
+        } else if sws_ir::is_valid_https_url(raw_img) {
+            Some(raw_img.to_string())
+        } else {
+            None
+        };
+        if let Some(img_url) = resolved {
+            obj.insert("image".to_string(), json!(img_url));
+        }
+    }
     if !post.tags.is_empty() {
         let keywords: Vec<&str> = post.tags.iter().map(|t| t.name.as_str()).collect();
         obj.insert("keywords".to_string(), json!(keywords));

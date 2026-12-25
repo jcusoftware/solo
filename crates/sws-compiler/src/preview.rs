@@ -998,6 +998,7 @@ mod tests {
             events: None,
             search: None,
             locales: Vec::new(),
+            faqs: BTreeMap::new(),
             pages: vec![Page {
                 id: "index".to_string(),
                 route: RoutePattern::Static {

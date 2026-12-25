@@ -225,6 +225,11 @@ pub fn check_uids(doc: &SiteDocument) -> Result<(), CommandError> {
             );
         }
     }
+    for (page_id, items) in &doc.faqs {
+        for (f_idx, item) in items.iter().enumerate() {
+            record(item.uid.as_deref(), &format!("faqs.{page_id}[{f_idx}]"));
+        }
+    }
     if !missing.is_empty() {
         return Err(CommandError::new(
             ErrorCode::MissingUid,
@@ -588,6 +593,15 @@ pub fn assign_stable_ids(
             }
         }
     }
+    for items in doc.faqs.values() {
+        for item in items {
+            if let Some(uid) = item.uid.as_deref()
+                && is_valid_uid(uid)
+            {
+                taken.insert(uid.to_string());
+            }
+        }
+    }
     let mut assigner = Assigner {
         taken,
         kept_seen: BTreeSet::new(),
@@ -660,6 +674,35 @@ pub fn assign_stable_ids(
                 path: format!("locales[{l_idx}]"),
                 reason: reason.to_string(),
             });
+        }
+    }
+    for (page_id, items) in &mut out.faqs {
+        let p_slug = match slugify(page_id) {
+            s if s.is_empty() => "page".to_string(),
+            s => trim_uid(s, 24),
+        };
+        for (f_idx, item) in items.iter_mut().enumerate() {
+            let reason = match item.uid.as_deref() {
+                Some(uid) if is_valid_uid(uid) => {
+                    if assigner.kept_seen.insert(uid.to_string()) {
+                        assigner.kept += 1;
+                        None
+                    } else {
+                        Some("duplicate_uid")
+                    }
+                }
+                Some(_) => Some("invalid_uid"),
+                None => Some("new"),
+            };
+            if let Some(reason) = reason {
+                let uid = assigner.fresh(&format!("faq.{p_slug}"));
+                item.uid = Some(uid.clone());
+                assigner.assigned.push(AssignedId {
+                    uid,
+                    path: format!("faqs.{page_id}[{f_idx}]"),
+                    reason: reason.to_string(),
+                });
+            }
         }
     }
     for (name, comp) in &mut out.components {

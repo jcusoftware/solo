@@ -17,7 +17,8 @@ pub use schema::site_document_json_schema;
 pub use types::{
     BlogAuthor, BlogConfig, Breakpoint, CollectionDef, CollectionFieldKind, CollectionFieldSchema,
     CollectionItem, CollectionKind, CollectionRouting, CollectionSchemaPatch, ComponentDef,
-    ContrastPair, CropRect, DesignTokens, EventsSource, FocalPoint, FontTokens, FormFieldKind,
+    ContrastPair, CropRect, DesignTokens, EventsSource, FaqItem, FocalPoint, FontTokens,
+    FormFieldKind,
     FormFieldOption, FormFieldSchema, FormSchema, IrStyleRule, JsonLdBlock, LocaleConfig,
     MediaAsset, Node, Page, PageLocaleVariant, PageOpenGraph, PropKind, PropSpec, RedirectRule,
     RoutePattern, ScriptRef, SearchConfig, SeoMeta, SiteDocument, SiteEventsConfig,
@@ -204,6 +205,7 @@ mod tests {
             events: None,
             search: None,
             locales: Vec::new(),
+            faqs: BTreeMap::new(),
             pages: vec![
                 Page {
                     id: "home".to_string(),

@@ -475,6 +475,24 @@ pub fn validate_ir(doc: &SiteDocument) -> Vec<IrValidationError> {
         }
     }
 
+    for (page_id, items) in &doc.faqs {
+        for (f_idx, item) in items.iter().enumerate() {
+            let f_path = format!("faqs.{page_id}[{f_idx}]");
+            if item.question.trim().is_empty() {
+                errors.push(IrValidationError::new(
+                    format!("{f_path}.question"),
+                    "FAQ question must not be empty",
+                ));
+            }
+            if item.answer.trim().is_empty() {
+                errors.push(IrValidationError::new(
+                    format!("{f_path}.answer"),
+                    "FAQ answer must not be empty",
+                ));
+            }
+        }
+    }
+
     for (idx, allow) in doc.seo.robots_allow.iter().enumerate() {
         if !is_valid_robots_path(allow) {
             errors.push(IrValidationError::new(

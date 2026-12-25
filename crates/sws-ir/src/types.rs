@@ -61,6 +61,8 @@ pub struct SiteDocument {
     pub search: Option<SearchConfig>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locales: Vec<LocaleConfig>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub faqs: BTreeMap<String, Vec<FaqItem>>,
     #[serde(default)]
     #[cfg_attr(feature = "jsonschema", schemars(extend("minItems" = 1)))]
     pub pages: Vec<Page>,
@@ -93,6 +95,7 @@ impl Default for SiteDocument {
             events: None,
             search: None,
             locales: Vec::new(),
+            faqs: BTreeMap::new(),
             pages: Vec::new(),
             seo: SeoMeta::default(),
             media: BTreeMap::new(),
@@ -360,6 +363,20 @@ pub struct PageLocaleVariant {
     pub open_graph: Option<PageOpenGraph>,
     #[serde(default)]
     pub body: Vec<Node>,
+}
+
+/// Frequently asked question item attached to a page for `FAQPage` JSON-LD (`#115`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct FaqItem {
+    /// Stable editor identity; unique across the document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9._-]{0,63}$")))]
+    pub uid: Option<String>,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub question: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub answer: String,
 }
 
 /// Route pattern for a [`Page`].

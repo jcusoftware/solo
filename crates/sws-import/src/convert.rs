@@ -205,6 +205,7 @@ pub(crate) fn convert_site(
         forms: BTreeMap::new(),
         collections: Vec::new(),
         locales: Vec::new(),
+        faqs: BTreeMap::new(),
         events: None,
         search: None,
         pages,
