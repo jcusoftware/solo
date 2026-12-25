@@ -26,6 +26,190 @@
       ],
       "type": "object"
     },
+    "CollectionDef": {
+      "additionalProperties": false,
+      "description": "Schema-driven repeatable content collection (`#104`).",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fields": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CollectionFieldSchema"
+          },
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "items": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CollectionItem"
+          },
+          "type": "array"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "routing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CollectionRouting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uid": {
+          "description": "Stable editor identity; unique across the document.",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "CollectionFieldKind": {
+      "description": "Supported value kinds for fields in a [`CollectionDef`] (`#104`).",
+      "enum": [
+        "text",
+        "rich_text",
+        "number",
+        "boolean",
+        "date",
+        "slug",
+        "url",
+        "media_ref",
+        "string_list"
+      ],
+      "type": "string"
+    },
+    "CollectionFieldSchema": {
+      "additionalProperties": false,
+      "description": "Field schema within a [`CollectionDef`] (`#104`).",
+      "properties": {
+        "default_value": true,
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/CollectionFieldKind"
+        },
+        "label": {
+          "default": "",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "CollectionItem": {
+      "additionalProperties": false,
+      "description": "Single entry inside a [`CollectionDef`] (`#104`).",
+      "properties": {
+        "draft": {
+          "default": false,
+          "type": "boolean"
+        },
+        "fields": {
+          "additionalProperties": true,
+          "default": {},
+          "type": "object"
+        },
+        "slug": {
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "uid": {
+          "description": "Stable editor identity; unique across the document.",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "slug",
+        "title"
+      ],
+      "type": "object"
+    },
+    "CollectionRouting": {
+      "additionalProperties": false,
+      "description": "Static list and item-detail routing configuration for a [`CollectionDef`] (`#104`, `#106`).",
+      "properties": {
+        "detail_component": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail_pattern": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "list_component": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "list_path": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "page_size": {
+          "default": 10,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "list_path",
+        "detail_pattern"
+      ],
+      "type": "object"
+    },
     "ComponentDef": {
       "additionalProperties": false,
       "description": "Reusable template component definition with typed props and named slots.",
@@ -1047,6 +1231,12 @@
       "default": [],
       "items": {
         "$ref": "#/$defs/Breakpoint"
+      },
+      "type": "array"
+    },
+    "collections": {
+      "items": {
+        "$ref": "#/$defs/CollectionDef"
       },
       "type": "array"
     },

@@ -1,5 +1,231 @@
 {
   "$defs": {
+    "CollectionDef": {
+      "additionalProperties": false,
+      "description": "Schema-driven repeatable content collection (`#104`).",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fields": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CollectionFieldSchema"
+          },
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "items": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CollectionItem"
+          },
+          "type": "array"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "routing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CollectionRouting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uid": {
+          "description": "Stable editor identity; unique across the document.",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "CollectionFieldKind": {
+      "description": "Supported value kinds for fields in a [`CollectionDef`] (`#104`).",
+      "enum": [
+        "text",
+        "rich_text",
+        "number",
+        "boolean",
+        "date",
+        "slug",
+        "url",
+        "media_ref",
+        "string_list"
+      ],
+      "type": "string"
+    },
+    "CollectionFieldSchema": {
+      "additionalProperties": false,
+      "description": "Field schema within a [`CollectionDef`] (`#104`).",
+      "properties": {
+        "default_value": true,
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/CollectionFieldKind"
+        },
+        "label": {
+          "default": "",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "CollectionItem": {
+      "additionalProperties": false,
+      "description": "Single entry inside a [`CollectionDef`] (`#104`).",
+      "properties": {
+        "draft": {
+          "default": false,
+          "type": "boolean"
+        },
+        "fields": {
+          "additionalProperties": true,
+          "default": {},
+          "type": "object"
+        },
+        "slug": {
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "uid": {
+          "description": "Stable editor identity; unique across the document.",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "slug",
+        "title"
+      ],
+      "type": "object"
+    },
+    "CollectionRouting": {
+      "additionalProperties": false,
+      "description": "Static list and item-detail routing configuration for a [`CollectionDef`] (`#104`, `#106`).",
+      "properties": {
+        "detail_component": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail_pattern": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "list_component": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "list_path": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "page_size": {
+          "default": 10,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "list_path",
+        "detail_pattern"
+      ],
+      "type": "object"
+    },
+    "CollectionSchemaPatch": {
+      "additionalProperties": false,
+      "description": "Schema-only update payload for `Command::UpdateCollection` (`#104`).",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fields": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CollectionFieldSchema"
+          },
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "routing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CollectionRouting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
     "Command": {
       "description": "One editor command. Nodes are addressed by `uid`, never by array index.",
       "oneOf": [
@@ -656,6 +882,208 @@
           "required": [
             "op",
             "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Insert a new collection schema (and optional initial items) (`#104`).",
+          "properties": {
+            "collection": {
+              "$ref": "#/$defs/CollectionDef"
+            },
+            "index": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "op": {
+              "const": "insert_collection",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "collection"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Update a collection's schema, fields, and routing in place while keeping its `uid` and `items` (`#104`).",
+          "properties": {
+            "op": {
+              "const": "update_collection",
+              "type": "string"
+            },
+            "schema": {
+              "$ref": "#/$defs/CollectionSchemaPatch"
+            },
+            "uid": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "uid",
+            "schema"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Remove a collection by `uid` (`#104`).",
+          "properties": {
+            "op": {
+              "const": "remove_collection",
+              "type": "string"
+            },
+            "uid": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "uid"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Move a collection to `index` in `doc.collections` (`#104`).",
+          "properties": {
+            "index": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "op": {
+              "const": "move_collection",
+              "type": "string"
+            },
+            "uid": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "uid",
+            "index"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Insert an item into a collection (`#104`).",
+          "properties": {
+            "collection_uid": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+              "type": "string"
+            },
+            "index": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "item": {
+              "$ref": "#/$defs/CollectionItem"
+            },
+            "op": {
+              "const": "insert_collection_item",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "collection_uid",
+            "item"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Replace an existing item in place (`#104`).",
+          "properties": {
+            "collection_uid": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+              "type": "string"
+            },
+            "item": {
+              "$ref": "#/$defs/CollectionItem"
+            },
+            "item_uid": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+              "type": "string"
+            },
+            "op": {
+              "const": "update_collection_item",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "collection_uid",
+            "item_uid",
+            "item"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Remove an item from a collection (`#104`).",
+          "properties": {
+            "collection_uid": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+              "type": "string"
+            },
+            "item_uid": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+              "type": "string"
+            },
+            "op": {
+              "const": "remove_collection_item",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "collection_uid",
+            "item_uid"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Move an item to `index` within its collection (`#104`).",
+          "properties": {
+            "collection_uid": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+              "type": "string"
+            },
+            "index": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "item_uid": {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+              "type": "string"
+            },
+            "op": {
+              "const": "move_collection_item",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "collection_uid",
+            "item_uid",
+            "index"
           ],
           "type": "object"
         }
