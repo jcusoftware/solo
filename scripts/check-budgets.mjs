@@ -21,6 +21,8 @@ export const BUDGETS = Object.freeze({
   FONT_FACE_MAX_BYTES: 200 * 1024,
   FONT_TOTAL_MAX_BYTES: 1024 * 1024,
   WASM_COMPILE_MAX_MS: 500,
+  SEARCH_INDEX_MAX_BYTES: 128 * 1024,
+  SEARCH_JS_GZIP_BYTES: 4 * 1024,
 });
 
 function gzipSize(buf) {
@@ -73,6 +75,15 @@ async function main() {
     `builder.js gzipped ${builderGz} B >= ${BUDGETS.BUILDER_JS_GZIP_BYTES} B`,
   );
   console.log(`budget OK [builder.js]: ${builderBytes.byteLength} B raw / ${builderGz} B gzip`);
+
+  const searchJsPath = path.join(repoRoot, 'crates/sws-compiler/src/search.js');
+  const searchJsBytes = fs.readFileSync(searchJsPath);
+  const searchJsGz = gzipSize(searchJsBytes);
+  assert.ok(
+    searchJsGz < BUDGETS.SEARCH_JS_GZIP_BYTES,
+    `search.js gzipped ${searchJsGz} B >= ${BUDGETS.SEARCH_JS_GZIP_BYTES} B`,
+  );
+  console.log(`budget OK [search.js]: ${searchJsBytes.byteLength} B raw / ${searchJsGz} B gzip`);
 
   // 2b. Bundled self-hosted font WOFF2 budgets (per face <= 200 KiB, total <= 1 MiB).
   const fontManifest = JSON.parse(

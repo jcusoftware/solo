@@ -730,6 +730,8 @@ fn build_starter_doc(spec: &StarterSpec) -> SiteDocument {
         components: BTreeMap::new(),
         forms,
         collections: Vec::new(),
+        events: None,
+        search: None,
         pages: vec![home_page, not_found_page],
         seo: SeoMeta {
             title_template: Some(format!("%s | {}", spec.meta.name)),

@@ -2480,6 +2480,7 @@ fn collections_create_update_move_remove_and_undo_redo_round_trip() {
         uid: Some("col.blog".to_string()),
         id: "blog".to_string(),
         name: "Blog".to_string(),
+        kind: crate::CollectionKind::Generic,
         description: Some("Journal entries".to_string()),
         fields: vec![
             CollectionFieldSchema {
@@ -2506,6 +2507,7 @@ fn collections_create_update_move_remove_and_undo_redo_round_trip() {
             list_component: None,
             detail_component: None,
         }),
+        blog: None,
         items: vec![CollectionItem {
             uid: Some("col.blog.hello".to_string()),
             slug: "hello-world".to_string(),
@@ -2522,9 +2524,11 @@ fn collections_create_update_move_remove_and_undo_redo_round_trip() {
         uid: Some("col.notes".to_string()),
         id: "notes".to_string(),
         name: "Notes".to_string(),
+        kind: crate::CollectionKind::Generic,
         description: None,
         fields: Vec::new(),
         routing: None,
+        blog: None,
         items: Vec::new(),
     };
 
@@ -2563,9 +2567,11 @@ fn collections_create_update_move_remove_and_undo_redo_round_trip() {
             schema: CollectionSchemaPatch {
                 id: "journal".to_string(),
                 name: "Journal".to_string(),
+                kind: crate::CollectionKind::Generic,
                 description: Some("Updated journal".to_string()),
                 fields: blog.fields.clone(),
                 routing: blog.routing.clone(),
+                blog: None,
             },
         }]))
         .expect("update collection");

@@ -29,6 +29,8 @@ test('budget gate constants match v0.3.0 launch limits', () => {
   assert.equal(BUDGETS.BUILDER_JS_GZIP_BYTES, 60 * 1024);
   assert.equal(BUDGETS.FONT_FACE_MAX_BYTES, 200 * 1024);
   assert.equal(BUDGETS.FONT_TOTAL_MAX_BYTES, 1024 * 1024);
+  assert.equal(BUDGETS.SEARCH_INDEX_MAX_BYTES, 128 * 1024);
+  assert.equal(BUDGETS.SEARCH_JS_GZIP_BYTES, 4 * 1024);
 });
 
 test('checkLicenses rejects missing LICENSE files or non-permissive licenses', () => {

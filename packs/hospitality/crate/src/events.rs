@@ -1,41 +1,36 @@
-//! Public events calendar assets for the hospitality pack (issue #43 port).
+//! Public events calendar assets for the hospitality pack (issue #43, #110).
 //!
-//! Builds the deterministic extra output files (`events-config.json` marker
-//! consumed by the Worker routes and the progressive-enhancement
-//! `js/events-client.js` client script) for venues with
-//! `scheduling.events.enabled = true`. Sites without the config render
-//! unchanged and the `/api/events` routes stay inert (404).
+//! Delegates generic asset generation (`events-config.json` marker and
+//! `js/events-client.js` progressive-enhancement script) to
+//! [`sws_compiler::events`]. Sites without `scheduling.events.enabled` render
+//! unchanged and `/api/events` routes stay inert (404).
 
 use std::collections::BTreeMap;
 
+use sws_ir::{EventsSource as CoreEventsSource, SiteEventsConfig};
+
 use crate::venue::{EventsSource, VenueManifest};
 
-/// Progressive-enhancement client script for the `/events` page. Loads
-/// `GET /api/events` into the semantic `#event-list` markup, formats times in
-/// the page's declared time zone, attaches per-event `.ics` download links,
-/// and emits `Event` JSON-LD. Without JavaScript the page links to the API.
-pub const EVENTS_CLIENT_JS: &str = include_str!("events-client.js");
+pub use sws_compiler::events::EVENTS_CLIENT_JS;
 
 /// The extra static files to emit when events are enabled, keyed by output
 /// path. `None` when events are disabled (no marker, no script, no routes).
 #[must_use]
 pub fn events_extra_files(v: &VenueManifest) -> Option<BTreeMap<String, String>> {
     let events = v.scheduling.as_ref()?.events.as_ref()?;
-    if !events.enabled {
-        return None;
-    }
     let source = match events.source {
-        EventsSource::D1OrCms => "d1_or_cms",
-        EventsSource::GoogleCalendarSync => "google_calendar_sync",
+        EventsSource::D1OrCms => CoreEventsSource::D1OrCms,
+        EventsSource::GoogleCalendarSync => CoreEventsSource::GoogleCalendarSync,
     };
-    let config = format!(
-        "{{\"enabled\":true,\"source\":\"{source}\",\"tenant\":\"{}\"}}\n",
-        v.slug
-    );
-    let mut files = BTreeMap::new();
-    files.insert("events-config.json".to_string(), config);
-    files.insert("js/events-client.js".to_string(), EVENTS_CLIENT_JS.to_string());
-    Some(files)
+    let core_cfg = SiteEventsConfig {
+        enabled: events.enabled,
+        source,
+        timezone: events.timezone.clone(),
+        path: None,
+        heading: None,
+        description: None,
+    };
+    sws_compiler::events::events_extra_files(&v.slug, &core_cfg)
 }
 
 #[cfg(test)]

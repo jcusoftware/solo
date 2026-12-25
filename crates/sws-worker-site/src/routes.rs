@@ -13,6 +13,8 @@ pub enum Route {
     Events,
     /// `GET /api/events/:id/ics` — single-event calendar download.
     EventIcs(String),
+    /// `GET /api/downloads/:sha256` — safe attachment download from asset store (`#108`).
+    Download(String),
     /// `GET /api/bookings/slots` — bookable call slots (issue #44).
     BookingSlots,
     /// `POST /api/bookings` — call booking submission (issue #44).
@@ -180,6 +182,16 @@ pub fn route(method: &str, path: &str) -> Route {
             if is_valid_event_id(id) {
                 match m.as_str() {
                     "GET" => Route::EventIcs(id.to_string()),
+                    _ => Route::MethodNotAllowed("GET"),
+                }
+            } else {
+                Route::NotFound
+            }
+        }
+        p if let Some(sha) = p.strip_prefix("/api/downloads/") => {
+            if sws_assets::validate::is_sha256(sha) {
+                match m.as_str() {
+                    "GET" => Route::Download(sha.to_string()),
                     _ => Route::MethodNotAllowed("GET"),
                 }
             } else {

@@ -15,6 +15,27 @@ export interface AssignedId {
 }
 
 /**
+ * Blog author profile metadata (`#107`).
+ */
+export interface BlogAuthor {
+  bio?: string | null;
+  name: string;
+  url?: string | null;
+}
+
+/**
+ * Configuration for a [`CollectionKind::Blog`] collection (`#107`).
+ */
+export interface BlogConfig {
+  atom_path?: string | null;
+  author_path_prefix?: string | null;
+  authors?: Record<string, BlogAuthor>;
+  category_path_prefix?: string | null;
+  rss_path?: string | null;
+  tag_path_prefix?: string | null;
+}
+
+/**
  * Responsive media-query breakpoint definition.
  */
 export interface Breakpoint {
@@ -27,10 +48,12 @@ export interface Breakpoint {
  * Schema-driven repeatable content collection (`#104`).
  */
 export interface CollectionDef {
+  blog?: BlogConfig | null;
   description?: string | null;
   fields?: CollectionFieldSchema[];
   id: string;
   items?: CollectionItem[];
+  kind?: CollectionKind;
   name: string;
   routing?: CollectionRouting | null;
   /**
@@ -72,6 +95,11 @@ export interface CollectionItem {
 }
 
 /**
+ * Semantic kind for a [`CollectionDef`] (`#110`, `#107`, `#108`).
+ */
+export type CollectionKind = "generic" | "blog" | "events" | "gallery";
+
+/**
  * Static list and item-detail routing configuration for a [`CollectionDef`] (`#104`, `#106`).
  */
 export interface CollectionRouting {
@@ -86,9 +114,11 @@ export interface CollectionRouting {
  * Schema-only update payload for `Command::UpdateCollection` (`#104`).
  */
 export interface CollectionSchemaPatch {
+  blog?: BlogConfig | null;
   description?: string | null;
   fields?: CollectionFieldSchema[];
   id: string;
+  kind?: CollectionKind;
   name: string;
   routing?: CollectionRouting | null;
 }
@@ -374,6 +404,11 @@ export interface DesignTokens {
  * Stable, machine-readable error codes (snake_case on the wire).
  */
 export type ErrorCode = "invalid_json" | "unsupported_version" | "empty_batch" | "batch_too_large" | "not_upgraded" | "unsupported_uid_scheme" | "missing_uid" | "invalid_uid" | "duplicate_uid" | "duplicate_id" | "invalid_document" | "not_found" | "already_exists" | "invalid_value" | "invalid_index" | "invalid_container" | "move_into_self" | "wrong_node_kind" | "lossy_document" | "history_corrupt";
+
+/**
+ * Event source for the core public events calendar (`#110`).
+ */
+export type EventsSource = "d1_or_cms" | "google_calendar_sync";
 
 /**
  * Normalized focal point (`0.0..=1.0`) for responsive `object-position` (#99).
@@ -675,6 +710,16 @@ export interface ScriptRef {
 }
 
 /**
+ * Site-level static search index configuration (`#109`).
+ */
+export interface SearchConfig {
+  enabled?: boolean;
+  index_path?: string | null;
+  max_index_bytes?: number | null;
+  search_path?: string | null;
+}
+
+/**
  * Site-wide SEO, robots.txt, and sitemap configuration.
  */
 export interface SeoMeta {
@@ -695,6 +740,7 @@ export interface SiteDocument {
   collections?: CollectionDef[];
   components?: Record<string, ComponentDef>;
   data?: Record<string, unknown>;
+  events?: SiteEventsConfig | null;
   forms?: Record<string, FormSchema>;
   locale?: string;
   media?: Record<string, MediaAsset>;
@@ -703,10 +749,23 @@ export interface SiteDocument {
   pages: Page[];
   schema_version?: number;
   scripts?: ScriptRef[];
+  search?: SearchConfig | null;
   seo?: SeoMeta;
   slug: string;
   styles?: IrStyleRule[];
   tokens?: DesignTokens;
+}
+
+/**
+ * Site-level public events calendar configuration (`#110`).
+ */
+export interface SiteEventsConfig {
+  description?: string | null;
+  enabled: boolean;
+  heading?: string | null;
+  path?: string | null;
+  source?: EventsSource;
+  timezone: string;
 }
 
 /**

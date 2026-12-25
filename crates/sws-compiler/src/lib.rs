@@ -1,14 +1,19 @@
 //! Deterministic, `wasm32`-clean HTML/CSS/SEO/security compiler with built-in
 //! WCAG 2.2 AA diagnostics for Solo Website System (SWS).
 
+pub mod blog;
 pub mod collections;
 pub mod diagnostics;
+pub mod embeds;
 pub mod escape;
+pub mod events;
 mod expand;
 pub mod fonts;
 pub mod forms;
+pub mod gallery;
 pub mod media;
 pub mod preview;
+pub mod search;
 pub mod starters;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -180,8 +185,60 @@ fn compile_site_internal(
         registry,
         &expanded_bodies,
     );
-    let (planned_collections, mut col_diags) = collections::plan_collection_pages(doc);
-    diagnostics.append(&mut col_diags);
+    let mut col_bundle = collections::plan_collections_bundle(doc);
+    let mut planned_collections = col_bundle.pages;
+    diagnostics.append(&mut col_bundle.diagnostics);
+
+    if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled) {
+        let ev_route = ev_cfg
+            .path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("/events");
+        let already_defined = doc.pages.iter().any(|p| match &p.route {
+            RoutePattern::Static { path } => {
+                collections::normalize_route(path) == collections::normalize_route(ev_route)
+            }
+            RoutePattern::Dynamic { .. } => false,
+        }) || planned_collections.iter().any(|cp| match &cp.page.route {
+            RoutePattern::Static { path } => {
+                collections::normalize_route(path) == collections::normalize_route(ev_route)
+            }
+            RoutePattern::Dynamic { .. } => false,
+        });
+        if !already_defined {
+            let ev_page = events::build_static_events_page(doc, ev_cfg);
+            let ev_expanded = expand::expand_page_body_for_route(doc, ev_route, &ev_page.body);
+            planned_collections.push(collections::PlannedCollectionPage {
+                page: ev_page,
+                expanded: ev_expanded,
+                diag_path: "events".to_string(),
+            });
+        }
+    }
+    let mut search_index_json: Option<(String, String)> = None;
+    if let Some(search_cfg) = doc.search.as_ref().filter(|s| s.enabled) {
+        let (search_route, index_path) = search::search_paths(search_cfg);
+        let page_refs: Vec<(&Page, &expand::ExpandedBody)> = doc
+            .pages
+            .iter()
+            .zip(expanded_bodies.iter())
+            .collect();
+        match search::build_search_index(doc, search_cfg, &page_refs, &planned_collections) {
+            Ok((json_str, directory)) => {
+                search_index_json = Some((index_path, json_str));
+                if !search::has_custom_search_page(doc, &search_route) {
+                    planned_collections.push(search::build_search_page(
+                        doc,
+                        search_cfg,
+                        &directory,
+                    ));
+                }
+            }
+            Err(diag) => diagnostics.push(diag),
+        }
+    }
     for cp in &planned_collections {
         diagnostics::check_synthesized_page_diagnostics(
             doc,
@@ -218,6 +275,12 @@ fn compile_site_internal(
     // another (e.g. `About/index.html` vs `about/index.html`).
     let mut lowercased_paths: BTreeMap<String, String> = BTreeMap::new();
     let mut needs_forms_js = doc.scripts.iter().any(|s| s.src == "/js/forms.js");
+    let mut needs_embeds_js = doc.scripts.iter().any(|s| s.src == embeds::EMBEDS_JS_SRC);
+    let mut needs_gallery_js = doc
+        .scripts
+        .iter()
+        .any(|s| s.src == gallery::GALLERY_LIGHTBOX_JS_SRC);
+    let mut needs_search_js = doc.scripts.iter().any(|s| s.src == search::SEARCH_JS_SRC);
 
     for (p_idx, page) in doc.pages.iter().enumerate() {
         let Some(out_path) = output_path_for_page(page) else {
@@ -227,6 +290,21 @@ fn compile_site_internal(
             || expanded_bodies[p_idx].has_generated_form
         {
             needs_forms_js = true;
+        }
+        if page.scripts.iter().any(|s| s.src == embeds::EMBEDS_JS_SRC)
+            || expanded_bodies[p_idx].has_embed
+        {
+            needs_embeds_js = true;
+        }
+        if page
+            .scripts
+            .iter()
+            .any(|s| s.src == gallery::GALLERY_LIGHTBOX_JS_SRC)
+        {
+            needs_gallery_js = true;
+        }
+        if page.scripts.iter().any(|s| s.src == search::SEARCH_JS_SRC) {
+            needs_search_js = true;
         }
         if files.contains_key(&out_path) {
             let msg = format!("duplicate compiled output path '{out_path}' for page '{}'", page.id);
@@ -262,6 +340,22 @@ fn compile_site_internal(
             || cp.expanded.has_generated_form
         {
             needs_forms_js = true;
+        }
+        if cp.page.scripts.iter().any(|s| s.src == embeds::EMBEDS_JS_SRC)
+            || cp.expanded.has_embed
+        {
+            needs_embeds_js = true;
+        }
+        if cp
+            .page
+            .scripts
+            .iter()
+            .any(|s| s.src == gallery::GALLERY_LIGHTBOX_JS_SRC)
+        {
+            needs_gallery_js = true;
+        }
+        if cp.page.scripts.iter().any(|s| s.src == search::SEARCH_JS_SRC) {
+            needs_search_js = true;
         }
         lowercased_paths.insert(out_path.to_ascii_lowercase(), out_path.clone());
         let html = render_page_html(doc, &cp.page, &cp.expanded);
@@ -308,6 +402,18 @@ fn compile_site_internal(
             .to_string();
         reserved_files.push(("js/forms.js", js));
     }
+    if needs_embeds_js {
+        reserved_files.push(("js/embeds.js", embeds::EMBEDS_JS.to_string()));
+    }
+    if needs_gallery_js {
+        reserved_files.push((
+            "js/gallery-lightbox.js",
+            gallery::GALLERY_LIGHTBOX_JS.to_string(),
+        ));
+    }
+    if needs_search_js {
+        reserved_files.push(("js/search.js", search::SEARCH_JS.to_string()));
+    }
     if options.include_headers_file {
         reserved_files.push(("_headers", sws_security::headers::render_headers_file()));
     }
@@ -339,6 +445,21 @@ fn compile_site_internal(
             return Err(CompileError::new(msg, diagnostics));
         }
         files.insert(path.clone(), content.clone());
+    }
+
+    for (path, content) in col_bundle.extra_files {
+        files.insert(path, content);
+    }
+    if let Some((index_path, json_str)) = search_index_json {
+        files.insert(index_path, json_str);
+    }
+
+    if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled)
+        && let Some(ev_files) = events::events_extra_files(&doc.slug, ev_cfg)
+    {
+        for (path, content) in ev_files {
+            files.entry(path).or_insert(content);
+        }
     }
 
     // Ensure no emitted file path is also a directory prefix of another emitted path
@@ -448,6 +569,13 @@ fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::Expanded
                 defer: true,
             });
         }
+    }
+    if expanded.has_embed && seen_srcs.insert(embeds::EMBEDS_JS_SRC.to_string()) {
+        merged_scripts.push(ScriptRef {
+            src: embeds::EMBEDS_JS_SRC.to_string(),
+            async_load: false,
+            defer: true,
+        });
     }
 
     let mut out = String::new();
@@ -596,6 +724,15 @@ fn render_page_html(doc: &SiteDocument, page: &Page, expanded: &expand::Expanded
             "<meta property=\"og:site_name\" content=\"{}\">",
             esc_html(&doc.name)
         );
+        for (feed_title, feed_href, feed_mime) in blog::blog_feed_links_for_doc(doc) {
+            let _ = writeln!(
+                out,
+                "<link rel=\"alternate\" type=\"{}\" title=\"{}\" href=\"{}\">",
+                esc_html(feed_mime),
+                esc_html(&feed_title),
+                esc_html(&feed_href)
+            );
+        }
         let _ = writeln!(
             out,
             "<meta name=\"twitter:card\" content=\"{}\">",
@@ -720,6 +857,19 @@ fn render_sitemap_xml(doc: &SiteDocument) -> String {
             })
             .collect();
         r.extend(collections::planned_collection_routes(doc));
+        if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled) {
+            let ev_route = ev_cfg
+                .path
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("/events");
+            r.push(collections::normalize_route(ev_route));
+        }
+        if let Some(search_cfg) = doc.search.as_ref().filter(|s| s.enabled) {
+            let (search_route, _) = search::search_paths(search_cfg);
+            r.push(search_route);
+        }
         r
     };
 
@@ -866,6 +1016,8 @@ mod tests {
             components: BTreeMap::new(),
             forms: BTreeMap::new(),
             collections: Vec::new(),
+            events: None,
+            search: None,
             pages: vec![valid_page(
                 "home",
                 "/",

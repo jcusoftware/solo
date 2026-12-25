@@ -1,5 +1,74 @@
 {
   "$defs": {
+    "BlogAuthor": {
+      "additionalProperties": false,
+      "description": "Blog author profile metadata (`#107`).",
+      "properties": {
+        "bio": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "BlogConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for a [`CollectionKind::Blog`] collection (`#107`).",
+      "properties": {
+        "atom_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author_path_prefix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "authors": {
+          "additionalProperties": {
+            "$ref": "#/$defs/BlogAuthor"
+          },
+          "type": "object"
+        },
+        "category_path_prefix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rss_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tag_path_prefix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Breakpoint": {
       "additionalProperties": false,
       "description": "Responsive media-query breakpoint definition.",
@@ -30,6 +99,16 @@
       "additionalProperties": false,
       "description": "Schema-driven repeatable content collection (`#104`).",
       "properties": {
+        "blog": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BlogConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "description": {
           "type": [
             "string",
@@ -53,6 +132,9 @@
             "$ref": "#/$defs/CollectionItem"
           },
           "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/CollectionKind"
         },
         "name": {
           "minLength": 1,
@@ -172,6 +254,16 @@
         "title"
       ],
       "type": "object"
+    },
+    "CollectionKind": {
+      "description": "Semantic kind for a [`CollectionDef`] (`#110`, `#107`, `#108`).",
+      "enum": [
+        "generic",
+        "blog",
+        "events",
+        "gallery"
+      ],
+      "type": "string"
     },
     "CollectionRouting": {
       "additionalProperties": false,
@@ -344,6 +436,14 @@
         }
       },
       "type": "object"
+    },
+    "EventsSource": {
+      "description": "Event source for the core public events calendar (`#110`).",
+      "enum": [
+        "d1_or_cms",
+        "google_calendar_sync"
+      ],
+      "type": "string"
     },
     "FocalPoint": {
       "additionalProperties": false,
@@ -1168,6 +1268,37 @@
       ],
       "type": "object"
     },
+    "SearchConfig": {
+      "additionalProperties": false,
+      "description": "Site-level static search index configuration (`#109`).",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "index_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_index_bytes": {
+          "maximum": 131072,
+          "minimum": 1024,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "search_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "SeoMeta": {
       "additionalProperties": false,
       "description": "Site-wide SEO, robots.txt, and sitemap configuration.",
@@ -1215,6 +1346,46 @@
         }
       },
       "type": "object"
+    },
+    "SiteEventsConfig": {
+      "additionalProperties": false,
+      "description": "Site-level public events calendar configuration (`#110`).",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "heading": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/EventsSource",
+          "default": "d1_or_cms"
+        },
+        "timezone": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "timezone"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://solo-website-system.example/schemas/site-document.v1.json",
@@ -1251,6 +1422,16 @@
       "additionalProperties": true,
       "default": {},
       "type": "object"
+    },
+    "events": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SiteEventsConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "forms": {
       "additionalProperties": {
@@ -1299,6 +1480,16 @@
         "$ref": "#/$defs/ScriptRef"
       },
       "type": "array"
+    },
+    "search": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SearchConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "seo": {
       "$ref": "#/$defs/SeoMeta",

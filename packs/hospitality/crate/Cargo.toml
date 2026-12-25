@@ -20,6 +20,7 @@ sws-security = { path = "../../../crates/sws-security" }
 sws-ir = { path = "../../../crates/sws-ir" }
 sws-plugin = { path = "../../../crates/sws-plugin" }
 sws-css = { path = "../../../crates/sws-css" }
+sws-compiler = { path = "../../../crates/sws-compiler" }
 schemars = { version = "1", optional = true }
 
 [dev-dependencies]

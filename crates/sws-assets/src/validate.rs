@@ -137,6 +137,198 @@ pub fn r2_site_prefix(workspace_id: &str, site_id: &str) -> Option<String> {
     (is_id(workspace_id) && is_id(site_id)).then(|| format!("{workspace_id}/{site_id}/"))
 }
 
+/// Allowlisted downloadable file kinds served as `attachment` (`#108`).
+/// HTML, SVG, JS, and XML are deliberately excluded to prevent stored XSS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadKind {
+    Png,
+    Jpeg,
+    Gif,
+    Webp,
+    Avif,
+    Pdf,
+    PlainText,
+    Csv,
+    Zip,
+    Mp3,
+    Ogg,
+    Wav,
+}
+
+impl DownloadKind {
+    pub const ALL: [DownloadKind; 12] = [
+        DownloadKind::Png,
+        DownloadKind::Jpeg,
+        DownloadKind::Gif,
+        DownloadKind::Webp,
+        DownloadKind::Avif,
+        DownloadKind::Pdf,
+        DownloadKind::PlainText,
+        DownloadKind::Csv,
+        DownloadKind::Zip,
+        DownloadKind::Mp3,
+        DownloadKind::Ogg,
+        DownloadKind::Wav,
+    ];
+
+    #[must_use]
+    pub const fn mime(self) -> &'static str {
+        match self {
+            DownloadKind::Png => "image/png",
+            DownloadKind::Jpeg => "image/jpeg",
+            DownloadKind::Gif => "image/gif",
+            DownloadKind::Webp => "image/webp",
+            DownloadKind::Avif => "image/avif",
+            DownloadKind::Pdf => "application/pdf",
+            DownloadKind::PlainText => "text/plain; charset=utf-8",
+            DownloadKind::Csv => "text/csv; charset=utf-8",
+            DownloadKind::Zip => "application/zip",
+            DownloadKind::Mp3 => "audio/mpeg",
+            DownloadKind::Ogg => "audio/ogg",
+            DownloadKind::Wav => "audio/wav",
+        }
+    }
+
+    #[must_use]
+    pub const fn ext(self) -> &'static str {
+        match self {
+            DownloadKind::Png => "png",
+            DownloadKind::Jpeg => "jpg",
+            DownloadKind::Gif => "gif",
+            DownloadKind::Webp => "webp",
+            DownloadKind::Avif => "avif",
+            DownloadKind::Pdf => "pdf",
+            DownloadKind::PlainText => "txt",
+            DownloadKind::Csv => "csv",
+            DownloadKind::Zip => "zip",
+            DownloadKind::Mp3 => "mp3",
+            DownloadKind::Ogg => "ogg",
+            DownloadKind::Wav => "wav",
+        }
+    }
+
+    #[must_use]
+    pub fn from_mime(header: &str) -> Option<Self> {
+        let base = header
+            .split(';')
+            .next()
+            .map(|m| m.trim().to_ascii_lowercase())
+            .unwrap_or_default();
+        match base.as_str() {
+            "image/png" => Some(Self::Png),
+            "image/jpeg" => Some(Self::Jpeg),
+            "image/gif" => Some(Self::Gif),
+            "image/webp" => Some(Self::Webp),
+            "image/avif" => Some(Self::Avif),
+            "application/pdf" => Some(Self::Pdf),
+            "text/plain" => Some(Self::PlainText),
+            "text/csv" => Some(Self::Csv),
+            "application/zip" => Some(Self::Zip),
+            "audio/mpeg" => Some(Self::Mp3),
+            "audio/ogg" => Some(Self::Ogg),
+            "audio/wav" | "audio/x-wav" => Some(Self::Wav),
+            _ => None,
+        }
+    }
+}
+
+fn looks_like_markup(bytes: &[u8]) -> bool {
+    let sample_len = bytes.len().min(512);
+    let Ok(head) = std::str::from_utf8(&bytes[..sample_len]) else {
+        return true;
+    };
+    let lower = head.trim_start().to_ascii_lowercase();
+    lower.starts_with("<!doctype")
+        || lower.starts_with("<html")
+        || lower.starts_with("<svg")
+        || lower.starts_with("<script")
+        || lower.starts_with("<?xml")
+        || lower.contains("<script")
+}
+
+/// Sniff leading magic bytes for a [`DownloadKind`]. Text/CSV is only matched
+/// when `declared` is text/CSV, valid UTF-8, and free of HTML/SVG/XML signatures.
+#[must_use]
+pub fn sniff_download(declared: DownloadKind, bytes: &[u8]) -> Option<DownloadKind> {
+    if let Some(img) = sniff(bytes) {
+        return Some(match img {
+            ContentKind::Png => DownloadKind::Png,
+            ContentKind::Jpeg => DownloadKind::Jpeg,
+            ContentKind::Gif => DownloadKind::Gif,
+            ContentKind::Webp => DownloadKind::Webp,
+            ContentKind::Avif => DownloadKind::Avif,
+            ContentKind::Woff2 => return None,
+        });
+    }
+    if bytes.starts_with(b"%PDF-") {
+        Some(DownloadKind::Pdf)
+    } else if bytes.starts_with(b"PK\x03\x04") {
+        Some(DownloadKind::Zip)
+    } else if bytes.starts_with(b"ID3")
+        || (bytes.len() >= 2 && bytes[0] == 0xFF && matches!(bytes[1], 0xFB | 0xF3 | 0xF2))
+    {
+        Some(DownloadKind::Mp3)
+    } else if bytes.starts_with(b"OggS") {
+        Some(DownloadKind::Ogg)
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
+        Some(DownloadKind::Wav)
+    } else if matches!(declared, DownloadKind::PlainText | DownloadKind::Csv)
+        && !bytes.is_empty()
+        && std::str::from_utf8(bytes).is_ok()
+        && !looks_like_markup(bytes)
+    {
+        Some(declared)
+    } else {
+        None
+    }
+}
+
+/// Sanitize a download filename for `Content-Disposition: attachment; filename="..."`
+/// by keeping only ASCII `[A-Za-z0-9._-]`, preventing header/path injection,
+/// and enforcing the canonical extension for `kind`.
+#[must_use]
+pub fn sanitize_download_filename(raw: &str, kind: DownloadKind) -> String {
+    let base_name = raw.rsplit(['/', '\\']).next().unwrap_or(raw).trim();
+    let stem = base_name
+        .rsplit_once('.')
+        .map_or(base_name, |(s, _)| s);
+    let mut clean: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    while clean.contains("--") {
+        clean = clean.replace("--", "-");
+    }
+    let clean = clean.trim_matches(|c| c == '-' || c == '.');
+    let truncated: String = clean.chars().take(48).collect();
+    let final_stem = if truncated.is_empty() {
+        "download"
+    } else {
+        truncated.as_str()
+    };
+    format!("{final_stem}.{}", kind.ext())
+}
+
+/// Canonical safe download headers preventing content-type sniffing and inline XSS.
+#[must_use]
+pub fn safe_download_headers(kind: DownloadKind, filename: &str) -> Vec<(String, String)> {
+    let safe_name = sanitize_download_filename(filename, kind);
+    vec![
+        ("Content-Type".to_string(), kind.mime().to_string()),
+        (
+            "Content-Disposition".to_string(),
+            format!("attachment; filename=\"{safe_name}\""),
+        ),
+        ("X-Content-Type-Options".to_string(), "nosniff".to_string()),
+    ]
+}
+
 /// Local store file name `<sha256>.<ext>`.
 pub fn local_file_name(sha256: &str, kind: ContentKind) -> Option<String> {
     is_sha256(sha256).then(|| format!("{sha256}.{}", kind.ext()))
@@ -227,5 +419,36 @@ mod tests {
             assert_eq!(ContentKind::from_mime(k.mime()), Some(k));
             assert_eq!(ContentKind::from_ext(k.ext()), Some(k));
         }
+    }
+
+    #[test]
+    fn download_kind_blocks_xss_and_sanitizes_filenames() {
+        for bad in ["text/html", "image/svg+xml", "application/javascript", "text/xml"] {
+            assert_eq!(DownloadKind::from_mime(bad), None, "{bad}");
+        }
+        assert_eq!(DownloadKind::from_mime("application/pdf"), Some(DownloadKind::Pdf));
+        assert_eq!(
+            sniff_download(DownloadKind::PlainText, b"<script>alert(1)</script>"),
+            None
+        );
+        assert_eq!(
+            sniff_download(DownloadKind::Pdf, b"%PDF-1.7\n"),
+            Some(DownloadKind::Pdf)
+        );
+        assert_eq!(
+            sniff_download(DownloadKind::PlainText, b"hello world\n"),
+            Some(DownloadKind::PlainText)
+        );
+        assert_eq!(
+            sanitize_download_filename("../../evil\"\r\nname.html", DownloadKind::Pdf),
+            "evil-name.pdf"
+        );
+        let headers = safe_download_headers(DownloadKind::Pdf, "menu/guide.pdf");
+        assert!(headers.contains(&("Content-Type".to_string(), "application/pdf".to_string())));
+        assert!(headers.contains(&(
+            "Content-Disposition".to_string(),
+            "attachment; filename=\"guide.pdf\"".to_string()
+        )));
+        assert!(headers.contains(&("X-Content-Type-Options".to_string(), "nosniff".to_string())));
     }
 }

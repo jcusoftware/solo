@@ -1257,6 +1257,7 @@ fn collection_command_batch_and_undo_sync_cleanly_in_site_session() {
         uid: Some("col.blog".to_string()),
         id: "blog".to_string(),
         name: "Blog".to_string(),
+        kind: sws_ir::CollectionKind::Generic,
         description: None,
         fields: vec![CollectionFieldSchema {
             name: "author".to_string(),
@@ -1273,6 +1274,7 @@ fn collection_command_batch_and_undo_sync_cleanly_in_site_session() {
             list_component: None,
             detail_component: None,
         }),
+        blog: None,
         items: vec![CollectionItem {
             uid: Some("col.blog.first".to_string()),
             slug: "first-post".to_string(),

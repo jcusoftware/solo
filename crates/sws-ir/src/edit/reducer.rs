@@ -971,15 +971,19 @@ fn apply_command(
             let previous = CollectionSchemaPatch {
                 id: col.id.clone(),
                 name: col.name.clone(),
+                kind: col.kind,
                 description: col.description.clone(),
                 fields: col.fields.clone(),
                 routing: col.routing.clone(),
+                blog: col.blog.clone(),
             };
             col.id = schema.id.clone();
             col.name = schema.name.clone();
+            col.kind = schema.kind;
             col.description = schema.description.clone();
             col.fields = schema.fields.clone();
             col.routing = schema.routing.clone();
+            col.blog = schema.blog.clone();
             Ok((
                 Command::UpdateCollection {
                     uid: uid.clone(),

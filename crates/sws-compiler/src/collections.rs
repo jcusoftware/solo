@@ -17,7 +17,15 @@ pub(crate) struct PlannedCollectionPage {
     pub(crate) diag_path: String,
 }
 
-fn normalize_route(raw: &str) -> String {
+/// All synthesized pages, extra files (e.g. RSS/Atom feeds), and diagnostics
+/// produced while planning collections.
+pub(crate) struct PlannedCollectionsBundle {
+    pub(crate) pages: Vec<PlannedCollectionPage>,
+    pub(crate) extra_files: BTreeMap<String, String>,
+    pub(crate) diagnostics: Vec<CompilerDiagnostic>,
+}
+
+pub(crate) fn normalize_route(raw: &str) -> String {
     let trimmed = raw.trim_end_matches('/');
     if trimmed.is_empty() {
         "/".to_string()
@@ -26,7 +34,7 @@ fn normalize_route(raw: &str) -> String {
     }
 }
 
-fn paginated_route(list_path: &str, page_num: usize) -> String {
+pub(crate) fn paginated_route(list_path: &str, page_num: usize) -> String {
     let base = normalize_route(list_path);
     if page_num <= 1 {
         base
@@ -37,11 +45,11 @@ fn paginated_route(list_path: &str, page_num: usize) -> String {
     }
 }
 
-fn detail_route(pattern: &str, slug: &str) -> String {
+pub(crate) fn detail_route(pattern: &str, slug: &str) -> String {
     normalize_route(&pattern.replace("{slug}", slug))
 }
 
-fn output_path_for_route(route: &str) -> String {
+pub(crate) fn output_path_for_route(route: &str) -> String {
     let trimmed = route.trim_matches('/');
     if trimmed.is_empty() {
         "index.html".to_string()
@@ -52,7 +60,12 @@ fn output_path_for_route(route: &str) -> String {
     }
 }
 
-fn elem(tag: &str, attrs: BTreeMap<String, String>, classes: Vec<&str>, children: Vec<Node>) -> Node {
+pub(crate) fn elem(
+    tag: &str,
+    attrs: BTreeMap<String, String>,
+    classes: Vec<&str>,
+    children: Vec<Node>,
+) -> Node {
     Node::Element {
         uid: None,
         id: attrs.get("id").cloned(),
@@ -64,14 +77,14 @@ fn elem(tag: &str, attrs: BTreeMap<String, String>, classes: Vec<&str>, children
     }
 }
 
-fn text(value: impl Into<String>) -> Node {
+pub(crate) fn text(value: impl Into<String>) -> Node {
     Node::Text {
         uid: None,
         value: value.into(),
     }
 }
 
-fn build_nav_header(doc: &SiteDocument) -> Node {
+pub(crate) fn build_nav_header(doc: &SiteDocument) -> Node {
     let mut nav_links = Vec::new();
     let mut seen_routes = BTreeSet::new();
     for p in &doc.pages {
@@ -127,7 +140,7 @@ fn build_nav_header(doc: &SiteDocument) -> Node {
     )
 }
 
-fn build_footer(doc: &SiteDocument) -> Node {
+pub(crate) fn build_footer(doc: &SiteDocument) -> Node {
     elem(
         "footer",
         BTreeMap::new(),
@@ -136,7 +149,7 @@ fn build_footer(doc: &SiteDocument) -> Node {
     )
 }
 
-fn build_pagination_nav(list_path: &str, current: usize, total_pages: usize) -> Node {
+pub(crate) fn build_pagination_nav(list_path: &str, current: usize, total_pages: usize) -> Node {
     let mut items = Vec::new();
     if current > 1 {
         items.push(elem(
@@ -400,17 +413,39 @@ pub(crate) fn planned_collection_routes(doc: &SiteDocument) -> Vec<String> {
             routes.push(detail_route(&routing.detail_pattern, &item.slug));
         }
     }
+    routes.extend(crate::blog::planned_blog_taxonomy_routes(doc));
     routes
 }
 
-/// Plan and expand all routed collection list and item-detail pages (`#106`).
-///
-/// Any exact or case-insensitive route collision with static pages, reserved
-/// files, or other collection routes emits `collection_route_collision`.
-pub(crate) fn plan_collection_pages(
-    doc: &SiteDocument,
-) -> (Vec<PlannedCollectionPage>, Vec<CompilerDiagnostic>) {
+/// Register a collection route in the case-insensitive collision map.
+pub(crate) fn register_collection_route(
+    used_lower: &mut BTreeMap<String, String>,
+    diags: &mut Vec<CompilerDiagnostic>,
+    route: &str,
+    diag_path: &str,
+) -> bool {
+    let out_path = output_path_for_route(route);
+    let lower = out_path.to_ascii_lowercase();
+    if let Some(prev) = used_lower.get(&lower) {
+        diags.push(CompilerDiagnostic::error(
+            "collection_route_collision",
+            diag_path,
+            format!(
+                "collection route '{route}' ('{out_path}') collides with existing output '{prev}'"
+            ),
+        ));
+        false
+    } else {
+        used_lower.insert(lower, out_path);
+        true
+    }
+}
+
+/// Plan and expand all routed collection list, item-detail, taxonomy, and feed
+/// outputs (`#106`, `#107`, `#108`, `#110`).
+pub(crate) fn plan_collections_bundle(doc: &SiteDocument) -> PlannedCollectionsBundle {
     let mut planned = Vec::new();
+    let mut extra_files = BTreeMap::new();
     let mut diags = Vec::new();
 
     // Seed collision table with static pages and reserved outputs.
@@ -432,28 +467,44 @@ pub(crate) fn plan_collection_pages(
         }
     }
 
-    let mut register_route = |route: &str, diag_path: &str, diags: &mut Vec<CompilerDiagnostic>| {
-        let out_path = output_path_for_route(route);
-        let lower = out_path.to_ascii_lowercase();
-        if let Some(prev) = used_lower.get(&lower) {
-            diags.push(CompilerDiagnostic::error(
-                "collection_route_collision",
-                diag_path,
-                format!(
-                    "collection route '{route}' ('{out_path}') collides with existing output '{prev}'"
-                ),
-            ));
-            false
-        } else {
-            used_lower.insert(lower, out_path);
-            true
-        }
-    };
-
     for (c_idx, col) in doc.collections.iter().enumerate() {
         let Some(routing) = &col.routing else {
             continue;
         };
+        if col.kind == sws_ir::CollectionKind::Blog {
+            let (blog_pages, blog_feeds) = {
+                let mut reg = |route: &str, diag_path: &str| {
+                    register_collection_route(&mut used_lower, &mut diags, route, diag_path)
+                };
+                crate::blog::plan_blog_collection(doc, c_idx, col, routing, &mut reg)
+            };
+            planned.extend(blog_pages);
+            for (feed_path, feed_xml) in blog_feeds {
+                let lower = feed_path.to_ascii_lowercase();
+                if let Some(prev) = used_lower.get(&lower) {
+                    diags.push(CompilerDiagnostic::error(
+                        "collection_route_collision",
+                        format!("collections[{c_idx}].blog"),
+                        format!(
+                            "blog feed '{feed_path}' collides with existing output '{prev}'"
+                        ),
+                    ));
+                } else {
+                    used_lower.insert(lower, feed_path.clone());
+                    extra_files.insert(feed_path, feed_xml);
+                }
+            }
+            continue;
+        }
+        if col.kind == sws_ir::CollectionKind::Gallery {
+            let mut reg = |route: &str, diag_path: &str| {
+                register_collection_route(&mut used_lower, &mut diags, route, diag_path)
+            };
+            planned.extend(crate::gallery::plan_gallery_collection(
+                doc, c_idx, col, routing, &mut reg,
+            ));
+            continue;
+        }
         let published: Vec<&CollectionItem> = col.items.iter().filter(|it| !it.draft).collect();
         let page_size = usize::try_from(routing.page_size.max(1)).unwrap_or(10);
         let total_pages = published.len().div_ceil(page_size).max(1);
@@ -462,7 +513,7 @@ pub(crate) fn plan_collection_pages(
         for page_num in 1..=total_pages {
             let route = paginated_route(&routing.list_path, page_num);
             let diag_path = format!("collections[{c_idx}].routing.list_path");
-            if !register_route(&route, &diag_path, &mut diags) {
+            if !register_collection_route(&mut used_lower, &mut diags, &route, &diag_path) {
                 continue;
             }
             let start = (page_num - 1) * page_size;
@@ -524,6 +575,12 @@ pub(crate) fn plan_collection_pages(
                 ),
             ]);
             let expanded = expand_page_body_with_scope(doc, &route, &body, scope);
+            let json_ld = crate::events::event_list_json_ld_blocks(
+                doc,
+                col,
+                page_items,
+                &routing.detail_pattern,
+            );
             let page = Page {
                 id: format!("collection-{}-page-{page_num}", col.id),
                 route: RoutePattern::Static { path: route },
@@ -533,7 +590,7 @@ pub(crate) fn plan_collection_pages(
                 noindex: false,
                 is_not_found: false,
                 open_graph: None,
-                json_ld: Vec::new(),
+                json_ld,
                 scripts: Vec::new(),
                 body,
             };
@@ -551,7 +608,7 @@ pub(crate) fn plan_collection_pages(
             }
             let route = detail_route(&routing.detail_pattern, &item.slug);
             let diag_path = format!("collections[{c_idx}].items[{i_idx}]");
-            if !register_route(&route, &diag_path, &mut diags) {
+            if !register_collection_route(&mut used_lower, &mut diags, &route, &diag_path) {
                 continue;
             }
 
@@ -579,6 +636,8 @@ pub(crate) fn plan_collection_pages(
                 ),
             ]);
             let expanded = expand_page_body_with_scope(doc, &route, &body, scope);
+            let json_ld =
+                crate::events::event_detail_json_ld_blocks(doc, col, item, &route);
             let page = Page {
                 id: format!("collection-{}-{}", col.id, item.slug),
                 route: RoutePattern::Static { path: route },
@@ -588,7 +647,7 @@ pub(crate) fn plan_collection_pages(
                 noindex: false,
                 is_not_found: false,
                 open_graph: None,
-                json_ld: Vec::new(),
+                json_ld,
                 scripts: Vec::new(),
                 body,
             };
@@ -600,7 +659,11 @@ pub(crate) fn plan_collection_pages(
         }
     }
 
-    (planned, diags)
+    PlannedCollectionsBundle {
+        pages: planned,
+        extra_files,
+        diagnostics: diags,
+    }
 }
 
 #[cfg(test)]
@@ -694,6 +757,7 @@ mod tests {
             uid: Some("col.blog".to_string()),
             id: "blog".to_string(),
             name: "Journal".to_string(),
+            kind: sws_ir::CollectionKind::Generic,
             description: Some("Updates and notes.".to_string()),
             fields: vec![CollectionFieldSchema {
                 name: "author".to_string(),
@@ -710,6 +774,7 @@ mod tests {
                 list_component: None,
                 detail_component: None,
             }),
+            blog: None,
             items: vec![
                 CollectionItem {
                     uid: Some("col.blog.1".to_string()),

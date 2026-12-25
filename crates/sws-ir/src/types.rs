@@ -55,6 +55,10 @@ pub struct SiteDocument {
     pub forms: BTreeMap<String, FormSchema>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collections: Vec<CollectionDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events: Option<SiteEventsConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<SearchConfig>,
     #[serde(default)]
     #[cfg_attr(feature = "jsonschema", schemars(extend("minItems" = 1)))]
     pub pages: Vec<Page>,
@@ -84,6 +88,8 @@ impl Default for SiteDocument {
             components: BTreeMap::new(),
             forms: BTreeMap::new(),
             collections: Vec::new(),
+            events: None,
+            search: None,
             pages: Vec::new(),
             seo: SeoMeta::default(),
             media: BTreeMap::new(),
@@ -601,6 +607,97 @@ pub struct CollectionItem {
     pub fields: BTreeMap<String, Value>,
 }
 
+/// Event source for the core public events calendar (`#110`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum EventsSource {
+    #[default]
+    D1OrCms,
+    GoogleCalendarSync,
+}
+
+/// Site-level static search index configuration (`#109`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct SearchConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minimum" = 1024, "maximum" = 131072)))]
+    pub max_index_bytes: Option<usize>,
+}
+
+/// Site-level public events calendar configuration (`#110`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct SiteEventsConfig {
+    pub enabled: bool,
+    #[serde(default)]
+    pub source: EventsSource,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub timezone: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heading: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// Semantic kind for a [`CollectionDef`] (`#110`, `#107`, `#108`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum CollectionKind {
+    #[default]
+    Generic,
+    Blog,
+    Events,
+    Gallery,
+}
+
+impl CollectionKind {
+    #[must_use]
+    pub const fn is_generic(&self) -> bool {
+        matches!(self, Self::Generic)
+    }
+}
+
+/// Blog author profile metadata (`#107`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct BlogAuthor {
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bio: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// Configuration for a [`CollectionKind::Blog`] collection (`#107`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct BlogConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_path_prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category_path_prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_path_prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rss_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atom_path: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub authors: BTreeMap<String, BlogAuthor>,
+}
+
 /// Schema-driven repeatable content collection (`#104`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
@@ -613,12 +710,16 @@ pub struct CollectionDef {
     pub id: String,
     #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
     pub name: String,
+    #[serde(default, skip_serializing_if = "CollectionKind::is_generic")]
+    pub kind: CollectionKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(default)]
     pub fields: Vec<CollectionFieldSchema>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routing: Option<CollectionRouting>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blog: Option<BlogConfig>,
     #[serde(default)]
     pub items: Vec<CollectionItem>,
 }
@@ -631,10 +732,14 @@ pub struct CollectionSchemaPatch {
     pub id: String,
     #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
     pub name: String,
+    #[serde(default, skip_serializing_if = "CollectionKind::is_generic")]
+    pub kind: CollectionKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(default)]
     pub fields: Vec<CollectionFieldSchema>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routing: Option<CollectionRouting>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blog: Option<BlogConfig>,
 }
