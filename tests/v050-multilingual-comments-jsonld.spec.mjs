@@ -218,42 +218,45 @@ test.describe('v0.5.0 Multilingual, Comments & Extended JSON-LD (#111, #113, #11
 
   test('#111 multilingual pages set lang, hreflang, sitemap alternates, and zero-JS switcher passes a11y', async ({
     browser,
+    page,
   }) => {
-    const context = await browser.newContext({ javaScriptEnabled: false });
-    const page = await context.newPage();
+    // 1. Verify zero-JS locale switcher navigation in a JS-disabled context
+    const noJsContext = await browser.newContext({ javaScriptEnabled: false });
+    const noJsPage = await noJsContext.newPage();
 
-    await page.goto(`${staticUrl}/`, { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(page.locator('head link[rel="alternate"][hreflang="es"]')).toHaveAttribute(
+    await noJsPage.goto(`${staticUrl}/`, { waitUntil: 'domcontentloaded' });
+    await expect(noJsPage.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(noJsPage.locator('head link[rel="alternate"][hreflang="es"]')).toHaveAttribute(
       'href',
       'https://hearthstone.example/es',
     );
-    await expect(page.locator('head link[rel="alternate"][hreflang="x-default"]')).toHaveAttribute(
+    await expect(noJsPage.locator('head link[rel="alternate"][hreflang="x-default"]')).toHaveAttribute(
       'href',
       'https://hearthstone.example/',
     );
 
-    const axeEn = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
-    expect(axeEn.violations).toEqual([]);
-
-    // Navigate via zero-JS locale switcher
-    await page.locator('nav.sws-locale-switcher a[hreflang="es"]').click();
-    await page.waitForLoadState('domcontentloaded');
-    await expect(page.locator('html')).toHaveAttribute('lang', 'es');
-    await expect(page.locator('h1')).toHaveText('Diario de Hearthstone');
-    await expect(page.locator('nav.sws-locale-switcher a[hreflang="es"]')).toHaveAttribute(
+    await noJsPage.locator('nav.sws-locale-switcher a[hreflang="es"]').click();
+    await noJsPage.waitForLoadState('domcontentloaded');
+    await expect(noJsPage.locator('html')).toHaveAttribute('lang', 'es');
+    await expect(noJsPage.locator('h1')).toHaveText('Diario de Hearthstone');
+    await expect(noJsPage.locator('nav.sws-locale-switcher a[hreflang="es"]')).toHaveAttribute(
       'aria-current',
       'page',
     );
+    await noJsContext.close();
 
+    // 2. Run axe WCAG 2.2 AA on both locales (requires JS enabled for axe-core evaluation)
+    await page.goto(`${staticUrl}/`, { waitUntil: 'domcontentloaded' });
+    const axeEn = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+    expect(axeEn.violations).toEqual([]);
+
+    await page.goto(`${staticUrl}/es/`, { waitUntil: 'domcontentloaded' });
     const axeEs = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
     expect(axeEs.violations).toEqual([]);
 
     const sitemap = fs.readFileSync(path.join(outDir, 'sitemap.xml'), 'utf8');
     expect(sitemap).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');
     expect(sitemap).toContain('<xhtml:link rel="alternate" hreflang="es" href="https://hearthstone.example/es"/>');
-
-    await context.close();
   });
 
   test('#115 emits valid Article, Event, and FAQPage JSON-LD and preserves demo Menu JSON-LD', async ({
