@@ -25,6 +25,7 @@
 pub mod bookings;
 pub mod checkout;
 pub mod comments;
+pub mod conversions;
 pub mod downloads;
 pub mod events;
 pub mod forms;
@@ -134,8 +135,24 @@ mod wasm {
             Route::EventIcs(id) => crate::events::wasm::handle(&req, env, Some(&id)).await,
             Route::Download(sha) => crate::downloads::wasm::handle(&req, env, &sha).await,
             Route::BookingSlots => crate::bookings::wasm::handle(&mut req, env, true).await,
-            Route::Bookings => crate::bookings::wasm::handle(&mut req, env, false).await,
+            Route::Bookings => {
+                let resp = crate::bookings::wasm::handle(&mut req, env, false).await?;
+                if resp.status_code() == 201 {
+                    let conv_env = env.clone();
+                    ctx.wait_until(async move {
+                        crate::conversions::wasm::record_server_event(
+                            &conv_env,
+                            "booking_created",
+                            "booking",
+                            "/api/bookings",
+                        )
+                        .await;
+                    });
+                }
+                Ok(resp)
+            }
             Route::Checkout => demo_checkout(&mut req, env).await,
+            Route::Conversions => crate::conversions::wasm::handle(&mut req, env).await,
             Route::MethodNotAllowed(allow) => {
                 let resp = json_response(405, &error_body("method_not_allowed"))?;
                 resp.headers().set("Allow", allow)?;
@@ -228,6 +245,18 @@ mod wasm {
         };
 
         schedule_notifications(env, ctx, form_id, &submission, id);
+        let conv_env = env.clone();
+        let conv_key = form_id.to_string();
+        let conv_route = submission.source_route.clone();
+        ctx.wait_until(async move {
+            crate::conversions::wasm::record_server_event(
+                &conv_env,
+                "form_submit",
+                &conv_key,
+                &conv_route,
+            )
+            .await;
+        });
 
         if compat_inquire {
             json_response(201, &serde_json::json!({ "ok": true, "id": id }))
@@ -375,7 +404,7 @@ mod wasm {
         }
     }
 
-    async fn newsletter(req: &mut Request, env: &Env, _ctx: &Context) -> Result<Response> {        let fields = match read_fields(req).await? {
+    async fn newsletter(req: &mut Request, env: &Env, ctx: &Context) -> Result<Response> {        let fields = match read_fields(req).await? {
             Ok(f) => f,
             Err(resp) => return Ok(resp),
         };
@@ -417,6 +446,17 @@ mod wasm {
             console_error!("newsletter insert failed: {e}");
             return json_response(500, &error_body("storage_failed"));
         }
+        let conv_env = env.clone();
+        let conv_route = signup.source_route.clone();
+        ctx.wait_until(async move {
+            crate::conversions::wasm::record_server_event(
+                &conv_env,
+                "newsletter_signup",
+                "newsletter",
+                &conv_route,
+            )
+            .await;
+        });
         json_response(
             201,
             // Generic body: never reveal whether an address was already on the list.

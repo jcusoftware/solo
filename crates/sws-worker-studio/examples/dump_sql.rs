@@ -13,6 +13,22 @@ use serde_json::json;
 
 fn main() {
     let flag = |f: &str| std::env::args().any(|a| a == f);
+    if flag("--analytics") {
+        let rows: Vec<_> = sws_worker_studio::analytics::sql::ALL
+            .iter()
+            .map(|(name, sql, tenant)| json!({ "name": name, "sql": sql, "tenant": tenant }))
+            .collect();
+        println!("{}", serde_json::Value::Array(rows));
+        return;
+    }
+    if flag("--conversions") {
+        let rows: Vec<_> = sws_worker_studio::conversions::sql::ALL
+            .iter()
+            .map(|(name, sql, tenant)| json!({ "name": name, "sql": sql, "tenant": tenant }))
+            .collect();
+        println!("{}", serde_json::Value::Array(rows));
+        return;
+    }
     if flag("--comments") {
         let rows: Vec<_> = sws_worker_studio::comments::sql::ALL
             .iter()

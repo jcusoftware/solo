@@ -1633,11 +1633,26 @@ export function BuilderApp({ store }) {
                           ) ||
                           store.seoState.value?.pages?.[0] ||
                           null,
+                        pages: store.seoState.value?.pages || [],
                         seo: store.seoState.value?.seo || null,
                         media: store.mediaState.value?.media || {},
                         diagnostics: store.compilerDiagnostics.value,
                         onSetPageSeo: (payload) => store.setPageSeo(payload),
                         onSetSiteSeo: (seo) => store.setSiteSeo(seo),
+                        onSelectPage: (pid) => store.selectPage(pid),
+                        onFocusFix: (target) => {
+                          if (target?.tab) {
+                            store.activeTab.value = target.tab;
+                          }
+                          if (target?.fieldId && typeof document !== 'undefined') {
+                            requestAnimationFrame(() => {
+                              const el = document.getElementById(target.fieldId);
+                              if (el && typeof el.focus === 'function') {
+                                el.focus();
+                              }
+                            });
+                          }
+                        },
                       })
                     : store.activeTab.value === 'forms'
                       ? h(FormBuilderPanel, {

@@ -733,6 +733,37 @@ pub(crate) fn run_diagnostics_with_expanded(
         );
     }
 
+    // Site-wide sitemap diagnostics (#123)
+    let has_indexable_pages = doc.pages.iter().any(|p| !p.is_not_found && !p.noindex);
+    if doc.seo.sitemap_routes.is_empty() && has_indexable_pages {
+        diags.push(CompilerDiagnostic::warning(
+            "seo_sitemap_empty",
+            "seo.sitemap_routes",
+            "seo.sitemap_routes is empty while indexable pages exist; add routes to control sitemap.xml",
+        ));
+    } else {
+        for raw_route in &doc.seo.sitemap_routes {
+            let trimmed = raw_route.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let norm = norm_route_path(trimmed);
+            let matches_static = known_static_routes.contains(&norm);
+            let matches_dynamic = dynamic_prefixes
+                .iter()
+                .any(|p| p != "/" && (norm == *p || norm.starts_with(&format!("{p}/"))));
+            if !matches_static && !matches_dynamic {
+                diags.push(CompilerDiagnostic::warning(
+                    "seo_sitemap_unknown_route",
+                    "seo.sitemap_routes",
+                    format!(
+                        "sitemap route '{trimmed}' does not match any page route or redirect"
+                    ),
+                ));
+            }
+        }
+    }
+
     // 6. Plugin lint diagnostics
     if let Some(reg) = registry {
         for pd in reg.collect_diagnostics(doc, raw_input) {
@@ -1068,4 +1099,124 @@ fn check_expanded_page_body(
                 }
             }
         }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CompileOptions, compile_site};
+    use serde_json::json;
+
+    fn minimal_doc(sitemap_routes: Vec<&str>) -> SiteDocument {
+        serde_json::from_value(json!({
+            "schema_version": 1,
+            "slug": "test-site",
+            "name": "Test Site",
+            "locale": "en-US",
+            "base_url": "https://test-site.example",
+            "tokens": {
+                "colors": { "bg": "#FFFFFF", "text": "#111111" },
+                "fonts": { "body": "system-ui, sans-serif" },
+                "contrast_pairs": [
+                    { "foreground": "text", "background": "bg", "min_ratio": 4.5, "usage": "body" }
+                ]
+            },
+            "pages": [
+                {
+                    "id": "home",
+                    "route": { "kind": "static", "path": "/" },
+                    "title": "Test Home Page",
+                    "description": "A valid meta description that is long enough for SEO checks.",
+                    "body": [
+                        {
+                            "type": "element",
+                            "tag": "a",
+                            "attrs": { "href": "#main" },
+                            "classes": ["skip-link"],
+                            "children": [{ "type": "text", "value": "Skip to content" }]
+                        },
+                        {
+                            "type": "element",
+                            "tag": "header",
+                            "children": [{ "type": "text", "value": "Site header" }]
+                        },
+                        {
+                            "type": "element",
+                            "tag": "main",
+                            "attrs": { "id": "main", "tabindex": "-1" },
+                            "children": [
+                                {
+                                    "type": "element",
+                                    "tag": "h1",
+                                    "children": [{ "type": "text", "value": "Welcome" }]
+                                }
+                            ]
+                        },
+                        {
+                            "type": "element",
+                            "tag": "footer",
+                            "children": [{ "type": "text", "value": "Site footer" }]
+                        }
+                    ]
+                }
+            ],
+            "seo": {
+                "sitemap_routes": sitemap_routes
+            }
+        }))
+        .expect("valid minimal SiteDocument")
+    }
+
+    #[test]
+    fn emits_seo_sitemap_empty_when_indexable_pages_exist_and_sitemap_routes_empty() {
+        let doc = minimal_doc(vec![]);
+        let compiled = compile_site(&doc, None, &CompileOptions::default()).expect("compiles");
+        assert!(
+            compiled.diagnostics.iter().any(|d| d.code == "seo_sitemap_empty"
+                && d.level == DiagnosticLevel::Warning
+                && d.path == "seo.sitemap_routes"),
+            "expected seo_sitemap_empty warning, got: {:?}",
+            compiled.diagnostics
+        );
+    }
+
+    #[test]
+    fn does_not_emit_seo_sitemap_empty_when_all_pages_noindex() {
+        let mut doc = minimal_doc(vec![]);
+        doc.pages[0].noindex = true;
+        let compiled = compile_site(&doc, None, &CompileOptions::default()).expect("compiles");
+        assert!(
+            !compiled
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "seo_sitemap_empty"),
+            "did not expect seo_sitemap_empty when all pages are noindex: {:?}",
+            compiled.diagnostics
+        );
+    }
+
+    #[test]
+    fn emits_seo_sitemap_unknown_route_for_unmatched_route_and_allows_known_or_redirect() {
+        let mut doc = minimal_doc(vec!["/", "/old", "/missing"]);
+        doc.seo.redirects.push(sws_ir::RedirectRule {
+            from: "/old".to_string(),
+            to: "/".to_string(),
+            status: 301,
+        });
+        let compiled = compile_site(&doc, None, &CompileOptions::default()).expect("compiles");
+        let unknown: Vec<_> = compiled
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "seo_sitemap_unknown_route")
+            .collect();
+        assert_eq!(
+            unknown.len(),
+            1,
+            "expected 1 unknown route, got: {:?}",
+            compiled.diagnostics
+        );
+        assert_eq!(unknown[0].level, DiagnosticLevel::Warning);
+        assert_eq!(unknown[0].path, "seo.sitemap_routes");
+        assert!(unknown[0].message.contains("/missing"));
+    }
 }

@@ -28,6 +28,7 @@
 //! ([`sws_security::headers::STUDIO_HEADERS`]) and `Cache-Control: no-store`;
 //! the wasm glue below only adapts `worker` types to it.
 
+pub mod analytics;
 pub mod asset_repo;
 pub mod assets_api;
 pub mod auth;
@@ -35,6 +36,7 @@ pub mod auth_repo;
 pub mod bounds;
 pub mod comments;
 pub mod contacts;
+pub mod conversions;
 pub mod deploy;
 pub mod inbox;
 pub mod model;
@@ -281,6 +283,40 @@ mod wasm {
                         crate::inbox::logic::redact_pii_for_log(&crate::auth::secret::redact(
                             &e.to_string()
                         ))
+                    );
+                    to_response(respond::internal_error())?
+                }
+            };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        // Cloudflare Web Analytics (#120).
+        if let Some(route) = url
+            .as_ref()
+            .and_then(|u| crate::analytics::parse_route(u.path()))
+        {
+            let resp = match crate::analytics::http::handle(req, &env, route).await {
+                Ok(r) => r,
+                Err(e) => {
+                    console_error!(
+                        "unhandled analytics error: {}",
+                        crate::auth::secret::redact(&e.to_string())
+                    );
+                    to_response(respond::internal_error())?
+                }
+            };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        // Aggregated PII-free conversion analytics (#121).
+        if let Some(route) = url
+            .as_ref()
+            .and_then(|u| crate::conversions::parse_route(u.path()))
+        {
+            let resp = match crate::conversions::http::handle(req, &env, route).await {
+                Ok(r) => r,
+                Err(e) => {
+                    console_error!(
+                        "unhandled conversions error: {}",
+                        crate::auth::secret::redact(&e.to_string())
                     );
                     to_response(respond::internal_error())?
                 }

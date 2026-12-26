@@ -3,6 +3,15 @@
 // Declarations only; this package ships no JavaScript.
 
 /**
+ * Optional cookieless analytics and conversion aggregation configuration (`#120`, `#121`).
+ */
+export interface AnalyticsConfig {
+  cloudflare_beacon_token?: string | null;
+  enabled?: boolean;
+  track_conversions?: boolean;
+}
+
+/**
  * One ID assigned (or re-assigned) by the upgrade.
  */
 export interface AssignedId {
@@ -350,6 +359,37 @@ export interface ComponentDef {
   props?: Record<string, PropSpec>;
   slots?: string[];
   template?: Node[];
+}
+
+/**
+ * Consent category for optional third-party tools (`#122`).
+ */
+export type ConsentCategory = "analytics" | "marketing" | "functional";
+
+/**
+ * Conditional consent banner configuration (`#122`).
+ * When `None` or `tools` is empty, compiled sites emit zero banner HTML,
+ * zero consent JS, and zero cookies.
+ */
+export interface ConsentConfig {
+  accept_label?: string | null;
+  banner_body?: string | null;
+  banner_title?: string | null;
+  manage_label?: string | null;
+  reject_label?: string | null;
+  tools?: ConsentTool[];
+}
+
+/**
+ * Third-party script gated behind explicit visitor consent (`#122`).
+ */
+export interface ConsentTool {
+  async_load?: boolean;
+  category: ConsentCategory;
+  defer?: boolean;
+  id: string;
+  label: string;
+  script_src: string;
 }
 
 /**
@@ -778,10 +818,12 @@ export interface SeoMeta {
  * Deterministic intermediate representation for a Solo Website System (SWS) site.
  */
 export interface SiteDocument {
+  analytics?: AnalyticsConfig | null;
   base_url: string;
   breakpoints?: Breakpoint[];
   collections?: CollectionDef[];
   components?: Record<string, ComponentDef>;
+  consent?: ConsentConfig | null;
   data?: Record<string, unknown>;
   events?: SiteEventsConfig | null;
   faqs?: Record<string, FaqItem[]>;

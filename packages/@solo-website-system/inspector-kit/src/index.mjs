@@ -14,5 +14,11 @@ export { DiagnosticsPanel } from './DiagnosticsPanel.mjs';
 export { MediaLibraryPanel } from './MediaLibraryPanel.mjs';
 export { PagesNavPanel } from './PagesNavPanel.mjs';
 export { SeoPanel } from './SeoPanel.mjs';
+export { SeoChecklistPanel } from './SeoChecklistPanel.mjs';
+export {
+  buildSeoChecklist,
+  isSeoChecklistDiagnostic,
+  resolveFixTarget,
+} from './seo-checklist.mjs';
 export { FormBuilderPanel } from './FormBuilderPanel.mjs';
 export { ImportReviewPanel } from './ImportReviewPanel.mjs';

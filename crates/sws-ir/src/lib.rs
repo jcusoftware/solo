@@ -15,10 +15,10 @@ pub mod validate;
 pub use patch::{IrError, IrPatch, apply_patch};
 pub use schema::site_document_json_schema;
 pub use types::{
-    BlogAuthor, BlogConfig, Breakpoint, CollectionDef, CollectionFieldKind, CollectionFieldSchema,
-    CollectionItem, CollectionKind, CollectionRouting, CollectionSchemaPatch, ComponentDef,
-    ContrastPair, CropRect, DesignTokens, EventsSource, FaqItem, FocalPoint, FontTokens,
-    FormFieldKind,
+    AnalyticsConfig, BlogAuthor, BlogConfig, Breakpoint, CollectionDef, CollectionFieldKind,
+    CollectionFieldSchema, CollectionItem, CollectionKind, CollectionRouting,
+    CollectionSchemaPatch, ComponentDef, ConsentCategory, ConsentConfig, ConsentTool, ContrastPair,
+    CropRect, DesignTokens, EventsSource, FaqItem, FocalPoint, FontTokens, FormFieldKind,
     FormFieldOption, FormFieldSchema, FormSchema, IrStyleRule, JsonLdBlock, LocaleConfig,
     MediaAsset, Node, Page, PageLocaleVariant, PageOpenGraph, PropKind, PropSpec, RedirectRule,
     RoutePattern, ScriptRef, SearchConfig, SeoMeta, SiteDocument, SiteEventsConfig,
@@ -204,6 +204,8 @@ mod tests {
             collections: Vec::new(),
             events: None,
             search: None,
+            analytics: None,
+            consent: None,
             locales: Vec::new(),
             faqs: BTreeMap::new(),
             pages: vec![

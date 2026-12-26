@@ -208,6 +208,8 @@ pub(crate) fn convert_site(
         faqs: BTreeMap::new(),
         events: None,
         search: None,
+        analytics: None,
+        consent: None,
         pages,
         seo: SeoMeta {
             title_template: None,

@@ -997,6 +997,8 @@ mod tests {
             collections: Vec::new(),
             events: None,
             search: None,
+            analytics: None,
+            consent: None,
             locales: Vec::new(),
             faqs: BTreeMap::new(),
             pages: vec![Page {
@@ -1044,7 +1046,10 @@ mod tests {
                 ],
                 translations: BTreeMap::new(),
             }],
-            seo: Default::default(),
+            seo: sws_ir::SeoMeta {
+                sitemap_routes: vec!["/".to_string()],
+                ..Default::default()
+            },
             media: BTreeMap::new(),
             scripts: Vec::new(),
             data: BTreeMap::new(),

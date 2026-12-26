@@ -249,6 +249,33 @@ pub fn validate_ir(doc: &SiteDocument) -> Vec<IrValidationError> {
         ));
     }
 
+    if let Some(analytics) = &doc.analytics
+        && let Some(token) = analytics.cloudflare_beacon_token.as_deref()
+        && !(token.len() == 32 && token.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+    {
+        errors.push(IrValidationError::new(
+            "analytics.cloudflare_beacon_token",
+            "cloudflare_beacon_token must be a 32-character lowercase hex string",
+        ));
+    }
+
+    if let Some(consent) = &doc.consent {
+        for (idx, tool) in consent.tools.iter().enumerate() {
+            if !is_valid_form_id(&tool.id) {
+                errors.push(IrValidationError::new(
+                    format!("consent.tools[{idx}].id"),
+                    "tool id must match ^[a-z0-9][a-z0-9_-]{0,63}$",
+                ));
+            }
+            if !is_valid_https_url(&tool.script_src) {
+                errors.push(IrValidationError::new(
+                    format!("consent.tools[{idx}].script_src"),
+                    "tool script_src must be a valid https:// URL",
+                ));
+            }
+        }
+    }
+
     for (key, hex) in &doc.tokens.colors {
         if key.trim().is_empty() {
             errors.push(IrValidationError::new(

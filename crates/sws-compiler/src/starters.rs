@@ -734,6 +734,8 @@ fn build_starter_doc(spec: &StarterSpec) -> SiteDocument {
         collections: Vec::new(),
         events: None,
         search: None,
+        analytics: None,
+        consent: None,
         locales: Vec::new(),
         faqs: BTreeMap::new(),
         pages: vec![home_page, not_found_page],
