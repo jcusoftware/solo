@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
+### Added
+
+- **Collections & Content Model (`#104`–`#106`, PR #206)**:
+  - Schema-driven collections and reducer commands in `sws-ir`, generated TypeScript types and JSON Schema in `sws-codegen`, and deterministic collection list/detail pages with static pagination in `sws-compiler`.
+- **Blog, Search & Media Content (`#107`–`#110`, PR #208)**:
+  - Blog collection with taxonomies (tags, categories, authors), `Article` JSON-LD, and RSS/Atom feeds.
+  - Gallery lightbox with no-JS fallback, privacy-enhanced click-to-load embeds, and safe asset downloads (`sws-compiler`, `sws-assets`, `sws-worker-site`).
+  - Bounded compile-time static search index and accessible search UI (`sws-compiler`).
+  - Generic events and `Event` JSON-LD promoted from the hospitality pack to core.
+- **Multilingual, Scheduling, Comments, Restore Points & JSON-LD (`#111`–`#115`, PR #209)**:
+  - Per-locale pages with `hreflang` and a locale switcher (`sws-compiler`).
+  - Scheduled publishing via Cloudflare Cron Triggers in `sws-worker-studio`.
+  - Moderated, Turnstile-protected comments.
+  - Site-wide restore points with an audit trail in `sws-worker-studio`.
+  - Extended JSON-LD (`Article`, `Event`, `FAQPage`) in `sws-compiler`.
+
 ## [0.4.1] - 2026-12-05
 
 Post-release code-review remediation of v0.4.0 "Import Static Sites" — 24 findings triaged (0 high, 6 medium, 10 low, 8 info); every actionable finding fixed with a regression test. Full findings ledger, dedup map, and won't-fix justifications in PR #204.
