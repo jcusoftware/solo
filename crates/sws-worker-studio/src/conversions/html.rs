@@ -138,7 +138,7 @@ pub fn render_conversions_page(p: &ConversionsPageParams<'_>) -> String {
   <nav aria-label=\"Conversion range\">\n\
     <ul>{range_links}</ul>\n\
   </nav>\n\
-  <main id=\"main\">\n\
+  <main id=\"main\" tabindex=\"-1\">\n\
     <section aria-labelledby=\"overview-heading\">\n\
       <h2 id=\"overview-heading\">Summary (Last {days} Days)</h2>\n\
       <dl>\n\

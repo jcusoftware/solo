@@ -148,7 +148,7 @@ pub fn render_analytics_page(p: &AnalyticsPageParams<'_>) -> String {
   <nav aria-label=\"Analytics range\">\n\
     <ul>{range_links}</ul>\n\
   </nav>\n\
-  <main id=\"main\">\n\
+  <main id=\"main\" tabindex=\"-1\">\n\
     <section aria-labelledby=\"setup-heading\">\n\
       <h2 id=\"setup-heading\">Cookieless Setup &amp; Configuration</h2>\n\
       <dl>\n\
