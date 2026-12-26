@@ -39,4 +39,7 @@ GITHUB_OAUTH_CLIENT_ID=
 STUDIO_OWNER_GITHUB_ID=
 # SECRET (never commit): GitHub OAuth App client secret. `wrangler secret put` in production.
 GITHUB_OAUTH_CLIENT_SECRET=
+# SECRET (never commit): Master key for deriving per-endpoint webhook HMAC secrets (#119).
+# Required for creating webhook endpoints and dispatching signed deliveries.
+# WEBHOOK_SECRET_KEY=replace-with-random-32-byte-hex
 # The invitation form reuses TURNSTILE_SECRET_KEY and DEV_MODE above (TEST secret: dev only).

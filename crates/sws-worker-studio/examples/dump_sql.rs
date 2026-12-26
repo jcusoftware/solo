@@ -47,6 +47,12 @@ fn main() {
     }
     let all = if flag("--previews") {
         sws_worker_studio::preview::sql::ALL
+    } else if flag("--inbox") {
+        sws_worker_studio::inbox::sql::ALL
+    } else if flag("--contacts") {
+        sws_worker_studio::contacts::sql::ALL
+    } else if flag("--webhooks") {
+        sws_worker_studio::webhooks::sql::ALL
     } else if flag("--assets") {
         sws_worker_studio::asset_repo::ALL
     } else if flag("--publish") {

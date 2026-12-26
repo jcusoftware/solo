@@ -34,7 +34,9 @@ pub mod auth;
 pub mod auth_repo;
 pub mod bounds;
 pub mod comments;
+pub mod contacts;
 pub mod deploy;
+pub mod inbox;
 pub mod model;
 pub mod preview;
 pub mod publish;
@@ -44,6 +46,7 @@ pub mod restore;
 pub mod routes;
 pub mod schedule;
 pub mod session;
+pub mod webhooks;
 
 #[cfg(target_arch = "wasm32")]
 pub mod d1;
@@ -94,6 +97,14 @@ mod wasm {
         match crate::schedule::drive::run_due(&env, now).await {
             Ok(report) => console_log!("schedule sweep: {report}"),
             Err(e) => console_error!("schedule sweep failed: {e}"),
+        }
+        match crate::inbox::http::sweep_expired(&env, now).await {
+            Ok(purged) => console_log!("inbox retention sweep: purged={purged}"),
+            Err(e) => console_error!("inbox retention sweep failed: {e}"),
+        }
+        match crate::webhooks::drive::run_due(&env, now).await {
+            Ok(report) => console_log!("webhook sweep: {report}"),
+            Err(e) => console_error!("webhook sweep failed: {e}"),
         }
         let opts = crate::publish::drive::DriveOptions::from_env(&env);
         match crate::publish::drive::run_due(&env, &opts).await {
@@ -233,6 +244,61 @@ mod wasm {
                 Ok(r) => r,
                 Err(e) => {
                     console_error!("unhandled schedule error: {e}");
+                    to_response(respond::internal_error())?
+                }
+            };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        // Studio form-submission inbox (#117).
+        if let Some(route) = url
+            .as_ref()
+            .and_then(|u| crate::inbox::parse_route(u.path()))
+        {
+            let resp = match crate::inbox::http::handle(req, &env, route).await {
+                Ok(r) => r,
+                Err(e) => {
+                    console_error!(
+                        "unhandled inbox error: {}",
+                        crate::inbox::logic::redact_pii_for_log(&crate::auth::secret::redact(
+                            &e.to_string()
+                        ))
+                    );
+                    to_response(respond::internal_error())?
+                }
+            };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        // Lightweight contacts (#118).
+        if let Some(route) = url
+            .as_ref()
+            .and_then(|u| crate::contacts::parse_route(u.path()))
+        {
+            let resp = match crate::contacts::http::handle(req, &env, route).await {
+                Ok(r) => r,
+                Err(e) => {
+                    console_error!(
+                        "unhandled contacts error: {}",
+                        crate::inbox::logic::redact_pii_for_log(&crate::auth::secret::redact(
+                            &e.to_string()
+                        ))
+                    );
+                    to_response(respond::internal_error())?
+                }
+            };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        // Signed outbound webhooks (#119).
+        if let Some(route) = url
+            .as_ref()
+            .and_then(|u| crate::webhooks::parse_route(u.path()))
+        {
+            let resp = match crate::webhooks::http::handle(req, &env, route).await {
+                Ok(r) => r,
+                Err(e) => {
+                    console_error!(
+                        "unhandled webhooks error: {}",
+                        crate::auth::secret::redact(&e.to_string())
+                    );
                     to_response(respond::internal_error())?
                 }
             };
