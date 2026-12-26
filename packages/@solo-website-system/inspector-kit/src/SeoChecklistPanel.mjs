@@ -53,7 +53,7 @@ function renderChecklistItem(item, index, { pageId, activePageId, onSelectPage, 
             class: 'sws-btn sws-btn-fix',
             'data-fix-field': item.fixTarget.fieldId,
             'data-fix-tab': item.fixTarget.tab,
-            'aria-label': `Go to ${fixLabel} to fix ${item.code}`,
+            'aria-label': `Fix: ${fixLabel} (${item.code})`,
             onClick: () =>
               triggerFocusFix({ item, pageId, activePageId, onSelectPage, onFocusFix }),
           },
