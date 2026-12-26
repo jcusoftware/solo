@@ -69,6 +69,8 @@ fn main() {
         sws_worker_studio::contacts::sql::ALL
     } else if flag("--webhooks") {
         sws_worker_studio::webhooks::sql::ALL
+    } else if flag("--campaigns") {
+        sws_worker_studio::campaigns::sql::ALL
     } else if flag("--assets") {
         sws_worker_studio::asset_repo::ALL
     } else if flag("--publish") {

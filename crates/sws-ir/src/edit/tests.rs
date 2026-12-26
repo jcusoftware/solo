@@ -2286,6 +2286,7 @@ fn rename_page_and_seo_commands_keep_uids_and_round_trip() {
                 image_alt: Some("Landing banner".to_string()),
                 og_type: Some("website".to_string()),
                 twitter_card: Some("summary_large_image".to_string()),
+                generate_card: false,
             }),
         }]))
         .expect("set_page_seo applies");

@@ -34,6 +34,7 @@ pub mod assets_api;
 pub mod auth;
 pub mod auth_repo;
 pub mod bounds;
+pub mod campaigns;
 pub mod comments;
 pub mod contacts;
 pub mod conversions;
@@ -107,6 +108,10 @@ mod wasm {
         match crate::webhooks::drive::run_due(&env, now).await {
             Ok(report) => console_log!("webhook sweep: {report}"),
             Err(e) => console_error!("webhook sweep failed: {e}"),
+        }
+        match crate::campaigns::drive::run_due(&env, now).await {
+            Ok(report) => console_log!("campaigns sweep: {report}"),
+            Err(e) => console_error!("campaigns sweep failed: {e}"),
         }
         let opts = crate::publish::drive::DriveOptions::from_env(&env);
         match crate::publish::drive::run_due(&env, &opts).await {
@@ -334,6 +339,25 @@ mod wasm {
                     console_error!(
                         "unhandled webhooks error: {}",
                         crate::auth::secret::redact(&e.to_string())
+                    );
+                    to_response(respond::internal_error())?
+                }
+            };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        // BYO email campaigns & automations + public CAN-SPAM unsubscribe (#124).
+        if let Some(route) = url
+            .as_ref()
+            .and_then(|u| crate::campaigns::parse_route(u.path()))
+        {
+            let resp = match crate::campaigns::http::handle(req, &env, route).await {
+                Ok(r) => r,
+                Err(e) => {
+                    console_error!(
+                        "unhandled campaigns error: {}",
+                        crate::inbox::logic::redact_pii_for_log(&crate::auth::secret::redact(
+                            &e.to_string()
+                        ))
                     );
                     to_response(respond::internal_error())?
                 }

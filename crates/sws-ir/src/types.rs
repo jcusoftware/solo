@@ -63,6 +63,12 @@ pub struct SiteDocument {
     pub analytics: Option<AnalyticsConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub consent: Option<ConsentConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub announcement: Option<AnnouncementBarConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub popup: Option<PopupConfig>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub social_links: Vec<SocialLink>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locales: Vec<LocaleConfig>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -100,6 +106,9 @@ impl Default for SiteDocument {
             search: None,
             analytics: None,
             consent: None,
+            announcement: None,
+            popup: None,
+            social_links: Vec::new(),
             locales: Vec::new(),
             faqs: BTreeMap::new(),
             pages: Vec::new(),
@@ -433,6 +442,8 @@ pub struct PageOpenGraph {
     pub og_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub twitter_card: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub generate_card: bool,
 }
 
 /// HTTP redirect rule validated at compile time and emitted as `_redirects` (`#102`).
@@ -874,4 +885,68 @@ pub struct ConsentConfig {
     pub manage_label: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<ConsentTool>,
+}
+
+/// Placement of an accessible site-wide announcement bar (`#125`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum AnnouncementPosition {
+    #[default]
+    Top,
+    Bottom,
+}
+
+/// Accessible, flow-layout announcement bar configuration (`#125`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct AnnouncementBarConfig {
+    pub id: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_href: Option<String>,
+    #[serde(default = "default_true")]
+    pub dismissible: bool,
+    #[serde(default)]
+    pub position: AnnouncementPosition,
+}
+
+/// Accessible, opt-in `<dialog>` pop-up configuration (`#125`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct PopupConfig {
+    pub id: String,
+    pub title: String,
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cta_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cta_href: Option<String>,
+    #[serde(default = "default_popup_trigger_label")]
+    pub trigger_label: String,
+    #[serde(default = "default_popup_dismiss_label")]
+    pub dismiss_label: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_popup_trigger_label() -> String {
+    "Show announcement".to_string()
+}
+
+fn default_popup_dismiss_label() -> String {
+    "Close".to_string()
+}
+
+/// Outbound social profile link rendered in `<nav aria-label="Social links">` (`#126`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct SocialLink {
+    pub platform: String,
+    pub label: String,
+    pub url: String,
 }

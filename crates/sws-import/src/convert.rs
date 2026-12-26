@@ -210,6 +210,9 @@ pub(crate) fn convert_site(
         search: None,
         analytics: None,
         consent: None,
+        announcement: None,
+        popup: None,
+        social_links: Vec::new(),
         pages,
         seo: SeoMeta {
             title_template: None,

@@ -20,6 +20,51 @@
       },
       "type": "object"
     },
+    "AnnouncementBarConfig": {
+      "additionalProperties": false,
+      "description": "Accessible, flow-layout announcement bar configuration (`#125`).",
+      "properties": {
+        "dismissible": {
+          "default": true,
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "link_href": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "link_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "position": {
+          "$ref": "#/$defs/AnnouncementPosition",
+          "default": "top"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "type": "object"
+    },
+    "AnnouncementPosition": {
+      "description": "Placement of an accessible site-wide announcement bar (`#125`).",
+      "enum": [
+        "top",
+        "bottom"
+      ],
+      "type": "string"
+    },
     "BlogAuthor": {
       "additionalProperties": false,
       "description": "Blog author profile metadata (`#107`).",
@@ -1330,6 +1375,9 @@
             "null"
           ]
         },
+        "generate_card": {
+          "type": "boolean"
+        },
         "image": {
           "type": [
             "string",
@@ -1361,6 +1409,47 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "PopupConfig": {
+      "additionalProperties": false,
+      "description": "Accessible, opt-in `<dialog>` pop-up configuration (`#125`).",
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "cta_href": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cta_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dismiss_label": {
+          "default": "Close",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "trigger_label": {
+          "default": "Show announcement",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "body"
+      ],
       "type": "object"
     },
     "PropKind": {
@@ -1616,6 +1705,27 @@
         "timezone"
       ],
       "type": "object"
+    },
+    "SocialLink": {
+      "additionalProperties": false,
+      "description": "Outbound social profile link rendered in `<nav aria-label=\"Social links\">` (`#126`).",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "platform",
+        "label",
+        "url"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://solo-website-system.example/schemas/site-document.v1.json",
@@ -1627,6 +1737,16 @@
       "anyOf": [
         {
           "$ref": "#/$defs/AnalyticsConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "announcement": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AnnouncementBarConfig"
         },
         {
           "type": "null"
@@ -1733,6 +1853,16 @@
       "minItems": 1,
       "type": "array"
     },
+    "popup": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PopupConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "schema_version": {
       "default": 1,
       "maximum": 4294967295,
@@ -1769,6 +1899,12 @@
     "slug": {
       "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
       "type": "string"
+    },
+    "social_links": {
+      "items": {
+        "$ref": "#/$defs/SocialLink"
+      },
+      "type": "array"
     },
     "styles": {
       "default": [],
