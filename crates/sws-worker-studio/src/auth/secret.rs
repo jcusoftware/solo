@@ -24,6 +24,7 @@ pub const RANDOM_BYTES: usize = ID_BYTES + SECRET_BYTES;
 
 pub const TOKEN_PREFIX: &str = "swst_";
 pub const INVITE_PREFIX: &str = "swsi_";
+pub const WEBHOOK_SECRET_PREFIX: &str = "whsec_";
 
 /// `[0-9a-f]{n}`.
 fn is_hex(s: &str, n: usize) -> bool {
@@ -140,13 +141,15 @@ pub fn verify(presented: &str, stored_hash: &str) -> bool {
 /// ASCII bytes (char boundaries), so the output is valid UTF-8.
 pub fn redact(text: &str) -> String {
     const MARK: &[u8] = b"[redacted]";
-    const KEYS: [&str; 6] = [
+    const KEYS: [&str; 8] = [
         "__host-sws_session=",
         "__host-sws_oauth=",
         "code=",
         "state=",
         "access_token=",
         "client_secret=",
+        "x-sws-signature=",
+        "x-webhook-secret=",
     ];
     const BEARER: &str = "bearer ";
     const SESSION_LEN: usize = ID_BYTES * 2 + 1 + SECRET_BYTES * 2;
@@ -175,13 +178,29 @@ pub fn redact(text: &str) -> String {
             i = skip_tok(i + TOKEN_PREFIX.len());
             continue;
         }
+        if bytes[i..].starts_with(WEBHOOK_SECRET_PREFIX.as_bytes()) {
+            out.extend_from_slice(MARK);
+            i = skip_tok(i + WEBHOOK_SECRET_PREFIX.len());
+            continue;
+        }
         // `name=value` pairs whose value is a secret.
         if boundary_before(i)
             && let Some(key) = KEYS.iter().find(|k| at_ci(i, k))
         {
             out.extend_from_slice(&bytes[i..i + key.len()]);
             out.extend_from_slice(MARK);
-            i = skip_tok(i + key.len());
+            if *key == "x-sws-signature=" {
+                let mut at = i + key.len();
+                while bytes
+                    .get(at)
+                    .is_some_and(|b| is_tok(*b) || matches!(*b, b'=' | b','))
+                {
+                    at += 1;
+                }
+                i = at;
+            } else {
+                i = skip_tok(i + key.len());
+            }
             continue;
         }
         if at_ci(i, BEARER) {
@@ -336,6 +355,19 @@ mod tests {
         let plain = "revision ck-0123 sha256 abcdef seq=5 user 7 decode=x";
         assert_eq!(redact(plain), plain);
         assert_eq!(redact("über ✓"), "über ✓");
+    }
+
+    #[test]
+    fn redaction_removes_webhook_secrets() {
+        let wh = format!("{WEBHOOK_SECRET_PREFIX}{}", "a1b2c3d4".repeat(8));
+        let s = format!(
+            "webhook failed secret={wh} x-sws-signature=t=123,v1=deadbeef x-webhook-secret=abc12345 done"
+        );
+        let r = redact(&s);
+        assert!(!r.contains(&wh), "{r}");
+        assert!(!r.contains("deadbeef"), "{r}");
+        assert!(!r.contains("abc12345"), "{r}");
+        assert!(r.contains("done"), "{r}");
     }
 
     /// The panic repro from review: byte 89 falls inside `é`.
