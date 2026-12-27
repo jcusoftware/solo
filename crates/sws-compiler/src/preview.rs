@@ -999,6 +999,9 @@ mod tests {
             search: None,
             analytics: None,
             consent: None,
+            announcement: None,
+            popup: None,
+            social_links: Vec::new(),
             locales: Vec::new(),
             faqs: BTreeMap::new(),
             pages: vec![Page {

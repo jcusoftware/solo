@@ -5,6 +5,7 @@
 //! forms, patches, validation, and JSON Schema metadata.
 
 pub mod edit;
+pub mod json_util;
 #[cfg(feature = "jsonschema")]
 pub mod jsonschema;
 pub mod patch;
@@ -15,13 +16,14 @@ pub mod validate;
 pub use patch::{IrError, IrPatch, apply_patch};
 pub use schema::site_document_json_schema;
 pub use types::{
-    AnalyticsConfig, BlogAuthor, BlogConfig, Breakpoint, CollectionDef, CollectionFieldKind,
-    CollectionFieldSchema, CollectionItem, CollectionKind, CollectionRouting,
-    CollectionSchemaPatch, ComponentDef, ConsentCategory, ConsentConfig, ConsentTool, ContrastPair,
-    CropRect, DesignTokens, EventsSource, FaqItem, FocalPoint, FontTokens, FormFieldKind,
-    FormFieldOption, FormFieldSchema, FormSchema, IrStyleRule, JsonLdBlock, LocaleConfig,
-    MediaAsset, Node, Page, PageLocaleVariant, PageOpenGraph, PropKind, PropSpec, RedirectRule,
-    RoutePattern, ScriptRef, SearchConfig, SeoMeta, SiteDocument, SiteEventsConfig,
+    AnalyticsConfig, AnnouncementBarConfig, AnnouncementPosition, BlogAuthor, BlogConfig,
+    Breakpoint, CollectionDef, CollectionFieldKind, CollectionFieldSchema, CollectionItem,
+    CollectionKind, CollectionRouting, CollectionSchemaPatch, ComponentDef, ConsentCategory,
+    ConsentConfig, ConsentTool, ContrastPair, CropRect, DesignTokens, EventsSource, FaqItem,
+    FocalPoint, FontTokens, FormFieldKind, FormFieldOption, FormFieldSchema, FormSchema,
+    IrStyleRule, JsonLdBlock, LocaleConfig, MediaAsset, Node, Page, PageLocaleVariant,
+    PageOpenGraph, PopupConfig, PropKind, PropSpec, RedirectRule, RoutePattern, ScriptRef,
+    SearchConfig, SeoMeta, SiteDocument, SiteEventsConfig, SocialLink,
 };
 pub use validate::{
     IrValidationError, MAX_COLLECTIONS, MAX_COLLECTION_FIELDS, MAX_COLLECTION_ITEMS,
@@ -206,6 +208,9 @@ mod tests {
             search: None,
             analytics: None,
             consent: None,
+            announcement: None,
+            popup: None,
+            social_links: Vec::new(),
             locales: Vec::new(),
             faqs: BTreeMap::new(),
             pages: vec![
@@ -915,6 +920,7 @@ mod tests {
             image_alt: Some("Acme storefront".to_string()),
             og_type: Some("website".to_string()),
             twitter_card: Some("summary_large_image".to_string()),
+            generate_card: false,
         });
         doc.seo.redirects = vec![RedirectRule {
             from: "/old-home".to_string(),
@@ -931,6 +937,7 @@ mod tests {
             image_alt: None,
             og_type: Some("video".to_string()),
             twitter_card: Some("player".to_string()),
+            generate_card: false,
         });
         doc.seo.redirects = vec![
             RedirectRule {

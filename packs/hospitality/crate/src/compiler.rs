@@ -48,7 +48,7 @@ impl SwsPlugin for HospitalityPlugin {
     }
 
     fn transform_input(&self, input: &Value) -> Result<SiteDocument, PluginError> {
-        let venue: VenueManifest = serde_json::from_value(input.clone())
+        let venue: VenueManifest = sws_ir::json_util::from_value_via_str(input)
             .map_err(|e| PluginError::new(self.id(), format!("invalid venue manifest: {e}")))?;
 
         let errs = validate_venue(&venue);
@@ -391,40 +391,53 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
     }
 
     let mut data = BTreeMap::new();
-    if let Ok(val) = serde_json::to_value(&v.hours) {
+    if let Ok(val) = sws_ir::json_util::to_value_via_str(&v.hours) {
         data.insert("hospitality_hours".to_string(), val);
     }
-    if let Ok(val) = serde_json::to_value(&v.holiday_overrides) {
+    if let Ok(val) = sws_ir::json_util::to_value_via_str(&v.holiday_overrides) {
         data.insert("hospitality_holiday_overrides".to_string(), val);
     }
-    if let Ok(val) = serde_json::to_value(&v.happy_hour) {
+    if let Ok(val) = sws_ir::json_util::to_value_via_str(&v.happy_hour) {
         data.insert("hospitality_happy_hour".to_string(), val);
     }
-    if let Ok(val) = serde_json::to_value(&v.menu) {
+    if let Ok(val) = sws_ir::json_util::to_value_via_str(&v.menu) {
         data.insert("hospitality_menu".to_string(), val);
     }
     data.insert(
         "hospitality_seating_policy".to_string(),
         Value::String(v.integrations.seating_policy.clone()),
     );
-    if let Ok(val) = serde_json::to_value(&v.booking_url) {
-        data.insert("hospitality_booking_url".to_string(), val);
-    }
-    if let Ok(val) = serde_json::to_value(&v.venue_accessibility) {
+    data.insert(
+        "hospitality_booking_url".to_string(),
+        v.booking_url
+            .as_ref()
+            .map_or(Value::Null, |s| Value::String(s.clone())),
+    );
+    if let Ok(val) = sws_ir::json_util::to_value_via_str(&v.venue_accessibility) {
         data.insert("hospitality_venue_accessibility".to_string(), val);
     }
-    if let Ok(val) = serde_json::to_value(&v.tagline) {
-        data.insert("hospitality_tagline".to_string(), val);
-    }
-    if let Ok(val) = serde_json::to_value(&v.description) {
-        data.insert("hospitality_description".to_string(), val);
-    }
-    if let Ok(val) = serde_json::to_value(&v.category_label) {
-        data.insert("hospitality_category_label".to_string(), val);
-    }
-    if let Ok(val) = serde_json::to_value(&sitemap_routes) {
-        data.insert("hospitality_routes".to_string(), val);
-    }
+    data.insert(
+        "hospitality_tagline".to_string(),
+        v.tagline
+            .as_ref()
+            .map_or(Value::Null, |s| Value::String(s.clone())),
+    );
+    data.insert(
+        "hospitality_description".to_string(),
+        v.description
+            .as_ref()
+            .map_or(Value::Null, |s| Value::String(s.clone())),
+    );
+    data.insert(
+        "hospitality_category_label".to_string(),
+        v.category_label
+            .as_ref()
+            .map_or(Value::Null, |s| Value::String(s.clone())),
+    );
+    data.insert(
+        "hospitality_routes".to_string(),
+        Value::Array(sitemap_routes.iter().cloned().map(Value::String).collect()),
+    );
 
     SiteDocument {
         schema_version: 1,
@@ -442,6 +455,9 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
         search: None,
         analytics: None,
         consent: None,
+        announcement: None,
+        popup: None,
+        social_links: Vec::new(),
         locales: Vec::new(),
         faqs: BTreeMap::new(),
         pages,
@@ -522,7 +538,7 @@ fn merged_venue_from_doc(doc: &SiteDocument) -> Result<Option<VenueManifest>, St
     let Some(merged_json) = merged_venue_json_from_doc(doc) else {
         return Ok(None);
     };
-    let venue: VenueManifest = serde_json::from_value(merged_json)
+    let venue: VenueManifest = sws_ir::json_util::from_value_via_str(&merged_json)
         .map_err(|e| format!("invalid hospitality data override: {e}"))?;
     Ok(Some(venue))
 }
@@ -673,7 +689,11 @@ fn apply_venue_updates_to_doc(doc: &mut SiteDocument, v: &VenueManifest) {
     }
 
     if let Some(routes_val) = doc.data.get("hospitality_routes")
-        && let Ok(routes) = serde_json::from_value::<Vec<String>>(routes_val.clone())
+        && let Some(routes) = routes_val.as_array().and_then(|arr| {
+            arr.iter()
+                .map(|v| v.as_str().map(str::to_string))
+                .collect::<Option<Vec<String>>>()
+        })
     {
         let cleaned: Vec<String> = routes
             .into_iter()

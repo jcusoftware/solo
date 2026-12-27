@@ -276,6 +276,63 @@ pub fn validate_ir(doc: &SiteDocument) -> Vec<IrValidationError> {
         }
     }
 
+    if let Some(ann) = &doc.announcement {
+        if !is_valid_form_id(&ann.id) {
+            errors.push(IrValidationError::new(
+                "announcement.id",
+                "announcement id must match ^[a-z0-9][a-z0-9_-]{0,63}$",
+            ));
+        }
+        if ann.text.trim().is_empty() {
+            errors.push(IrValidationError::new(
+                "announcement.text",
+                "announcement text must not be empty",
+            ));
+        }
+    }
+
+    if let Some(popup) = &doc.popup {
+        if !is_valid_form_id(&popup.id) {
+            errors.push(IrValidationError::new(
+                "popup.id",
+                "popup id must match ^[a-z0-9][a-z0-9_-]{0,63}$",
+            ));
+        }
+        if popup.title.trim().is_empty() {
+            errors.push(IrValidationError::new(
+                "popup.title",
+                "popup title must not be empty",
+            ));
+        }
+        if popup.body.trim().is_empty() {
+            errors.push(IrValidationError::new(
+                "popup.body",
+                "popup body must not be empty",
+            ));
+        }
+    }
+
+    for (idx, link) in doc.social_links.iter().enumerate() {
+        if link.platform.trim().is_empty() {
+            errors.push(IrValidationError::new(
+                format!("social_links[{idx}].platform"),
+                "social link platform must not be empty",
+            ));
+        }
+        if link.label.trim().is_empty() {
+            errors.push(IrValidationError::new(
+                format!("social_links[{idx}].label"),
+                "social link label must not be empty",
+            ));
+        }
+        if !is_valid_https_url(&link.url) {
+            errors.push(IrValidationError::new(
+                format!("social_links[{idx}].url"),
+                "social link url must be a valid https:// URL",
+            ));
+        }
+    }
+
     for (key, hex) in &doc.tokens.colors {
         if key.trim().is_empty() {
             errors.push(IrValidationError::new(

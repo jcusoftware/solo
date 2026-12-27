@@ -12,6 +12,23 @@ export interface AnalyticsConfig {
 }
 
 /**
+ * Accessible, flow-layout announcement bar configuration (`#125`).
+ */
+export interface AnnouncementBarConfig {
+  dismissible?: boolean;
+  id: string;
+  link_href?: string | null;
+  link_label?: string | null;
+  position?: AnnouncementPosition;
+  text: string;
+}
+
+/**
+ * Placement of an accessible site-wide announcement bar (`#125`).
+ */
+export type AnnouncementPosition = "top" | "bottom";
+
+/**
  * One ID assigned (or re-assigned) by the upgrade.
  */
 export interface AssignedId {
@@ -738,11 +755,25 @@ export interface PageLocaleVariant {
  */
 export interface PageOpenGraph {
   description?: string | null;
+  generate_card?: boolean;
   image?: string | null;
   image_alt?: string | null;
   og_type?: string | null;
   title?: string | null;
   twitter_card?: string | null;
+}
+
+/**
+ * Accessible, opt-in `<dialog>` pop-up configuration (`#125`).
+ */
+export interface PopupConfig {
+  body: string;
+  cta_href?: string | null;
+  cta_label?: string | null;
+  dismiss_label?: string;
+  id: string;
+  title: string;
+  trigger_label?: string;
 }
 
 /**
@@ -819,6 +850,7 @@ export interface SeoMeta {
  */
 export interface SiteDocument {
   analytics?: AnalyticsConfig | null;
+  announcement?: AnnouncementBarConfig | null;
   base_url: string;
   breakpoints?: Breakpoint[];
   collections?: CollectionDef[];
@@ -834,11 +866,13 @@ export interface SiteDocument {
   metadata?: Record<string, unknown>;
   name: string;
   pages: Page[];
+  popup?: PopupConfig | null;
   schema_version?: number;
   scripts?: ScriptRef[];
   search?: SearchConfig | null;
   seo?: SeoMeta;
   slug: string;
+  social_links?: SocialLink[];
   styles?: IrStyleRule[];
   tokens?: DesignTokens;
 }
@@ -853,6 +887,15 @@ export interface SiteEventsConfig {
   path?: string | null;
   source?: EventsSource;
   timezone: string;
+}
+
+/**
+ * Outbound social profile link rendered in `<nav aria-label="Social links">` (`#126`).
+ */
+export interface SocialLink {
+  label: string;
+  platform: string;
+  url: string;
 }
 
 /**

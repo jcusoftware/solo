@@ -2,6 +2,7 @@
 //! WCAG 2.2 AA diagnostics for Solo Website System (SWS).
 
 pub mod analytics;
+pub mod announcements;
 pub mod blog;
 pub mod collections;
 pub mod consent;
@@ -18,6 +19,7 @@ pub mod jsonld;
 pub mod media;
 pub mod preview;
 pub mod search;
+pub mod social;
 pub mod starters;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -283,6 +285,12 @@ fn compile_site_internal(
     if consent::is_consent_active(doc.consent.as_ref()) {
         styles_css.push_str(consent::CONSENT_CSS);
     }
+    if announcements::is_announcements_active(doc.announcement.as_ref(), doc.popup.as_ref()) {
+        styles_css.push_str(announcements::ANNOUNCEMENTS_CSS);
+    }
+    if social::render_social_links(&doc.social_links).is_some() {
+        styles_css.push_str(social::SOCIAL_CSS);
+    }
 
     let mut files = BTreeMap::new();
     // Tracks lowercased output paths so case-insensitive filesystems
@@ -447,6 +455,37 @@ fn compile_site_internal(
         lowercased_paths.insert(out_path.to_ascii_lowercase(), out_path.clone());
         let html = render_page_html(doc, &cp.page, &cp.expanded);
         files.insert(out_path, html);
+        if cp.page.open_graph.as_ref().is_some_and(|og| {
+            og.generate_card
+                && og
+                    .image
+                    .as_deref()
+                    .map(str::trim)
+                    .is_none_or(str::is_empty)
+        }) {
+            let og_path = social::og_card_rel_path(&cp.page.id);
+            files.entry(og_path).or_insert_with(|| {
+                let og_ref = cp.page.open_graph.as_ref();
+                let og_title = og_ref
+                    .and_then(|o| o.title.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&cp.page.title);
+                let og_desc = og_ref
+                    .and_then(|o| o.description.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| {
+                        cp.page
+                            .description
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                    });
+                let accent = doc.tokens.colors.get("accent").map(String::as_str);
+                social::render_og_card_svg(&doc.name, og_title, og_desc, accent)
+            });
+        }
     }
 
     let index_html_bytes = files.get("index.html").map_or(0, String::len);
@@ -506,6 +545,12 @@ fn compile_site_internal(
     }
     if consent::is_consent_active(doc.consent.as_ref()) {
         reserved_files.push(("js/consent.js", consent::CONSENT_JS.to_string()));
+    }
+    if announcements::is_announcements_active(doc.announcement.as_ref(), doc.popup.as_ref()) {
+        reserved_files.push((
+            "js/announcements.js",
+            announcements::ANNOUNCEMENTS_JS.to_string(),
+        ));
     }
     if doc.analytics.as_ref().is_some_and(|a| a.track_conversions) {
         reserved_files.push(("js/conversions.js", DEFAULT_CONVERSIONS_JS.to_string()));
@@ -781,32 +826,40 @@ fn render_page_html_with_locale(
             .and_then(|o| o.image.as_deref())
             .map(str::trim)
             .filter(|s| !s.is_empty());
-        let resolved_og_image = og_image_raw.and_then(|raw| {
-            if let Some(media_id) = raw.strip_prefix("media:") {
-                doc.media.get(media_id).map(|asset| {
-                    if matches!(asset.content_type.as_str(), "image/gif" | "image/avif") {
-                        // GIF/AVIF pass through untouched: no -Nw variant files are ever
-                        // written (sws-cli skips variant generation for them), so og:image
-                        // must point at the original src, mirroring the guard in expand.rs.
-                        format!(
-                            "{base_trimmed}/{}",
-                            asset.src.trim().trim_start_matches('/')
-                        )
-                    } else {
-                        let (eff_w, _) = media::effective_dimensions(asset);
-                        let widths = media::planned_variant_widths(eff_w);
-                        let default_w = widths.last().copied().unwrap_or(eff_w);
-                        format!("{base_trimmed}{}", media::variant_path(asset, default_w))
-                    }
-                })
-            } else if raw.starts_with('/') {
-                Some(format!("{base_trimmed}{raw}"))
-            } else if sws_ir::is_valid_https_url(raw) {
-                Some(raw.to_string())
-            } else {
-                None
-            }
-        });
+        let resolved_og_image = og_image_raw
+            .and_then(|raw| {
+                if let Some(media_id) = raw.strip_prefix("media:") {
+                    doc.media.get(media_id).map(|asset| {
+                        if matches!(asset.content_type.as_str(), "image/gif" | "image/avif") {
+                            // GIF/AVIF pass through untouched: no -Nw variant files are ever
+                            // written (sws-cli skips variant generation for them), so og:image
+                            // must point at the original src, mirroring the guard in expand.rs.
+                            format!(
+                                "{base_trimmed}/{}",
+                                asset.src.trim().trim_start_matches('/')
+                            )
+                        } else {
+                            let (eff_w, _) = media::effective_dimensions(asset);
+                            let widths = media::planned_variant_widths(eff_w);
+                            let default_w = widths.last().copied().unwrap_or(eff_w);
+                            format!("{base_trimmed}{}", media::variant_path(asset, default_w))
+                        }
+                    })
+                } else if raw.starts_with('/') {
+                    Some(format!("{base_trimmed}{raw}"))
+                } else if sws_ir::is_valid_https_url(raw) {
+                    Some(raw.to_string())
+                } else {
+                    None
+                }
+            })
+            .or_else(|| {
+                if og.is_some_and(|o| o.generate_card) {
+                    Some(social::og_card_url(&doc.base_url, &page.id))
+                } else {
+                    None
+                }
+            });
         let og_image_alt = og
             .and_then(|o| o.image_alt.as_deref())
             .map(str::trim)
@@ -945,9 +998,22 @@ fn render_page_html_with_locale(
     if doc.analytics.as_ref().is_some_and(|a| a.track_conversions) {
         let _ = writeln!(out, "<script src=\"/js/conversions.js\" defer></script>");
     }
+    if let Some(ann_script) =
+        announcements::render_announcements_script_tag(doc.announcement.as_ref(), doc.popup.as_ref())
+    {
+        out.push_str(&ann_script);
+    }
 
     let _ = writeln!(out, "</head>");
     let _ = writeln!(out, "<body>");
+    if doc
+        .announcement
+        .as_ref()
+        .is_some_and(|a| a.position == sws_ir::AnnouncementPosition::Top)
+        && let Some(ann_html) = announcements::render_announcement_bar_html(doc.announcement.as_ref())
+    {
+        out.push_str(&ann_html);
+    }
     if let Some(ctx) = &locale_ctx {
         out.push_str(&i18n::render_locale_switcher_html(
             doc,
@@ -973,6 +1039,24 @@ fn render_page_html_with_locale(
     out.push_str(&body_html);
     if !out.ends_with('\n') {
         out.push('\n');
+    }
+    if let Some(social_html) = social::render_social_links(&doc.social_links) {
+        if let Some(footer_end) = out.rfind("</footer>") {
+            out.insert_str(footer_end, &social_html);
+        } else {
+            out.push_str(&social_html);
+        }
+    }
+    if let Some(popup_html) = announcements::render_popup_html(doc.popup.as_ref()) {
+        out.push_str(&popup_html);
+    }
+    if doc
+        .announcement
+        .as_ref()
+        .is_some_and(|a| a.position == sws_ir::AnnouncementPosition::Bottom)
+        && let Some(ann_html) = announcements::render_announcement_bar_html(doc.announcement.as_ref())
+    {
+        out.push_str(&ann_html);
     }
     if let Some(consent_html) = consent::render_consent_banner_html(doc.consent.as_ref()) {
         out.push_str(&consent_html);
@@ -1227,6 +1311,9 @@ mod tests {
             search: None,
             analytics: None,
             consent: None,
+            announcement: None,
+            popup: None,
+            social_links: Vec::new(),
             locales: Vec::new(),
             faqs: BTreeMap::new(),
             pages: vec![valid_page(
@@ -2505,6 +2592,7 @@ mod tests {
             image_alt: Some("Acme Cafe patio".to_string()),
             og_type: Some("website".to_string()),
             twitter_card: Some("summary_large_image".to_string()),
+            generate_card: false,
         });
         doc.pages[0].json_ld = vec![JsonLdBlock {
             id: Some("org".to_string()),

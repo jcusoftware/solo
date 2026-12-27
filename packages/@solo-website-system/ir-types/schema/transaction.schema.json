@@ -1971,6 +1971,9 @@
             "null"
           ]
         },
+        "generate_card": {
+          "type": "boolean"
+        },
         "image": {
           "type": [
             "string",

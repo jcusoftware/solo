@@ -19,13 +19,13 @@ const MAX_PATHS: usize = 100;
 /// not significant.
 #[must_use]
 pub fn lossy_paths(original: &Value, doc: &SiteDocument) -> Vec<String> {
-    let Ok(output) = serde_json::to_value(doc) else {
+    let Ok(output) = crate::json_util::to_value_via_str(doc) else {
         return vec!["$".to_string()];
     };
     lossy_value_paths(original, &output, &|candidate| {
-        serde_json::from_value::<SiteDocument>(candidate.clone())
+        crate::json_util::from_value_via_str::<SiteDocument>(candidate)
             .ok()
-            .and_then(|d| serde_json::to_value(d).ok())
+            .and_then(|d| crate::json_util::to_value_via_str(&d).ok())
     })
 }
 
