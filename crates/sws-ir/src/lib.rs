@@ -5,6 +5,7 @@
 //! forms, patches, validation, and JSON Schema metadata.
 
 pub mod edit;
+pub mod json_util;
 #[cfg(feature = "jsonschema")]
 pub mod jsonschema;
 pub mod patch;

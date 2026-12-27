@@ -41,7 +41,9 @@ pub struct UpgradeOutput {
 /// Canonical on-disk form of a document: pretty JSON with a trailing newline.
 #[must_use]
 pub fn canonical_json(doc: &SiteDocument) -> String {
-    let mut text = serde_json::to_string_pretty(doc).unwrap_or_default();
+    let mut text = crate::json_util::pretty_print_compact_json(
+        &serde_json::to_string(doc).unwrap_or_default(),
+    );
     text.push('\n');
     text
 }
@@ -49,7 +51,7 @@ pub fn canonical_json(doc: &SiteDocument) -> String {
 fn parse_source(ir_json: &str) -> Result<(Value, SiteDocument), CommandError> {
     let raw: Value = serde_json::from_str(ir_json)
         .map_err(|e| CommandError::new(ErrorCode::InvalidJson, format!("invalid IR JSON: {e}")))?;
-    let doc: SiteDocument = serde_json::from_value(raw.clone()).map_err(|e| {
+    let doc: SiteDocument = serde_json::from_str(ir_json).map_err(|e| {
         CommandError::new(
             ErrorCode::InvalidJson,
             format!("invalid SiteDocument JSON: {e}"),
@@ -86,11 +88,11 @@ pub fn parse_batch(batch_json: &str) -> Result<CommandBatch, CommandError> {
     };
     let raw: Value = serde_json::from_str(batch_json).map_err(invalid)?;
     let batch: CommandBatch = serde_json::from_str(batch_json).map_err(invalid)?;
-    let output = serde_json::to_value(&batch).map_err(invalid)?;
+    let output = crate::json_util::to_value_via_str(&batch).map_err(invalid)?;
     let mut paths = lossy_value_paths(&raw, &output, &|candidate| {
-        serde_json::from_value::<CommandBatch>(candidate.clone())
+        crate::json_util::from_value_via_str::<CommandBatch>(candidate)
             .ok()
-            .and_then(|b| serde_json::to_value(b).ok())
+            .and_then(|b| crate::json_util::to_value_via_str(&b).ok())
     });
     paths.extend(source_issues(batch_json));
     if paths.is_empty() {
@@ -115,11 +117,11 @@ pub fn parse_transaction(transaction_json: &str) -> Result<Transaction, CommandE
     };
     let raw: Value = serde_json::from_str(transaction_json).map_err(invalid)?;
     let tx: Transaction = serde_json::from_str(transaction_json).map_err(invalid)?;
-    let output = serde_json::to_value(&tx).map_err(invalid)?;
+    let output = crate::json_util::to_value_via_str(&tx).map_err(invalid)?;
     let mut paths = lossy_value_paths(&raw, &output, &|candidate| {
-        serde_json::from_value::<Transaction>(candidate.clone())
+        crate::json_util::from_value_via_str::<Transaction>(candidate)
             .ok()
-            .and_then(|t| serde_json::to_value(t).ok())
+            .and_then(|t| crate::json_util::to_value_via_str(&t).ok())
     });
     paths.extend(source_issues(transaction_json));
     if paths.is_empty() {

@@ -295,7 +295,9 @@ pub fn list_starters() -> String {
 pub fn get_starter_ir(id: &str) -> Result<String, JsValue> {
     let doc = sws_compiler::starters::starter_document(id)
         .ok_or_else(|| JsValue::from_str(&format!("unknown_starter: '{id}'")))?;
-    serde_json::to_string_pretty(&doc).map_err(|e| JsValue::from_str(&e.to_string()))
+    serde_json::to_string(&doc)
+        .map(|s| sws_ir::json_util::pretty_print_compact_json(&s))
+        .map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 #[derive(Debug, Deserialize)]

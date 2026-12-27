@@ -328,27 +328,13 @@ fn check_json_depth(doc: &SiteDocument) -> Result<(), CommandError> {
             ),
         )
     };
-    let value = serde_json::to_value(doc).map_err(|e| {
+    let json = serde_json::to_string(doc).map_err(|e| {
         CommandError::new(
             ErrorCode::InvalidDocument,
             format!("document cannot be serialized: {e}"),
         )
     })?;
-    let mut max = 0;
-    let mut stack = vec![(&value, 1usize)];
-    while let Some((v, depth)) = stack.pop() {
-        match v {
-            Value::Array(items) => {
-                max = max.max(depth);
-                stack.extend(items.iter().map(|i| (i, depth + 1)));
-            }
-            Value::Object(map) => {
-                max = max.max(depth);
-                stack.extend(map.values().map(|i| (i, depth + 1)));
-            }
-            _ => {}
-        }
-    }
+    let max = crate::json_util::json_nesting_depth(&json);
     if max > MAX_EDIT_JSON_DEPTH {
         return Err(too_deep(max));
     }
