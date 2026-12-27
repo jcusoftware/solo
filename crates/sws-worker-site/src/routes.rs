@@ -25,6 +25,8 @@ pub enum Route {
     /// Sandbox demo checkout: validates the cart, verifies Turnstile, then
     /// redirects (303) to a hosted Stripe Checkout session. No storage.
     Checkout,
+    /// `POST /api/conversions` — PII-free daily conversion aggregate batcher (`#121`).
+    Conversions,
     /// Known API path, wrong method. Carries the `Allow` header value.
     MethodNotAllowed(&'static str),
     /// Unknown `/api/*` path.
@@ -216,6 +218,10 @@ pub fn route(method: &str, path: &str) -> Route {
         },
         "/api/checkout" => match m.as_str() {
             "POST" => Route::Checkout,
+            _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/conversions" => match m.as_str() {
+            "POST" => Route::Conversions,
             _ => Route::MethodNotAllowed("POST"),
         },
         p if p.starts_with("/api/forms/") => {

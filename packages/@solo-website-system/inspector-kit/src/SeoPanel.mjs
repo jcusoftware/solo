@@ -2,14 +2,19 @@
 // All validation happens authoritatively in Rust on commit; errors surface in role="alert".
 import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import { SeoChecklistPanel } from './SeoChecklistPanel.mjs';
 
 export function SeoPanel({
   page = null,
+  pages = [],
+  activePageId = '',
   seo = null,
   media = {},
   diagnostics = [],
   onSetPageSeo,
   onSetSiteSeo,
+  onSelectPage = null,
+  onFocusFix = null,
 }) {
   const [title, setTitle] = useState(page?.title || '');
   const [description, setDescription] = useState(page?.description || '');
@@ -52,6 +57,8 @@ export function SeoPanel({
 
   const seoDiags = (diagnostics || []).filter((d) => d.code.startsWith('seo_'));
   const mediaList = Object.values(media || {});
+  const checklistPages = pages && pages.length > 0 ? pages : page ? [page] : [];
+  const currentActivePageId = activePageId || page?.id || '';
 
   async function runAction(fn) {
     setPanelError(null);
@@ -123,6 +130,13 @@ export function SeoPanel({
           ),
         )
       : null,
+    h(SeoChecklistPanel, {
+      pages: checklistPages,
+      activePageId: currentActivePageId,
+      diagnostics,
+      onSelectPage,
+      onFocusFix,
+    }),
     page
       ? h(
           'section',

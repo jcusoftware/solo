@@ -117,6 +117,8 @@ export declare function PagesNavPanel(props: {
 
 export declare function SeoPanel(props: {
   page?: PageSeoSummary | null;
+  pages?: PageSeoSummary[];
+  activePageId?: string;
   seo?: SeoMeta | null;
   media?: Record<string, MediaAsset>;
   diagnostics?: CompilerDiagnostic[];
@@ -129,6 +131,22 @@ export declare function SeoPanel(props: {
     open_graph: PageOpenGraph | null;
   }) => void | Promise<void>;
   onSetSiteSeo?: (seo: SeoMeta) => void | Promise<void>;
+  onSelectPage?: (pageId: string) => void | Promise<void>;
+  onFocusFix?: (
+    target: { tab: string; fieldId: string; label: string },
+    meta?: { pageId?: string | null; diagnostic?: CompilerDiagnostic },
+  ) => void;
+}): VNode;
+
+export declare function SeoChecklistPanel(props: {
+  pages?: PageSeoSummary[];
+  activePageId?: string;
+  diagnostics?: CompilerDiagnostic[];
+  onSelectPage?: ((pageId: string) => void | Promise<void>) | null;
+  onFocusFix?: ((
+    target: { tab: string; fieldId: string; label: string },
+    meta?: { pageId?: string | null; diagnostic?: CompilerDiagnostic },
+  ) => void) | null;
 }): VNode;
 
 export declare function FormBuilderPanel(props: {

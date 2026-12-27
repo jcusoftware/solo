@@ -423,6 +423,8 @@ mod tests {
                 search_path: None,
                 max_index_bytes,
             }),
+            analytics: None,
+            consent: None,
             pages: vec![
                 Page {
                     id: "home".to_string(),

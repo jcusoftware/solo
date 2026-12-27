@@ -1,8 +1,10 @@
 //! Deterministic, `wasm32`-clean HTML/CSS/SEO/security compiler with built-in
 //! WCAG 2.2 AA diagnostics for Solo Website System (SWS).
 
+pub mod analytics;
 pub mod blog;
 pub mod collections;
+pub mod consent;
 pub mod diagnostics;
 pub mod embeds;
 pub mod escape;
@@ -34,6 +36,9 @@ pub use escape::{esc_html, esc_json_ld};
 
 /// Default progressive-enhancement client script embedded in the compiler crate.
 pub const DEFAULT_FORMS_JS: &str = include_str!("forms.js");
+
+/// Cookieless, PII-free conversion batcher script embedded in the compiler crate (`#121`).
+pub const DEFAULT_CONVERSIONS_JS: &str = include_str!("conversions.js");
 
 /// Compilation options for [`compile_site`] and [`compile_from_json`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -275,6 +280,9 @@ fn compile_site_internal(
     if !doc.locales.is_empty() || !localized_pages.is_empty() {
         styles_css.push_str(i18n::LOCALE_SWITCHER_CSS);
     }
+    if consent::is_consent_active(doc.consent.as_ref()) {
+        styles_css.push_str(consent::CONSENT_CSS);
+    }
 
     let mut files = BTreeMap::new();
     // Tracks lowercased output paths so case-insensitive filesystems
@@ -495,6 +503,12 @@ fn compile_site_internal(
     }
     if needs_comments_js {
         reserved_files.push(("js/comments.js", blog::COMMENTS_JS.to_string()));
+    }
+    if consent::is_consent_active(doc.consent.as_ref()) {
+        reserved_files.push(("js/consent.js", consent::CONSENT_JS.to_string()));
+    }
+    if doc.analytics.as_ref().is_some_and(|a| a.track_conversions) {
+        reserved_files.push(("js/conversions.js", DEFAULT_CONVERSIONS_JS.to_string()));
     }
     if options.include_headers_file {
         reserved_files.push(("_headers", sws_security::headers::render_headers_file()));
@@ -925,6 +939,13 @@ fn render_page_html_with_locale(
         );
     }
 
+    if let Some(beacon_tag) = analytics::render_analytics_script(doc.analytics.as_ref()) {
+        let _ = writeln!(out, "{beacon_tag}");
+    }
+    if doc.analytics.as_ref().is_some_and(|a| a.track_conversions) {
+        let _ = writeln!(out, "<script src=\"/js/conversions.js\" defer></script>");
+    }
+
     let _ = writeln!(out, "</head>");
     let _ = writeln!(out, "<body>");
     if let Some(ctx) = &locale_ctx {
@@ -952,6 +973,9 @@ fn render_page_html_with_locale(
     out.push_str(&body_html);
     if !out.ends_with('\n') {
         out.push('\n');
+    }
+    if let Some(consent_html) = consent::render_consent_banner_html(doc.consent.as_ref()) {
+        out.push_str(&consent_html);
     }
 
     let _ = writeln!(out, "</body>");
@@ -1201,6 +1225,8 @@ mod tests {
             collections: Vec::new(),
             events: None,
             search: None,
+            analytics: None,
+            consent: None,
             locales: Vec::new(),
             faqs: BTreeMap::new(),
             pages: vec![valid_page(

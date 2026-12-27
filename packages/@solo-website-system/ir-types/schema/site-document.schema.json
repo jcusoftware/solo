@@ -1,5 +1,25 @@
 {
   "$defs": {
+    "AnalyticsConfig": {
+      "additionalProperties": false,
+      "description": "Optional cookieless analytics and conversion aggregation configuration (`#120`, `#121`).",
+      "properties": {
+        "cloudflare_beacon_token": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "track_conversions": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "BlogAuthor": {
       "additionalProperties": false,
       "description": "Blog author profile metadata (`#107`).",
@@ -337,6 +357,93 @@
       },
       "required": [
         "name"
+      ],
+      "type": "object"
+    },
+    "ConsentCategory": {
+      "description": "Consent category for optional third-party tools (`#122`).",
+      "enum": [
+        "analytics",
+        "marketing",
+        "functional"
+      ],
+      "type": "string"
+    },
+    "ConsentConfig": {
+      "additionalProperties": false,
+      "description": "Conditional consent banner configuration (`#122`).\nWhen `None` or `tools` is empty, compiled sites emit zero banner HTML,\nzero consent JS, and zero cookies.",
+      "properties": {
+        "accept_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "banner_body": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "banner_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "manage_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reject_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tools": {
+          "items": {
+            "$ref": "#/$defs/ConsentTool"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ConsentTool": {
+      "additionalProperties": false,
+      "description": "Third-party script gated behind explicit visitor consent (`#122`).",
+      "properties": {
+        "async_load": {
+          "type": "boolean"
+        },
+        "category": {
+          "$ref": "#/$defs/ConsentCategory"
+        },
+        "defer": {
+          "type": "boolean"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "script_src": {
+          "format": "uri",
+          "pattern": "^https://[^\\s]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "script_src",
+        "category"
       ],
       "type": "object"
     },
@@ -1516,6 +1623,16 @@
   "additionalProperties": false,
   "description": "Deterministic intermediate representation for a Solo Website System (SWS) site.",
   "properties": {
+    "analytics": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AnalyticsConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "base_url": {
       "format": "uri",
       "pattern": "^https://[^\\s/]+(/.*)?$",
@@ -1540,6 +1657,16 @@
       },
       "default": {},
       "type": "object"
+    },
+    "consent": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConsentConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "data": {
       "additionalProperties": true,

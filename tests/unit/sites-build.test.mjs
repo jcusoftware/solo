@@ -253,6 +253,8 @@ describe('sites/build static site generation', async () => {
       'schema.org',
       'spdx.org',
       'challenges.cloudflare.com',
+      'static.cloudflareinsights.com',
+      'cloudflareinsights.com',
       'checkout.stripe.com',
       'www.youtube-nocookie.com',
       'player.vimeo.com',

@@ -59,6 +59,10 @@ pub struct SiteDocument {
     pub events: Option<SiteEventsConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search: Option<SearchConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analytics: Option<AnalyticsConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consent: Option<ConsentConfig>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locales: Vec<LocaleConfig>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -94,6 +98,8 @@ impl Default for SiteDocument {
             collections: Vec::new(),
             events: None,
             search: None,
+            analytics: None,
+            consent: None,
             locales: Vec::new(),
             faqs: BTreeMap::new(),
             pages: Vec::new(),
@@ -808,4 +814,64 @@ pub struct CollectionSchemaPatch {
     pub routing: Option<CollectionRouting>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blog: Option<BlogConfig>,
+}
+
+/// Optional cookieless analytics and conversion aggregation configuration (`#120`, `#121`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct AnalyticsConfig {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[0-9a-f]{32}$")))]
+    pub cloudflare_beacon_token: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub track_conversions: bool,
+}
+
+/// Consent category for optional third-party tools (`#122`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ConsentCategory {
+    Analytics,
+    Marketing,
+    Functional,
+}
+
+/// Third-party script gated behind explicit visitor consent (`#122`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct ConsentTool {
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9_-]{0,63}$")))]
+    pub id: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub label: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("format" = "uri", "pattern" = "^https://[^\\s]+$")))]
+    pub script_src: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub async_load: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub defer: bool,
+    pub category: ConsentCategory,
+}
+
+/// Conditional consent banner configuration (`#122`).
+/// When `None` or `tools` is empty, compiled sites emit zero banner HTML,
+/// zero consent JS, and zero cookies.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct ConsentConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accept_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reject_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manage_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ConsentTool>,
 }

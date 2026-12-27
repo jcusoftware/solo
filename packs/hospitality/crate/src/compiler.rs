@@ -440,6 +440,8 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
         collections: Vec::new(),
         events: None,
         search: None,
+        analytics: None,
+        consent: None,
         locales: Vec::new(),
         faqs: BTreeMap::new(),
         pages,
