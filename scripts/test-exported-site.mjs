@@ -475,10 +475,17 @@ try {
         f.requestSubmit();
       });
       await page2.waitForFunction(() => {
+        const form = document.querySelector('#quote-form');
         const st = document.querySelector('#form-quote-status');
-        return Boolean(st && st.textContent && st.textContent.trim().length > 0);
+        const text = st?.textContent?.trim() ?? '';
+        return Boolean(form && !form.hasAttribute('aria-busy') && text.length > 0 && text !== 'Sending…');
       });
-      assert.equal(await page2.locator('#form-quote-package').getAttribute('aria-invalid'), 'true');
+      const statusText = (await page2.locator('#form-quote-status').textContent())?.trim() ?? '';
+      assert.equal(
+        await page2.locator('#form-quote-package').getAttribute('aria-invalid'),
+        'true',
+        `expected aria-invalid="true" after validation error (status: ${statusText})`,
+      );
       const describedBy = await page2.locator('#form-quote-package').getAttribute('aria-describedby');
       assert.ok(describedBy && describedBy.includes('form-quote-package-error'), `expected aria-describedby error link, got: ${describedBy}`);
       assert.ok((await page2.locator('#form-quote-package-error').textContent()).trim().length > 0);
