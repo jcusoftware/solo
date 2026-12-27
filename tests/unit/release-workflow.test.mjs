@@ -202,3 +202,9 @@ test('release-publish packs @solo-website-system/* tarballs and gates npm publis
   assert.ok(publish.includes('NPM_TOKEN'));
   assert.ok(publish.includes('npm publish "$tgz" --access public'));
 });
+
+test('release verify runs check-version-sync.mjs for v* tags', () => {
+  assert.deepEqual(commands(verify, 'node scripts/check-version-sync.mjs'), [
+    'node scripts/check-version-sync.mjs --expect "$tag" --tag-family v',
+  ]);
+});

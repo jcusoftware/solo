@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
+### Added
+
+- **Inbox, Contacts & Outbound Webhooks (`#117`–`#119`, PR #211)**:
+  - Tenant-scoped submissions inbox with accessible HTML views, exports, and log redaction in `sws-worker-studio` (`migrations/0010_inbox.sql`).
+  - Contact directory and subscription/unsubscribe management (`migrations/0011_contacts.sql`).
+  - Signed outbound webhooks (`X-Sws-Signature` HMAC-SHA256 with replay protection), SSRF guards, and Cron-driven retries (`migrations/0012_webhooks.sql`, `docs/WEBHOOKS.md`).
+- **Analytics, Consent & SEO Checklist (`#120`–`#123`, PR #212)**:
+  - Cookie-free analytics configuration and PII-free conversion aggregates across `sws-ir`, `sws-compiler`, `sws-worker-site` (`migrations/0006_conversion_aggregates.sql`), and `sws-worker-studio` (`migrations/0013_analytics_config.sql`, `migrations/0014_conversion_aggregates.sql`).
+  - Conditional opt-in consent banner (`ConsentConfig`/`ConsentTool`) emitting zero banner HTML, scripts, or cookies when unconfigured (`sws-compiler`).
+  - In-Builder WCAG 2.2 AA `SeoChecklistPanel` with quick-fix actions (`@solo-website-system/inspector-kit`, `apps/builder`).
+- **Campaigns, Engagement, Share Cards & Integration Docs (`#124`–`#127`, PR #213)**:
+  - Bring-your-own-provider email campaigns with unsubscribe enforcement in `sws-worker-studio` (`migrations/0015_email_campaigns.sql`).
+  - Accessible dismissible announcement bars and social share cards / Open Graph emission (`sws-compiler`, `sws-ir`, `packs/hospitality`).
+  - Integration guide for live chat, review widgets, and social-posting schedulers (`docs/INTEGRATIONS_CHAT_REVIEWS_SOCIAL.md`).
+  - Release-Wasm serialization optimization keeping browser Wasm bundles under budget (`sws-ir`, `sws-wasm`).
+
+### Changed
+
+- **Release version-sync & git hook guardrails**: added `scripts/check-version-sync.mjs` (`npm run check:version-sync`, wired into `npm run verify`, `.githooks/pre-push`, and `release.yml`) to verify `Cargo.toml`, `Cargo.lock`, `package.json`, `package-lock.json`, `apps/builder/package.json`, all `@solo-website-system/*` packages, and `CHANGELOG.md` stay in sync, and added `scripts/setup-hooks.mjs` (invoked via `npm` `prepare` and `npm run setup:hooks`) so local clones activate `.githooks` automatically.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
