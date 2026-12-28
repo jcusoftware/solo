@@ -73,6 +73,8 @@ fn main() {
         sws_worker_studio::campaigns::sql::ALL
     } else if flag("--inventory") {
         sws_worker_studio::inventory::sql::ALL
+    } else if flag("--promotions") {
+        sws_worker_studio::promotions::sql::ALL
     } else if flag("--assets") {
         sws_worker_studio::asset_repo::ALL
     } else if flag("--publish") {

@@ -25,6 +25,7 @@
 pub mod bookings;
 pub mod checkout;
 pub mod comments;
+pub mod commerce;
 pub mod conversions;
 pub mod downloads;
 pub mod events;
@@ -170,6 +171,17 @@ mod wasm {
             Route::VisitorLogout => crate::visitor_auth::http::handle_logout(&req, env).await,
             Route::VisitorMe => crate::visitor_auth::http::handle_me(&req, env).await,
             Route::CatalogAvailability => crate::inventory::wasm::handle_availability(&req, env).await,
+            Route::CartGet => crate::commerce::http::handle_cart_get(&req, env).await,
+            Route::CartAdd => crate::commerce::http::handle_cart_add(&mut req, env).await,
+            Route::CartUpdate => crate::commerce::http::handle_cart_update(&mut req, env).await,
+            Route::CartRemove => crate::commerce::http::handle_cart_remove(&mut req, env).await,
+            Route::CartPromo => crate::commerce::http::handle_cart_promo(&mut req, env).await,
+            Route::CommerceCheckout => crate::commerce::http::handle_checkout(&mut req, env).await,
+            Route::WebhookStripe => crate::commerce::http::handle_stripe_webhook(&mut req, env).await,
+            Route::WebhookPayPal => crate::commerce::http::handle_paypal_webhook(&mut req, env).await,
+            Route::CommerceDownload(id) => {
+                crate::commerce::http::handle_digital_download(&req, env, &id).await
+            }
             Route::MethodNotAllowed(allow) => {
                 let resp = json_response(405, &error_body("method_not_allowed"))?;
                 resp.headers().set("Allow", allow)?;

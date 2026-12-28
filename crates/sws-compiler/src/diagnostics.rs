@@ -1014,8 +1014,14 @@ fn check_expanded_page_body(
         }
 
         // Public forms must include Turnstile, aria-live status region, and unchecked CAN-SPAM consent (#103).
+        // Cart mutation forms (`/api/cart/*`) are exempted so add/update/remove work with zero JS (#132);
+        // checkout (`POST /api/commerce/checkout`) still requires `.cf-turnstile`.
         for form in stats.forms {
-            let is_public_api = form.action.starts_with("/api/") || form.is_js_api_form || form.form_id.is_some();
+            let is_nojs_cart = form.action.starts_with("/api/cart/");
+            let is_public_api = (form.action.starts_with("/api/")
+                || form.is_js_api_form
+                || form.form_id.is_some())
+                && !is_nojs_cart;
             if is_public_api && !form.has_turnstile {
                 diags.push(CompilerDiagnostic::error(
                     "form_missing_turnstile",
