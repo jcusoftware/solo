@@ -60,6 +60,8 @@ pub struct SiteDocument {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub events: Option<SiteEventsConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bookings: Option<SiteBookingsConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search: Option<SearchConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analytics: Option<AnalyticsConfig>,
@@ -106,6 +108,7 @@ impl Default for SiteDocument {
             collections: Vec::new(),
             commerce: None,
             events: None,
+            bookings: None,
             search: None,
             analytics: None,
             consent: None,
@@ -727,6 +730,169 @@ pub struct SiteEventsConfig {
     pub heading: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+}
+
+/// Kind of bookable resource (`#147`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BookingResourceKind {
+    Staff,
+    Room,
+    Equipment,
+    Table,
+    #[default]
+    Generic,
+}
+
+/// Weekly recurring availability window in local wall time (`#146`, `#147`).
+/// `weekday` follows JS/Unix convention: `0` = Sunday .. `6` = Saturday.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct BookingWindow {
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minimum" = 0, "maximum" = 6)))]
+    pub weekday: u8,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^([01][0-9]|2[0-3]):[0-5][0-9]$")))]
+    pub start_time: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^([01][0-9]|2[0-3]):[0-5][0-9]$")))]
+    pub end_time: String,
+}
+
+const fn default_booking_hold_minutes() -> u16 {
+    15
+}
+
+const fn default_booking_slot_duration() -> u16 {
+    30
+}
+
+const fn default_booking_lookahead_days() -> u16 {
+    60
+}
+
+fn default_booking_provider() -> String {
+    "stripe".to_string()
+}
+
+/// Deposit / prepaid checkout configuration for bookings (`#149`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct BookingDepositConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub amount_cents: u64,
+    #[serde(default = "default_currency")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[A-Z]{3}$")))]
+    pub currency: String,
+    #[serde(default = "default_booking_provider")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("enum" = ["stripe", "paypal"])))]
+    pub provider: String,
+    #[serde(default = "default_booking_hold_minutes")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minimum" = 5, "maximum" = 60)))]
+    pub hold_minutes: u16,
+}
+
+/// Transactional reminder configuration for bookings (`#150`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct BookingReminderConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("maxItems" = 5, "items" = {"type": "integer", "minimum": 1, "maximum": 168})))]
+    pub offsets_hours: Vec<u16>,
+    #[serde(default = "default_true")]
+    pub include_cancel_link: bool,
+}
+
+/// Bookable resource (staff member, room, equipment, table, or generic slot) (`#147`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct BookingResourceDef {
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9_-]{0,63}$")))]
+    pub id: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub name: String,
+    #[serde(default)]
+    pub kind: BookingResourceKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minimum" = 1, "maximum" = 500)))]
+    pub capacity: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub windows: Vec<BookingWindow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar_id: Option<String>,
+    #[serde(default = "default_true")]
+    pub active: bool,
+}
+
+/// Bookable service definition linking duration, buffer, party bounds, and resources (`#146`, `#147`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct BookingServiceDef {
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[a-z0-9][a-z0-9_-]{0,63}$")))]
+    pub id: String,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default = "default_booking_slot_duration")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minimum" = 5, "maximum" = 480)))]
+    pub duration_minutes: u16,
+    #[serde(default)]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minimum" = 0, "maximum" = 1440)))]
+    pub buffer_minutes: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minimum" = 1, "maximum" = 500)))]
+    pub min_party_size: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minimum" = 1, "maximum" = 500)))]
+    pub max_party_size: Option<u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resource_ids: Vec<String>,
+    #[serde(default)]
+    pub auto_video: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deposit: Option<BookingDepositConfig>,
+}
+
+/// Site-level core bookings configuration (`#146`, `#147`, `#148`, `#149`, `#150`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct SiteBookingsConfig {
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minLength" = 1)))]
+    pub timezone: String,
+    #[serde(default = "default_booking_slot_duration")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minimum" = 5, "maximum" = 480)))]
+    pub slot_duration_minutes: u16,
+    #[serde(default)]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minimum" = 0, "maximum" = 1440)))]
+    pub buffer_minutes: u16,
+    #[serde(default = "default_booking_lookahead_days")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("minimum" = 1, "maximum" = 365)))]
+    pub lookahead_days: u16,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub windows: Vec<BookingWindow>,
+    #[serde(default)]
+    pub auto_zoom: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub services: Vec<BookingServiceDef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<BookingResourceDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deposit: Option<BookingDepositConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminders: Option<BookingReminderConfig>,
 }
 
 /// Semantic kind for a [`CollectionDef`] (`#110`, `#107`, `#108`).

@@ -3,8 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::types::{
-    CollectionDef, CollectionFieldKind, CollectionKind, CommerceConfig, FormFieldKind, FormSchema,
-    MediaAsset, Node, PageOpenGraph, RedirectRule, RoutePattern, SiteDocument,
+    BookingDepositConfig, BookingReminderConfig, BookingWindow, CollectionDef, CollectionFieldKind,
+    CollectionKind, CommerceConfig, FormFieldKind, FormSchema, MediaAsset, Node, PageOpenGraph,
+    RedirectRule, RoutePattern, SiteBookingsConfig, SiteDocument,
 };
 
 /// Default cardless per-asset byte limit (`#63`: 1 MiB) and site total (`50 MiB`).
@@ -642,6 +643,9 @@ pub fn validate_ir(doc: &SiteDocument) -> Vec<IrValidationError> {
 
     if let Some(commerce) = &doc.commerce {
         errors.extend(validate_commerce_config(commerce));
+    }
+    if let Some(bookings) = &doc.bookings {
+        errors.extend(validate_bookings_config(bookings));
     }
     errors.extend(validate_site_product_skus(doc));
 
@@ -1698,6 +1702,219 @@ fn validate_commerce_config(commerce: &CommerceConfig) -> Vec<IrValidationError>
     errors
 }
 
+fn is_valid_iana_tz(tz: &str) -> bool {
+    let tz = tz.trim();
+    !tz.is_empty()
+        && tz.len() <= 64
+        && !tz.starts_with('/')
+        && !tz.ends_with('/')
+        && !tz.contains("..")
+        && tz
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+' | b'/'))
+}
+
+fn is_valid_booking_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 64
+        && matches!(bytes[0], b'a'..=b'z' | b'0'..=b'9')
+        && bytes[1..]
+            .iter()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+}
+
+fn parse_hhmm_minutes(s: &str) -> Option<u16> {
+    let b = s.as_bytes();
+    if b.len() != 5 || b[2] != b':' {
+        return None;
+    }
+    let h = std::str::from_utf8(&b[0..2]).ok()?.parse::<u16>().ok()?;
+    let m = std::str::from_utf8(&b[3..5]).ok()?.parse::<u16>().ok()?;
+    if h > 23 || m > 59 {
+        return None;
+    }
+    Some(h * 60 + m)
+}
+
+fn push_field_err(errors: &mut Vec<IrValidationError>, prefix: &str, field: &str, msg: &str) {
+    let mut path = String::with_capacity(prefix.len() + field.len() + 1);
+    path.push_str(prefix);
+    if !field.is_empty() {
+        path.push('.');
+        path.push_str(field);
+    }
+    errors.push(IrValidationError::new(path, msg));
+}
+
+fn push_idx_path(prefix: &str, idx: usize) -> String {
+    let mut p = String::from(prefix);
+    p.push('[');
+    p.push_str(&idx.to_string());
+    p.push(']');
+    p
+}
+
+fn validate_booking_windows(path: &str, windows: &[BookingWindow], errors: &mut Vec<IrValidationError>) {
+    for (idx, w) in windows.iter().enumerate() {
+        let wp = push_idx_path(path, idx);
+        if w.weekday > 6 {
+            push_field_err(errors, &wp, "weekday", "weekday must be in 0..=6");
+        }
+        let start = parse_hhmm_minutes(&w.start_time);
+        let end = parse_hhmm_minutes(&w.end_time);
+        if start.is_none() {
+            push_field_err(errors, &wp, "start_time", "start_time must use HH:MM format");
+        }
+        if end.is_none() {
+            push_field_err(errors, &wp, "end_time", "end_time must use HH:MM format");
+        }
+        if let (Some(s), Some(e)) = (start, end)
+            && s >= e
+        {
+            push_field_err(errors, &wp, "", "window start_time must be before end_time");
+        }
+    }
+}
+
+fn validate_booking_deposit(path: &str, dep: &BookingDepositConfig, errors: &mut Vec<IrValidationError>) {
+    if !dep.enabled {
+        return;
+    }
+    if dep.amount_cents == 0 {
+        push_field_err(errors, path, "amount_cents", "deposit amount_cents must be greater than 0");
+    }
+    if !is_valid_iso4217(&dep.currency) {
+        push_field_err(errors, path, "currency", "currency must be 3-letter uppercase ISO 4217");
+    }
+    if !matches!(dep.provider.as_str(), "stripe" | "paypal") {
+        push_field_err(errors, path, "provider", "deposit provider must be 'stripe' or 'paypal'");
+    }
+    if !(5..=60).contains(&dep.hold_minutes) {
+        push_field_err(errors, path, "hold_minutes", "hold_minutes must be between 5 and 60");
+    }
+}
+
+fn validate_booking_reminders(path: &str, rem: &BookingReminderConfig, errors: &mut Vec<IrValidationError>) {
+    if !rem.enabled {
+        return;
+    }
+    if rem.offsets_hours.is_empty() || rem.offsets_hours.len() > 5 {
+        push_field_err(errors, path, "offsets_hours", "offsets_hours must contain 1 to 5 entries");
+    }
+    let op = {
+        let mut s = String::from(path);
+        s.push_str(".offsets_hours");
+        s
+    };
+    for (idx, &h) in rem.offsets_hours.iter().enumerate() {
+        if !(1..=168).contains(&h) {
+            errors.push(IrValidationError::new(
+                push_idx_path(&op, idx),
+                "reminder offset must be between 1 and 168 hours",
+            ));
+        }
+    }
+}
+
+fn validate_bookings_config(bookings: &SiteBookingsConfig) -> Vec<IrValidationError> {
+    let mut errors = Vec::new();
+    if !bookings.enabled {
+        return errors;
+    }
+    if !is_valid_iana_tz(&bookings.timezone) {
+        push_field_err(&mut errors, "bookings", "timezone", "must be a valid IANA time zone");
+    }
+    if let Some(path) = &bookings.path
+        && (!is_valid_static_route(path) || path.starts_with("/api"))
+    {
+        push_field_err(&mut errors, "bookings", "path", "must be a safe non-/api route");
+    }
+    if !(5..=480).contains(&bookings.slot_duration_minutes) {
+        push_field_err(&mut errors, "bookings", "slot_duration_minutes", "must be between 5 and 480");
+    }
+    if bookings.buffer_minutes > 1440 {
+        push_field_err(&mut errors, "bookings", "buffer_minutes", "must be at most 1440");
+    }
+    if !(1..=365).contains(&bookings.lookahead_days) {
+        push_field_err(&mut errors, "bookings", "lookahead_days", "must be between 1 and 365");
+    }
+    validate_booking_windows("bookings.windows", &bookings.windows, &mut errors);
+
+    let mut resource_ids = BTreeSet::new();
+    for (idx, res) in bookings.resources.iter().enumerate() {
+        let rp = push_idx_path("bookings.resources", idx);
+        if !is_valid_booking_id(&res.id) {
+            push_field_err(&mut errors, &rp, "id", "invalid resource id");
+        } else if !resource_ids.insert(res.id.as_str()) {
+            push_field_err(&mut errors, &rp, "id", "duplicate resource id");
+        }
+        if res.name.trim().is_empty() {
+            push_field_err(&mut errors, &rp, "name", "resource name must not be empty");
+        }
+        if let Some(cap) = res.capacity
+            && !(1..=500).contains(&cap)
+        {
+            push_field_err(&mut errors, &rp, "capacity", "resource capacity must be between 1 and 500");
+        }
+        if let Some(tz) = &res.timezone
+            && !is_valid_iana_tz(tz)
+        {
+            push_field_err(&mut errors, &rp, "timezone", "must be a valid IANA time zone");
+        }
+        let mut wp = rp;
+        wp.push_str(".windows");
+        validate_booking_windows(&wp, &res.windows, &mut errors);
+    }
+
+    let mut service_ids = BTreeSet::new();
+    for (idx, svc) in bookings.services.iter().enumerate() {
+        let sp = push_idx_path("bookings.services", idx);
+        if !is_valid_booking_id(&svc.id) {
+            push_field_err(&mut errors, &sp, "id", "invalid service id");
+        } else if !service_ids.insert(svc.id.as_str()) {
+            push_field_err(&mut errors, &sp, "id", "duplicate service id");
+        }
+        if svc.name.trim().is_empty() {
+            push_field_err(&mut errors, &sp, "name", "service name must not be empty");
+        }
+        if !(5..=480).contains(&svc.duration_minutes) {
+            push_field_err(&mut errors, &sp, "duration_minutes", "must be between 5 and 480");
+        }
+        if svc.buffer_minutes > 1440 {
+            push_field_err(&mut errors, &sp, "buffer_minutes", "must be at most 1440");
+        }
+        if let (Some(min_p), Some(max_p)) = (svc.min_party_size, svc.max_party_size)
+            && min_p > max_p
+        {
+            push_field_err(&mut errors, &sp, "", "min_party_size must be <= max_party_size");
+        }
+        let mut rids_path = sp.clone();
+        rids_path.push_str(".resource_ids");
+        for (ri, rid) in svc.resource_ids.iter().enumerate() {
+            if !resource_ids.contains(rid.as_str()) {
+                errors.push(IrValidationError::new(
+                    push_idx_path(&rids_path, ri),
+                    "unknown resource id",
+                ));
+            }
+        }
+        if let Some(dep) = &svc.deposit {
+            let mut dp = sp;
+            dp.push_str(".deposit");
+            validate_booking_deposit(&dp, dep, &mut errors);
+        }
+    }
+
+    if let Some(dep) = &bookings.deposit {
+        validate_booking_deposit("bookings.deposit", dep, &mut errors);
+    }
+    if let Some(rem) = &bookings.reminders {
+        validate_booking_reminders("bookings.reminders", rem, &mut errors);
+    }
+    errors
+}
+
 fn validate_product_item(
     i_path: &str,
     item: &crate::types::CollectionItem,
@@ -2113,5 +2330,102 @@ mod commerce_tests {
                 .iter()
                 .any(|e| e.message.contains("duplicate variant sku 'DUP-SKU'"))
         );
+    }
+
+    #[test]
+    fn bookings_validation_catches_invalid_fields() {
+        let mut doc = SiteDocument {
+            slug: "studio-demo".into(),
+            name: "Studio Demo".into(),
+            base_url: "https://studio.example".into(),
+            bookings: Some(SiteBookingsConfig {
+                enabled: true,
+                path: Some("/book".into()),
+                title: Some("Book a session".into()),
+                description: None,
+                timezone: "America/New_York".into(),
+                slot_duration_minutes: 30,
+                buffer_minutes: 15,
+                lookahead_days: 30,
+                windows: vec![BookingWindow {
+                    weekday: 1,
+                    start_time: "09:00".into(),
+                    end_time: "17:00".into(),
+                }],
+                auto_zoom: false,
+                services: vec![crate::types::BookingServiceDef {
+                    id: "consult".into(),
+                    name: "Consultation".into(),
+                    description: None,
+                    duration_minutes: 30,
+                    buffer_minutes: 10,
+                    min_party_size: Some(1),
+                    max_party_size: Some(4),
+                    resource_ids: vec!["staff-1".into()],
+                    auto_video: false,
+                    deposit: Some(BookingDepositConfig {
+                        enabled: true,
+                        amount_cents: 2500,
+                        currency: "USD".into(),
+                        provider: "stripe".into(),
+                        hold_minutes: 15,
+                    }),
+                }],
+                resources: vec![crate::types::BookingResourceDef {
+                    id: "staff-1".into(),
+                    name: "Alex".into(),
+                    kind: crate::types::BookingResourceKind::Staff,
+                    capacity: Some(4),
+                    timezone: None,
+                    windows: Vec::new(),
+                    calendar_id: None,
+                    active: true,
+                }],
+                deposit: None,
+                reminders: Some(BookingReminderConfig {
+                    enabled: true,
+                    offsets_hours: vec![24, 2],
+                    include_cancel_link: true,
+                }),
+            }),
+            pages: vec![crate::types::Page {
+                id: "home".into(),
+                route: RoutePattern::Static { path: "/".into() },
+                title: "Home".into(),
+                description: None,
+                canonical: None,
+                noindex: false,
+                is_not_found: false,
+                open_graph: None,
+                json_ld: Vec::new(),
+                scripts: Vec::new(),
+                body: Vec::new(),
+                translations: BTreeMap::new(),
+            }],
+            ..SiteDocument::default()
+        };
+        assert!(validate_ir(&doc).is_empty());
+
+        let b = doc.bookings.as_mut().unwrap();
+        b.timezone = "../bad".into();
+        b.windows.push(BookingWindow {
+            weekday: 7,
+            start_time: "18:00".into(),
+            end_time: "09:00".into(),
+        });
+        b.services[0].resource_ids.push("missing".into());
+        b.services[0].min_party_size = Some(6);
+        b.services[0].deposit.as_mut().unwrap().amount_cents = 0;
+        b.reminders.as_mut().unwrap().offsets_hours = vec![0, 200];
+        let errs = validate_ir(&doc);
+        let paths: Vec<&str> = errs.iter().map(|e| e.path.as_str()).collect();
+        assert!(paths.contains(&"bookings.timezone"));
+        assert!(paths.contains(&"bookings.windows[1].weekday"));
+        assert!(paths.contains(&"bookings.windows[1]"));
+        assert!(paths.contains(&"bookings.services[0].resource_ids[1]"));
+        assert!(paths.contains(&"bookings.services[0]"));
+        assert!(paths.contains(&"bookings.services[0].deposit.amount_cents"));
+        assert!(paths.contains(&"bookings.reminders.offsets_hours[0]"));
+        assert!(paths.contains(&"bookings.reminders.offsets_hours[1]"));
     }
 }

@@ -734,6 +734,7 @@ fn build_starter_doc(spec: &StarterSpec) -> SiteDocument {
         collections: Vec::new(),
         commerce: None,
         events: None,
+        bookings: None,
         search: None,
         analytics: None,
         consent: None,

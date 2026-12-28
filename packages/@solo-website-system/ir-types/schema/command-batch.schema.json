@@ -1219,6 +1219,21 @@
             "op"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Set or clear site-level core bookings config (`#146`).",
+          "properties": {
+            "bookings": true,
+            "op": {
+              "const": "set_bookings_config",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
         }
       ]
     },

@@ -1207,6 +1207,35 @@ fn apply_command(
                 vec!["commerce".to_string()],
             ))
         }
+        Command::SetBookingsConfig { bookings } => {
+            let next: Option<crate::types::SiteBookingsConfig> = match bookings {
+                Some(val) => Some(
+                    crate::json_util::from_value_via_str(val).map_err(|e| {
+                        CommandError::new(
+                            ErrorCode::InvalidValue,
+                            format!("invalid bookings config: {e}"),
+                        )
+                    })?,
+                ),
+                None => None,
+            };
+            let previous = match doc.bookings.as_ref() {
+                Some(prev) => Some(
+                    crate::json_util::to_value_via_str(prev).map_err(|e| {
+                        CommandError::new(
+                            ErrorCode::InvalidValue,
+                            format!("failed to serialize previous bookings config: {e}"),
+                        )
+                    })?,
+                ),
+                None => None,
+            };
+            doc.bookings = next;
+            Ok((
+                Command::SetBookingsConfig { bookings: previous },
+                vec!["bookings".to_string()],
+            ))
+        }
     }
 }
 

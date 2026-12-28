@@ -4,6 +4,7 @@
 pub mod analytics;
 pub mod announcements;
 pub mod blog;
+pub mod bookings;
 pub mod collections;
 pub mod commerce;
 pub mod consent;
@@ -201,6 +202,34 @@ fn compile_site_internal(
     diagnostics.append(&mut i18n::missing_translation_diagnostics(doc));
     let localized_pages = i18n::plan_localized_pages(doc);
 
+    if let Some(bk_cfg) = doc.bookings.as_ref().filter(|b| b.enabled) {
+        let bk_route = bk_cfg
+            .path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("/book");
+        let already_defined = doc.pages.iter().any(|p| match &p.route {
+            RoutePattern::Static { path } => {
+                collections::normalize_route(path) == collections::normalize_route(bk_route)
+            }
+            RoutePattern::Dynamic { .. } => false,
+        }) || planned_collections.iter().any(|cp| match &cp.page.route {
+            RoutePattern::Static { path } => {
+                collections::normalize_route(path) == collections::normalize_route(bk_route)
+            }
+            RoutePattern::Dynamic { .. } => false,
+        });
+        if !already_defined {
+            let bk_page = bookings::build_static_bookings_page(doc, bk_cfg);
+            let bk_expanded = expand::expand_page_body_for_route(doc, bk_route, &bk_page.body);
+            planned_collections.push(collections::PlannedCollectionPage {
+                page: bk_page,
+                expanded: bk_expanded,
+                diag_path: "bookings".to_string(),
+            });
+        }
+    }
     if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled) {
         let ev_route = ev_cfg
             .path
@@ -294,6 +323,17 @@ fn compile_site_internal(
     }
     if commerce::has_commerce(doc) {
         styles_css.push_str(commerce::COMMERCE_CSS);
+    }
+    if doc.bookings.as_ref().is_some_and(|b| b.enabled) {
+        // Ensure booking styles are appended when using synthesized booking page.
+        let bk_doc = SiteDocument {
+            styles: bookings::booking_style_rules(),
+            ..SiteDocument::default()
+        };
+        if let Ok(bk_css) = emit_stylesheet(&bk_doc) {
+            styles_css.push('\n');
+            styles_css.push_str(&bk_css);
+        }
     }
 
     let mut files = BTreeMap::new();
@@ -603,6 +643,13 @@ fn compile_site_internal(
         && let Some(ev_files) = events::events_extra_files(&doc.slug, ev_cfg)
     {
         for (path, content) in ev_files {
+            files.entry(path).or_insert(content);
+        }
+    }
+    if let Some(bk_cfg) = doc.bookings.as_ref().filter(|b| b.enabled)
+        && let Some(bk_files) = bookings::bookings_extra_files(&doc.slug, bk_cfg)
+    {
+        for (path, content) in bk_files {
             files.entry(path).or_insert(content);
         }
     }
@@ -1131,6 +1178,15 @@ fn render_sitemap_xml(doc: &SiteDocument) -> String {
             }
         }
         r.extend(collections::planned_collection_routes(doc));
+        if let Some(bk_cfg) = doc.bookings.as_ref().filter(|b| b.enabled) {
+            let bk_route = bk_cfg
+                .path
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("/book");
+            r.push(bk_route.to_string());
+        }
         if let Some(ev_cfg) = doc.events.as_ref().filter(|e| e.enabled) {
             let ev_route = ev_cfg
                 .path
@@ -1313,6 +1369,7 @@ mod tests {
             collections: Vec::new(),
             commerce: None,
             events: None,
+            bookings: None,
             search: None,
             analytics: None,
             consent: None,

@@ -196,6 +196,7 @@ mod tests {
             collections: Vec::new(),
             commerce: None,
             events: None,
+            bookings: None,
             search: None,
             analytics: None,
             consent: None,

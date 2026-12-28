@@ -360,6 +360,11 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         commerce: Option<CommerceConfig>,
     },
+    /// Set or clear site-level core bookings config (`#146`).
+    SetBookingsConfig {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bookings: Option<Value>,
+    },
 }
 
 impl Command {
@@ -386,6 +391,7 @@ impl Command {
                 | Self::UpdateCollection { .. }
                 | Self::UpdateCollectionItem { .. }
                 | Self::SetCommerceConfig { .. }
+                | Self::SetBookingsConfig { .. }
         )
     }
 }

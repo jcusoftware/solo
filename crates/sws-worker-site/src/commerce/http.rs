@@ -854,6 +854,10 @@ async fn apply_verified_webhook(
     let Some(order_id) = ev.order_id.as_deref() else {
         return Ok(());
     };
+    if crate::bookings::payments::is_booking_ref(order_id) {
+        return crate::bookings::payments::wasm::apply_booking_webhook(env, tenant, order_id, ev)
+            .await;
+    }
     let new_status = match ev.kind {
         VerifiedEventKind::PaymentSucceeded => "paid",
         VerifiedEventKind::PaymentFailed => "failed",

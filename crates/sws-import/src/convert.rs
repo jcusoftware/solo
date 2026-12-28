@@ -208,6 +208,7 @@ pub(crate) fn convert_site(
         locales: Vec::new(),
         faqs: BTreeMap::new(),
         events: None,
+        bookings: None,
         search: None,
         analytics: None,
         consent: None,

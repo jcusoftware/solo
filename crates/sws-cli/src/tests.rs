@@ -207,6 +207,7 @@ fn build_emits_events_assets_only_when_enabled() {
             timezone: "America/New_York".to_string(),
         }),
         bookings: None,
+        table_booking: None,
     });
     let slug = venue.slug.clone();
     fs::write(

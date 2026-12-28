@@ -33,6 +33,7 @@ pub mod asset_repo;
 pub mod assets_api;
 pub mod auth;
 pub mod auth_repo;
+pub mod bookings;
 pub mod bounds;
 pub mod campaigns;
 pub mod comments;
@@ -395,6 +396,23 @@ mod wasm {
                 Err(e) => {
                     console_error!(
                         "unhandled promotions error: {}",
+                        crate::auth::secret::redact(&e.to_string())
+                    );
+                    to_response(respond::internal_error())?
+                }
+            };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        // Bookings management, resource calendars & encrypted integrations (#146, #147, #148).
+        if let Some(route) = url
+            .as_ref()
+            .and_then(|u| crate::bookings::parse_route(u.path()))
+        {
+            let resp = match crate::bookings::http::handle(req, &env, route).await {
+                Ok(r) => r,
+                Err(e) => {
+                    console_error!(
+                        "unhandled bookings error: {}",
                         crate::auth::secret::redact(&e.to_string())
                     );
                     to_response(respond::internal_error())?

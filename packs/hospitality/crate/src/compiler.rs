@@ -439,6 +439,13 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
         Value::Array(sitemap_routes.iter().cloned().map(Value::String).collect()),
     );
 
+    let table_booking_core = crate::reservations::to_core_table_booking_config(v);
+    let bookings_ir = if table_booking_core.is_some() {
+        table_booking_core
+    } else {
+        None
+    };
+
     SiteDocument {
         schema_version: 1,
         slug: v.slug.clone(),
@@ -453,6 +460,7 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
         collections: Vec::new(),
         commerce: None,
         events: None,
+        bookings: bookings_ir,
         search: None,
         analytics: None,
         consent: None,
@@ -580,7 +588,11 @@ fn build_visit_children(v: &VenueManifest) -> Vec<Node> {
     ];
     visit_children.extend(holiday_nodes(v));
     visit_children.push(el("h3", &[], &[], vec![txt("Reservations")]));
-    visit_children.push(seating_paragraph(v));
+    if let Some(emb) = &v.integrations.reservation_embed {
+        visit_children.extend(crate::reservations::render_reservation_embed(emb));
+    } else {
+        visit_children.push(seating_paragraph(v));
+    }
 
     if !v.venue_accessibility.is_empty() {
         let access_items: Vec<Node> = v
@@ -765,368 +777,78 @@ fn quick_fixes_for_diagnostic(rule: &str, hh_value: Option<&Value>) -> Vec<PackQ
     }
 }
 
-fn hospitality_menu_schema() -> Value {
-    serde_json::json!({
-        "type": "object",
-        "title": "Venue menu",
-        "required": ["name", "currency", "sections"],
-        "properties": {
-            "name": { "type": "string", "title": "Menu heading" },
-            "currency": { "type": "string", "title": "Currency code" },
-            "sections": {
-                "type": "array",
-                "title": "Menu sections",
-                "items": {
-                    "type": "object",
-                    "required": ["id", "name", "items"],
-                    "properties": {
-                        "id": { "type": "string", "title": "Section slug" },
-                        "name": { "type": "string", "title": "Section name" },
-                        "description": { "type": ["string", "null"], "title": "Section description" },
-                        "items": {
-                            "type": "array",
-                            "title": "Items",
-                            "items": {
-                                "type": "object",
-                                "required": ["name"],
-                                "properties": {
-                                    "name": { "type": "string", "title": "Item name" },
-                                    "price": { "type": ["string", "null"], "title": "Price" },
-                                    "price_note": { "type": ["string", "null"], "title": "Price note" },
-                                    "description": { "type": ["string", "null"], "title": "Description" },
-                                    "dietary": { "type": "array", "title": "Dietary tags", "items": { "type": "string" } }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    })
-}
+const HOSPITALITY_DATA_SCHEMA_JSON: &str = r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"hospitality_tagline":{"type":["string","null"],"title":"Tagline"},"hospitality_description":{"type":["string","null"],"title":"Venue description"},"hospitality_category_label":{"type":["string","null"],"title":"Category label"},"hospitality_seating_policy":{"type":"string","enum":["walk_in_only","booking_link"],"title":"Seating policy"},"hospitality_booking_url":{"type":["string","null"],"format":"uri","title":"Reservation URL"},"hospitality_venue_accessibility":{"type":"array","title":"Accessibility notes","items":{"type":"string"}},"hospitality_hours":{"type":"object","title":"Regular opening hours","description":"Monday through Sunday 24-hour HH:MM opening schedule."},"hospitality_holiday_overrides":{"type":"array","title":"Holiday overrides","items":{"type":"object","required":["date","label"],"properties":{"date":{"type":"string","title":"Date (YYYY-MM-DD)"},"label":{"type":"string","title":"Holiday label"},"closed":{"type":"boolean","title":"Closed"},"opens":{"type":["string","null"],"title":"Opens (HH:MM)"},"closes":{"type":["string","null"],"title":"Closes (HH:MM)"}}}},"hospitality_happy_hour":{"type":["object","null"],"title":"Happy hour schedule & offers","properties":{"days":{"type":"array","title":"Days","items":{"type":"string"}},"start":{"type":"string","title":"Start (HH:MM)"},"end":{"type":"string","title":"End (HH:MM)"},"offers":{"type":"array","title":"Offers","items":{"type":"string"}},"notes":{"type":["string","null"],"title":"Footnotes"}}},"hospitality_menu":{"type":"object","title":"Venue menu","required":["name","currency","sections"],"properties":{"name":{"type":"string","title":"Menu heading"},"currency":{"type":"string","title":"Currency code"},"sections":{"type":"array","title":"Menu sections","items":{"type":"object","required":["id","name","items"],"properties":{"id":{"type":"string","title":"Section slug"},"name":{"type":"string","title":"Section name"},"description":{"type":["string","null"],"title":"Section description"},"items":{"type":"array","title":"Items","items":{"type":"object","required":["name"],"properties":{"name":{"type":"string","title":"Item name"},"price":{"type":["string","null"],"title":"Price"},"price_note":{"type":["string","null"],"title":"Price note"},"description":{"type":["string","null"],"title":"Description"},"dietary":{"type":"array","title":"Dietary tags","items":{"type":"string"}}}}}}}}}},"hospitality_routes":{"type":"array","title":"Published sitemap routes","items":{"type":"string"}}}}"#;
 
 fn hospitality_data_schema() -> Value {
-    serde_json::json!({
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-            "hospitality_tagline": { "type": ["string", "null"], "title": "Tagline" },
-            "hospitality_description": { "type": ["string", "null"], "title": "Venue description" },
-            "hospitality_category_label": { "type": ["string", "null"], "title": "Category label" },
-            "hospitality_seating_policy": {
-                "type": "string",
-                "enum": ["walk_in_only", "booking_link"],
-                "title": "Seating policy"
-            },
-            "hospitality_booking_url": { "type": ["string", "null"], "format": "uri", "title": "Reservation URL" },
-            "hospitality_venue_accessibility": {
-                "type": "array",
-                "title": "Accessibility notes",
-                "items": { "type": "string" }
-            },
-            "hospitality_hours": {
-                "type": "object",
-                "title": "Regular opening hours",
-                "description": "Monday through Sunday 24-hour HH:MM opening schedule."
-            },
-            "hospitality_holiday_overrides": {
-                "type": "array",
-                "title": "Holiday overrides",
-                "items": {
-                    "type": "object",
-                    "required": ["date", "label"],
-                    "properties": {
-                        "date": { "type": "string", "title": "Date (YYYY-MM-DD)" },
-                        "label": { "type": "string", "title": "Holiday label" },
-                        "closed": { "type": "boolean", "title": "Closed" },
-                        "opens": { "type": ["string", "null"], "title": "Opens (HH:MM)" },
-                        "closes": { "type": ["string", "null"], "title": "Closes (HH:MM)" }
-                    }
-                }
-            },
-            "hospitality_happy_hour": {
-                "type": ["object", "null"],
-                "title": "Happy hour schedule & offers",
-                "properties": {
-                    "days": { "type": "array", "title": "Days", "items": { "type": "string" } },
-                    "start": { "type": "string", "title": "Start (HH:MM)" },
-                    "end": { "type": "string", "title": "End (HH:MM)" },
-                    "offers": { "type": "array", "title": "Offers", "items": { "type": "string" } },
-                    "notes": { "type": ["string", "null"], "title": "Footnotes" }
-                }
-            },
-            "hospitality_menu": hospitality_menu_schema(),
-            "hospitality_routes": {
-                "type": "array",
-                "title": "Published sitemap routes",
-                "items": { "type": "string" }
-            }
-        }
-    })
+    serde_json::from_str(HOSPITALITY_DATA_SCHEMA_JSON).unwrap_or(Value::Null)
 }
 
 fn hospitality_ui_sections() -> Vec<PackUiSection> {
-    vec![
-        PackUiSection {
-            id: "venue-copy".to_string(),
-            title: "Venue Copy & Policy".to_string(),
-            description: Some("Edit headline tagline, venue summary, reservations policy, and accessibility notes.".to_string()),
-            data_key: None,
-            order: 10,
-        },
-        PackUiSection {
-            id: "hours".to_string(),
-            title: "Hours & Holidays".to_string(),
-            description: Some("Weekly opening hours and holiday schedule overrides.".to_string()),
-            data_key: Some("hospitality_hours".to_string()),
-            order: 20,
-        },
-        PackUiSection {
-            id: "happy-hour".to_string(),
-            title: "Happy Hour & Promotions".to_string(),
-            description: Some("Advisory compliance checks run in Rust as you edit.".to_string()),
-            data_key: Some("hospitality_happy_hour".to_string()),
-            order: 30,
-        },
-        PackUiSection {
-            id: "menu".to_string(),
-            title: "Menu Sections & Items".to_string(),
-            description: Some("Add, reorder, or edit menu sections, prices, and descriptions.".to_string()),
-            data_key: Some("hospitality_menu".to_string()),
-            order: 40,
-        },
-        PackUiSection {
-            id: "routes".to_string(),
-            title: "Routes & Sitemap".to_string(),
-            description: Some("Routes declared in sitemap generation for the venue.".to_string()),
-            data_key: Some("hospitality_routes".to_string()),
-            order: 50,
-        },
-    ]
+    const SPECS: &[(&str, &str, &str, Option<&str>, i32)] = &[
+        ("venue-copy", "Venue Copy & Policy", "Edit headline tagline, venue summary, reservations policy, and accessibility notes.", None, 10),
+        ("hours", "Hours & Holidays", "Weekly opening hours and holiday schedule overrides.", Some("hospitality_hours"), 20),
+        ("happy-hour", "Happy Hour & Promotions", "Advisory compliance checks run in Rust as you edit.", Some("hospitality_happy_hour"), 30),
+        ("menu", "Menu Sections & Items", "Add, reorder, or edit menu sections, prices, and descriptions.", Some("hospitality_menu"), 40),
+        ("routes", "Routes & Sitemap", "Routes declared in sitemap generation for the venue.", Some("hospitality_routes"), 50),
+    ];
+    SPECS
+        .iter()
+        .map(|&(id, title, desc, data_key, order)| PackUiSection {
+            id: id.to_string(),
+            title: title.to_string(),
+            description: Some(desc.to_string()),
+            data_key: data_key.map(str::to_string),
+            order,
+        })
+        .collect()
 }
 
 fn hospitality_ui_hints() -> Vec<PackUiFieldHint> {
-    vec![
-        PackUiFieldHint {
-            path: "hospitality_tagline".to_string(),
-            section_id: "venue-copy".to_string(),
-            label: "Tagline".to_string(),
-            widget: PackFieldWidget::Text,
-            help_text: Some("Short lead line shown beneath the venue heading.".to_string()),
-            placeholder: Some("Wood-fired kitchen and neighborhood cellar".to_string()),
-            read_only: false,
-            order: 10,
-            options: Vec::new(),
-            add_label: None,
-            item_label_field: None,
-        },
-        PackUiFieldHint {
-            path: "hospitality_description".to_string(),
-            section_id: "venue-copy".to_string(),
-            label: "Venue description".to_string(),
-            widget: PackFieldWidget::Textarea,
-            help_text: Some("Shown in the hero intro and default meta description fallback.".to_string()),
-            placeholder: None,
-            read_only: false,
-            order: 20,
-            options: Vec::new(),
-            add_label: None,
-            item_label_field: None,
-        },
-        PackUiFieldHint {
-            path: "hospitality_category_label".to_string(),
-            section_id: "venue-copy".to_string(),
-            label: "Category label".to_string(),
-            widget: PackFieldWidget::Text,
-            help_text: None,
-            placeholder: Some("Neighborhood Tavern".to_string()),
-            read_only: false,
-            order: 30,
-            options: Vec::new(),
-            add_label: None,
-            item_label_field: None,
-        },
-        PackUiFieldHint {
-            path: "hospitality_seating_policy".to_string(),
-            section_id: "venue-copy".to_string(),
-            label: "Seating policy".to_string(),
-            widget: PackFieldWidget::Select,
-            help_text: Some("Controls the Reservations paragraph copy.".to_string()),
-            placeholder: None,
-            read_only: false,
-            order: 40,
-            options: vec![
-                PackSelectOption {
-                    value: "walk_in_only".to_string(),
-                    label: "Walk-in only".to_string(),
-                    description: None,
-                },
-                PackSelectOption {
-                    value: "booking_link".to_string(),
-                    label: "External booking link / phone".to_string(),
-                    description: None,
-                },
-            ],
-            add_label: None,
-            item_label_field: None,
-        },
-        PackUiFieldHint {
-            path: "hospitality_booking_url".to_string(),
-            section_id: "venue-copy".to_string(),
-            label: "Reservation URL".to_string(),
-            widget: PackFieldWidget::Url,
-            help_text: Some("Used when seating policy allows online reservations.".to_string()),
-            placeholder: Some("https://reservations.example/venue".to_string()),
-            read_only: false,
-            order: 50,
-            options: Vec::new(),
-            add_label: None,
-            item_label_field: None,
-        },
-        PackUiFieldHint {
-            path: "hospitality_venue_accessibility".to_string(),
-            section_id: "venue-copy".to_string(),
-            label: "Accessibility notes".to_string(),
-            widget: PackFieldWidget::Collection,
-            help_text: Some("Published in the Hours & location card.".to_string()),
-            placeholder: None,
-            read_only: false,
-            order: 60,
-            options: Vec::new(),
-            add_label: Some("Add accessibility note".to_string()),
-            item_label_field: None,
-        },
-        PackUiFieldHint {
-            path: "hospitality_hours".to_string(),
-            section_id: "hours".to_string(),
-            label: "Weekly opening hours".to_string(),
-            widget: PackFieldWidget::Schedule,
-            help_text: Some("Updates the semantic hours table and OpeningHoursSpecification JSON-LD.".to_string()),
-            placeholder: None,
-            read_only: false,
-            order: 10,
-            options: Vec::new(),
-            add_label: None,
-            item_label_field: None,
-        },
-        PackUiFieldHint {
-            path: "hospitality_holiday_overrides".to_string(),
-            section_id: "hours".to_string(),
-            label: "Holiday overrides".to_string(),
-            widget: PackFieldWidget::Collection,
-            help_text: None,
-            placeholder: None,
-            read_only: false,
-            order: 20,
-            options: Vec::new(),
-            add_label: Some("Add holiday override".to_string()),
-            item_label_field: Some("label".to_string()),
-        },
-        PackUiFieldHint {
-            path: "hospitality_happy_hour.start".to_string(),
-            section_id: "happy-hour".to_string(),
-            label: "Happy hour start (HH:MM)".to_string(),
-            widget: PackFieldWidget::Text,
-            help_text: Some("24-hour HH:MM start time.".to_string()),
-            placeholder: Some("16:00".to_string()),
-            read_only: false,
-            order: 10,
-            options: Vec::new(),
-            add_label: None,
-            item_label_field: None,
-        },
-        PackUiFieldHint {
-            path: "hospitality_happy_hour.end".to_string(),
-            section_id: "happy-hour".to_string(),
-            label: "Happy hour end (HH:MM)".to_string(),
-            widget: PackFieldWidget::Text,
-            help_text: Some("24-hour HH:MM end time (advisory check flags 21:00–05:59).".to_string()),
-            placeholder: Some("18:30".to_string()),
-            read_only: false,
-            order: 20,
-            options: Vec::new(),
-            add_label: None,
-            item_label_field: None,
-        },
-        PackUiFieldHint {
-            path: "hospitality_happy_hour.offers".to_string(),
-            section_id: "happy-hour".to_string(),
-            label: "Happy hour offers".to_string(),
-            widget: PackFieldWidget::Collection,
-            help_text: Some("Advisory compliance checks keep final human sign-off for real alcohol copy.".to_string()),
-            placeholder: None,
-            read_only: false,
-            order: 30,
-            options: Vec::new(),
-            add_label: Some("Add happy hour offer".to_string()),
-            item_label_field: None,
-        },
-        PackUiFieldHint {
-            path: "hospitality_happy_hour.notes".to_string(),
-            section_id: "happy-hour".to_string(),
-            label: "Happy hour notes".to_string(),
-            widget: PackFieldWidget::Textarea,
-            help_text: None,
-            placeholder: None,
-            read_only: false,
-            order: 40,
-            options: Vec::new(),
-            add_label: None,
-            item_label_field: None,
-        },
-        PackUiFieldHint {
-            path: "hospitality_menu.name".to_string(),
-            section_id: "menu".to_string(),
-            label: "Menu heading".to_string(),
-            widget: PackFieldWidget::Text,
-            help_text: None,
-            placeholder: Some("Dinner Menu".to_string()),
-            read_only: false,
-            order: 10,
-            options: Vec::new(),
-            add_label: None,
-            item_label_field: None,
-        },
-        PackUiFieldHint {
-            path: "hospitality_menu.currency".to_string(),
-            section_id: "menu".to_string(),
-            label: "Currency".to_string(),
-            widget: PackFieldWidget::Text,
-            help_text: Some("ISO 4217 currency code (e.g. USD).".to_string()),
-            placeholder: Some("USD".to_string()),
-            read_only: false,
-            order: 20,
-            options: Vec::new(),
-            add_label: None,
-            item_label_field: None,
-        },
-        PackUiFieldHint {
-            path: "hospitality_menu.sections".to_string(),
-            section_id: "menu".to_string(),
-            label: "Menu sections".to_string(),
-            widget: PackFieldWidget::Collection,
-            help_text: Some("Updates the menu DOM and Menu/MenuSection/MenuItem JSON-LD.".to_string()),
-            placeholder: None,
-            read_only: false,
-            order: 30,
-            options: Vec::new(),
-            add_label: Some("Add menu section".to_string()),
-            item_label_field: Some("name".to_string()),
-        },
-        PackUiFieldHint {
-            path: "hospitality_routes".to_string(),
-            section_id: "routes".to_string(),
-            label: "Sitemap routes".to_string(),
-            widget: PackFieldWidget::Collection,
-            help_text: Some("Static routes advertised in sitemap.xml.".to_string()),
-            placeholder: None,
-            read_only: false,
-            order: 10,
-            options: Vec::new(),
-            add_label: Some("Add route".to_string()),
-            item_label_field: None,
-        },
-    ]
+    type HintSpec = (&'static str, &'static str, &'static str, PackFieldWidget, Option<&'static str>, Option<&'static str>, i32, Option<&'static str>, Option<&'static str>);
+    const SPECS: &[HintSpec] = &[
+        ("hospitality_tagline", "venue-copy", "Tagline", PackFieldWidget::Text, Some("Short lead line shown beneath the venue heading."), Some("Wood-fired kitchen and neighborhood cellar"), 10, None, None),
+        ("hospitality_description", "venue-copy", "Venue description", PackFieldWidget::Textarea, Some("Shown in the hero intro and default meta description fallback."), None, 20, None, None),
+        ("hospitality_category_label", "venue-copy", "Category label", PackFieldWidget::Text, None, Some("Neighborhood Tavern"), 30, None, None),
+        ("hospitality_seating_policy", "venue-copy", "Seating policy", PackFieldWidget::Select, Some("Controls the Reservations paragraph copy."), None, 40, None, None),
+        ("hospitality_booking_url", "venue-copy", "Reservation URL", PackFieldWidget::Url, Some("Used when seating policy allows online reservations."), Some("https://reservations.example/venue"), 50, None, None),
+        ("hospitality_venue_accessibility", "venue-copy", "Accessibility notes", PackFieldWidget::Collection, Some("Published in the Hours & location card."), None, 60, Some("Add accessibility note"), None),
+        ("hospitality_hours", "hours", "Weekly opening hours", PackFieldWidget::Schedule, Some("Updates the semantic hours table and OpeningHoursSpecification JSON-LD."), None, 10, None, None),
+        ("hospitality_holiday_overrides", "hours", "Holiday overrides", PackFieldWidget::Collection, None, None, 20, Some("Add holiday override"), Some("label")),
+        ("hospitality_happy_hour.start", "happy-hour", "Happy hour start (HH:MM)", PackFieldWidget::Text, Some("24-hour HH:MM start time."), Some("16:00"), 10, None, None),
+        ("hospitality_happy_hour.end", "happy-hour", "Happy hour end (HH:MM)", PackFieldWidget::Text, Some("24-hour HH:MM end time (advisory check flags 21:00–05:59)."), Some("18:30"), 20, None, None),
+        ("hospitality_happy_hour.offers", "happy-hour", "Happy hour offers", PackFieldWidget::Collection, Some("Advisory compliance checks keep final human sign-off for real alcohol copy."), None, 30, Some("Add happy hour offer"), None),
+        ("hospitality_happy_hour.notes", "happy-hour", "Happy hour notes", PackFieldWidget::Textarea, None, None, 40, None, None),
+        ("hospitality_menu.name", "menu", "Menu heading", PackFieldWidget::Text, None, Some("Dinner Menu"), 10, None, None),
+        ("hospitality_menu.currency", "menu", "Currency", PackFieldWidget::Text, Some("ISO 4217 currency code (e.g. USD)."), Some("USD"), 20, None, None),
+        ("hospitality_menu.sections", "menu", "Menu sections", PackFieldWidget::Collection, Some("Updates the menu DOM and Menu/MenuSection/MenuItem JSON-LD."), None, 30, Some("Add menu section"), Some("name")),
+        ("hospitality_routes", "routes", "Sitemap routes", PackFieldWidget::Collection, Some("Static routes advertised in sitemap.xml."), None, 10, Some("Add route"), None),
+    ];
+    SPECS
+        .iter()
+        .map(|&(path, section_id, label, widget, help_text, placeholder, order, add_label, item_label_field)| {
+            let options = if path == "hospitality_seating_policy" {
+                vec![
+                    PackSelectOption { value: "walk_in_only".to_string(), label: "Walk-in only".to_string(), description: None },
+                    PackSelectOption { value: "booking_link".to_string(), label: "External booking link / phone".to_string(), description: None },
+                ]
+            } else {
+                Vec::new()
+            };
+            PackUiFieldHint {
+                path: path.to_string(),
+                section_id: section_id.to_string(),
+                label: label.to_string(),
+                widget,
+                help_text: help_text.map(str::to_string),
+                placeholder: placeholder.map(str::to_string),
+                read_only: false,
+                order,
+                options,
+                add_label: add_label.map(str::to_string),
+                item_label_field: item_label_field.map(str::to_string),
+            }
+        })
+        .collect()
 }
 
 fn hospitality_routes() -> Vec<PackRouteDescriptor> {
@@ -1169,502 +891,84 @@ fn style_rule(
     }
 }
 
+type StyleSpec = (&'static str, &'static str, Option<&'static str>, &'static [(&'static str, &'static str)]);
+
+const BASE_STYLES: &[StyleSpec] = &[
+    ("box-sizing", "*, *::before, *::after", None, &[("box-sizing", "border-box")]),
+    ("html", "html", None, &[("text-size-adjust", "100%")]),
+    ("body", "body", None, &[("margin", "0"), ("background", "var(--bg)"), ("color", "var(--text)"), ("font-family", "var(--font-body)"), ("font-size", "1.0625rem"), ("line-height", "1.6")]),
+    ("headings-font", "h1, h2, h3, .brand, .menu-title, .footer-title", None, &[("font-family", "var(--font-heading)"), ("line-height", "1.2")]),
+    ("h1", "h1", None, &[("font-size", "clamp(2rem, 5vw, 3rem)"), ("margin", "0 0 .5rem")]),
+    ("h2", "h2", None, &[("font-size", "1.6rem"), ("margin", "0 0 1rem")]),
+    ("h3", "h3", None, &[("font-size", "1.2rem"), ("margin", "1.5rem 0 .5rem")]),
+    ("link", "a", None, &[("color", "var(--accent)"), ("text-decoration-thickness", ".08em"), ("text-underline-offset", ".18em")]),
+    ("link-hover", "a:hover", None, &[("text-decoration-thickness", ".16em")]),
+    ("focus-visible", ":focus-visible", None, &[("outline", "3px solid var(--text)"), ("outline-offset", "3px")]),
+    ("footer-focus-visible", ".site-footer :focus-visible", None, &[("outline-color", "var(--footer-text)")]),
+    ("main-focus", "main:focus", None, &[("outline", "none")]),
+    ("wrap", ".wrap", None, &[("max-width", "60rem"), ("margin", "0 auto"), ("padding", "0 1.25rem")]),
+    ("skip-link", ".skip-link", None, &[("position", "absolute"), ("left", "1rem"), ("top", "-100rem"), ("z-index", "10"), ("padding", ".75rem 1rem"), ("background", "var(--bg)"), ("color", "var(--text)"), ("border", "2px solid var(--text)"), ("font-weight", "700")]),
+    ("skip-link-focus", ".skip-link:focus, .skip-link:focus-visible", None, &[("top", "1rem"), ("outline", "3px solid var(--bg)"), ("outline-offset", "2px"), ("box-shadow", "0 0 0 7px var(--text)")]),
+    ("notice", ".notice", None, &[("margin", "0"), ("padding", ".5rem 1.25rem"), ("background", "var(--text)"), ("color", "var(--bg)"), ("text-align", "center"), ("font-size", ".95rem")]),
+    ("site-header", ".site-header", None, &[("border-bottom", "1px solid var(--muted)")]),
+    ("header-row", ".header-row", None, &[("display", "flex"), ("flex-wrap", "wrap"), ("align-items", "center"), ("justify-content", "space-between"), ("gap", ".5rem 1.5rem"), ("padding-top", ".75rem"), ("padding-bottom", ".75rem")]),
+    ("brand", ".brand", None, &[("margin", "0"), ("font-size", "1.5rem"), ("font-weight", "700")]),
+    ("brand-link", ".brand a", None, &[("color", "var(--text)"), ("text-decoration", "none")]),
+    ("nav-ul", "nav ul", None, &[("list-style", "none"), ("margin", "0"), ("padding", "0"), ("display", "flex"), ("flex-wrap", "wrap"), ("gap", ".25rem 1rem")]),
+    ("nav-a", "nav a", None, &[("display", "inline-block"), ("min-height", "44px"), ("padding", ".6rem .25rem")]),
+    ("intro", ".intro", None, &[("padding", "2.5rem 0 1rem")]),
+    ("tagline", ".tagline", None, &[("font-size", "1.25rem"), ("color", "var(--accent)"), ("margin-top", "0")]),
+    ("small-hint", ".small, .hint", None, &[("font-size", ".9rem"), ("color", "var(--muted)")]),
+    ("card", ".card", None, &[("background", "var(--surface)"), ("border", "1px solid var(--muted)"), ("border-radius", ".5rem"), ("padding", "1.5rem"), ("margin", "1.5rem 0")]),
+    ("address", "address", None, &[("font-style", "normal"), ("margin-bottom", "1rem")]),
+    ("address-a", "address a", None, &[("display", "inline-block"), ("min-height", "24px"), ("padding", ".25rem 0")]),
+    ("nap-name", ".nap-name", None, &[("font-weight", "700")]),
+    ("hours-table", "table.hours", None, &[("border-collapse", "collapse"), ("width", "100%"), ("max-width", "28rem")]),
+    ("hours-caption", ".hours caption", None, &[("text-align", "left"), ("font-weight", "700"), ("padding-bottom", ".5rem")]),
+    ("hours-cells", ".hours th, .hours td", None, &[("text-align", "left"), ("padding", ".4rem .5rem"), ("border-bottom", "1px solid var(--muted)")]),
+    ("hh-when", ".hh-when", None, &[("font-weight", "700"), ("color", "var(--accent-2)")]),
+    ("menu-h2", ".menu > h2", None, &[("margin", "2rem 0 1rem")]),
+    ("section-desc", ".section-desc", None, &[("color", "var(--muted)"), ("margin", "0 0 1rem")]),
+    ("menu-items", ".menu-items", None, &[("list-style", "none"), ("margin", "0"), ("padding", "0"), ("display", "grid"), ("gap", "1rem")]),
+    ("menu-items-sm", ".menu-items", Some("sm"), &[("grid-template-columns", "1fr 1fr")]),
+    ("menu-item-p", ".menu-item p", None, &[("margin", "0")]),
+    ("item-head", ".item-head", None, &[("display", "flex"), ("justify-content", "space-between"), ("gap", "1rem"), ("font-weight", "700")]),
+    ("price", ".price", None, &[("color", "var(--accent)"), ("white-space", "nowrap")]),
+    ("item-desc", ".item-desc", None, &[("color", "var(--muted)")]),
+    ("tags", ".tags", None, &[("font-size", ".85rem"), ("color", "var(--accent-2)")]),
+    ("site-footer", ".site-footer", None, &[("background", "var(--footer-bg)"), ("color", "var(--footer-text)"), ("margin-top", "3rem"), ("padding", "2.5rem 0")]),
+    ("site-footer-text", ".site-footer a, .site-footer .small, .site-footer .hint", None, &[("color", "var(--footer-text)")]),
+    ("footer-grid", ".footer-grid", None, &[("display", "grid"), ("gap", "2rem")]),
+    ("footer-grid-md", ".footer-grid", Some("md"), &[("grid-template-columns", "3fr 2fr")]),
+    ("footer-title", ".footer-title", None, &[("font-size", "1.3rem"), ("font-weight", "700"), ("margin", "0 0 .75rem")]),
+    ("newsletter-h2", ".newsletter h2", None, &[("font-size", "1.3rem")]),
+    ("field", ".field", None, &[("margin", "0 0 1rem")]),
+    ("field-label", ".field label", None, &[("display", "block"), ("font-weight", "700"), ("margin-bottom", ".25rem")]),
+    ("field-hint", ".field .hint", None, &[("margin", ".25rem 0 0")]),
+    ("inputs", r#"input[type="email"], input[type="text"], input[type="tel"], input[type="date"], input[type="number"], textarea, select"#, None, &[("width", "100%"), ("max-width", "26rem"), ("min-height", "44px"), ("padding", ".5rem .75rem"), ("font", "inherit"), ("color", "var(--text)"), ("background", "var(--surface)"), ("border", "2px solid var(--muted)"), ("border-radius", ".25rem")]),
+    ("inputs-invalid", r#"input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"]"#, None, &[("box-shadow", "inset 0 0 0 2px currentColor")]),
+    ("footer-inputs", r#".site-footer input[type="email"], .site-footer input[type="text"], .site-footer input[type="tel"], .site-footer input[type="date"], .site-footer input[type="number"], .site-footer textarea, .site-footer select"#, None, &[("border-color", "var(--footer-text)")]),
+    ("checkbox", ".checkbox", None, &[("display", "flex"), ("flex-wrap", "wrap"), ("align-items", "flex-start"), ("gap", ".75rem")]),
+    ("checkbox-input", ".checkbox input", None, &[("flex", "none"), ("width", "24px"), ("height", "24px"), ("margin", ".15rem 0 0"), ("accent-color", "var(--accent)")]),
+    ("footer-checkbox-input", ".site-footer .checkbox input", None, &[("accent-color", "var(--footer-text)")]),
+    ("checkbox-label", ".checkbox label", None, &[("flex", "1 1 0"), ("min-width", "0"), ("font-weight", "400"), ("margin", "0")]),
+    ("field-error", ".field-error", None, &[("margin", ".25rem 0 0"), ("font-size", ".9rem"), ("font-weight", "700")]),
+    ("checkbox-field-error", ".checkbox .field-error", None, &[("flex", "1 0 100%"), ("margin", "0")]),
+    ("button", "button", None, &[("min-height", "44px"), ("min-width", "44px"), ("padding", ".6rem 1.25rem"), ("font", "inherit"), ("font-weight", "700"), ("color", "var(--on-accent)"), ("background", "var(--accent)"), ("border", "2px solid var(--accent)"), ("border-radius", ".25rem"), ("cursor", "pointer")]),
+    ("footer-button", ".site-footer button", None, &[("color", "var(--footer-bg)"), ("background", "var(--footer-text)"), ("border-color", "var(--footer-text)")]),
+    ("button-disabled", "button[disabled]", None, &[("cursor", "progress")]),
+    ("turnstile", ".cf-turnstile", None, &[("margin", "0 0 1rem"), ("min-height", "65px")]),
+    ("form-status", ".form-status", None, &[("min-height", "1.6em"), ("font-weight", "700")]),
+    ("hp", ".hp", None, &[("position", "absolute"), ("left", "-10000px"), ("width", "1px"), ("height", "1px"), ("overflow", "hidden")]),
+    ("print-hide", ".site-footer form, nav, .skip-link", Some("print"), &[("display", "none")]),
+    ("print-body", "body", Some("print"), &[("background", "#fff"), ("color", "#000")]),
+];
+
 fn build_style_rules() -> Vec<IrStyleRule> {
-    vec![
-        style_rule("box-sizing", "*, *::before, *::after", None, &[("box-sizing", "border-box")]),
-        style_rule("html", "html", None, &[("text-size-adjust", "100%")]),
-        style_rule(
-            "body",
-            "body",
-            None,
-            &[
-                ("margin", "0"),
-                ("background", "var(--bg)"),
-                ("color", "var(--text)"),
-                ("font-family", "var(--font-body)"),
-                ("font-size", "1.0625rem"),
-                ("line-height", "1.6"),
-            ],
-        ),
-        style_rule(
-            "headings-font",
-            "h1, h2, h3, .brand, .menu-title, .footer-title",
-            None,
-            &[("font-family", "var(--font-heading)"), ("line-height", "1.2")],
-        ),
-        style_rule(
-            "h1",
-            "h1",
-            None,
-            &[("font-size", "clamp(2rem, 5vw, 3rem)"), ("margin", "0 0 .5rem")],
-        ),
-        style_rule("h2", "h2", None, &[("font-size", "1.6rem"), ("margin", "0 0 1rem")]),
-        style_rule("h3", "h3", None, &[("font-size", "1.2rem"), ("margin", "1.5rem 0 .5rem")]),
-        style_rule(
-            "link",
-            "a",
-            None,
-            &[
-                ("color", "var(--accent)"),
-                ("text-decoration-thickness", ".08em"),
-                ("text-underline-offset", ".18em"),
-            ],
-        ),
-        style_rule(
-            "link-hover",
-            "a:hover",
-            None,
-            &[("text-decoration-thickness", ".16em")],
-        ),
-        style_rule(
-            "focus-visible",
-            ":focus-visible",
-            None,
-            &[("outline", "3px solid var(--text)"), ("outline-offset", "3px")],
-        ),
-        style_rule(
-            "footer-focus-visible",
-            ".site-footer :focus-visible",
-            None,
-            &[("outline-color", "var(--footer-text)")],
-        ),
-        style_rule("main-focus", "main:focus", None, &[("outline", "none")]),
-        style_rule(
-            "wrap",
-            ".wrap",
-            None,
-            &[("max-width", "60rem"), ("margin", "0 auto"), ("padding", "0 1.25rem")],
-        ),
-        style_rule(
-            "skip-link",
-            ".skip-link",
-            None,
-            &[
-                ("position", "absolute"),
-                ("left", "1rem"),
-                ("top", "-100rem"),
-                ("z-index", "10"),
-                ("padding", ".75rem 1rem"),
-                ("background", "var(--bg)"),
-                ("color", "var(--text)"),
-                ("border", "2px solid var(--text)"),
-                ("font-weight", "700"),
-            ],
-        ),
-        style_rule(
-            "skip-link-focus",
-            ".skip-link:focus, .skip-link:focus-visible",
-            None,
-            &[
-                ("top", "1rem"),
-                ("outline", "3px solid var(--bg)"),
-                ("outline-offset", "2px"),
-                ("box-shadow", "0 0 0 7px var(--text)"),
-            ],
-        ),
-        style_rule(
-            "notice",
-            ".notice",
-            None,
-            &[
-                ("margin", "0"),
-                ("padding", ".5rem 1.25rem"),
-                ("background", "var(--text)"),
-                ("color", "var(--bg)"),
-                ("text-align", "center"),
-                ("font-size", ".95rem"),
-            ],
-        ),
-        style_rule(
-            "site-header",
-            ".site-header",
-            None,
-            &[("border-bottom", "1px solid var(--muted)")],
-        ),
-        style_rule(
-            "header-row",
-            ".header-row",
-            None,
-            &[
-                ("display", "flex"),
-                ("flex-wrap", "wrap"),
-                ("align-items", "center"),
-                ("justify-content", "space-between"),
-                ("gap", ".5rem 1.5rem"),
-                ("padding-top", ".75rem"),
-                ("padding-bottom", ".75rem"),
-            ],
-        ),
-        style_rule(
-            "brand",
-            ".brand",
-            None,
-            &[("margin", "0"), ("font-size", "1.5rem"), ("font-weight", "700")],
-        ),
-        style_rule(
-            "brand-link",
-            ".brand a",
-            None,
-            &[("color", "var(--text)"), ("text-decoration", "none")],
-        ),
-        style_rule(
-            "nav-ul",
-            "nav ul",
-            None,
-            &[
-                ("list-style", "none"),
-                ("margin", "0"),
-                ("padding", "0"),
-                ("display", "flex"),
-                ("flex-wrap", "wrap"),
-                ("gap", ".25rem 1rem"),
-            ],
-        ),
-        style_rule(
-            "nav-a",
-            "nav a",
-            None,
-            &[
-                ("display", "inline-block"),
-                ("min-height", "44px"),
-                ("padding", ".6rem .25rem"),
-            ],
-        ),
-        style_rule("intro", ".intro", None, &[("padding", "2.5rem 0 1rem")]),
-        style_rule(
-            "tagline",
-            ".tagline",
-            None,
-            &[("font-size", "1.25rem"), ("color", "var(--accent)"), ("margin-top", "0")],
-        ),
-        style_rule(
-            "small-hint",
-            ".small, .hint",
-            None,
-            &[("font-size", ".9rem"), ("color", "var(--muted)")],
-        ),
-        style_rule(
-            "card",
-            ".card",
-            None,
-            &[
-                ("background", "var(--surface)"),
-                ("border", "1px solid var(--muted)"),
-                ("border-radius", ".5rem"),
-                ("padding", "1.5rem"),
-                ("margin", "1.5rem 0"),
-            ],
-        ),
-        style_rule(
-            "address",
-            "address",
-            None,
-            &[("font-style", "normal"), ("margin-bottom", "1rem")],
-        ),
-        style_rule(
-            "address-a",
-            "address a",
-            None,
-            &[
-                ("display", "inline-block"),
-                ("min-height", "24px"),
-                ("padding", ".25rem 0"),
-            ],
-        ),
-        style_rule("nap-name", ".nap-name", None, &[("font-weight", "700")]),
-        style_rule(
-            "hours-table",
-            "table.hours",
-            None,
-            &[
-                ("border-collapse", "collapse"),
-                ("width", "100%"),
-                ("max-width", "28rem"),
-            ],
-        ),
-        style_rule(
-            "hours-caption",
-            ".hours caption",
-            None,
-            &[
-                ("text-align", "left"),
-                ("font-weight", "700"),
-                ("padding-bottom", ".5rem"),
-            ],
-        ),
-        style_rule(
-            "hours-cells",
-            ".hours th, .hours td",
-            None,
-            &[
-                ("text-align", "left"),
-                ("padding", ".4rem .5rem"),
-                ("border-bottom", "1px solid var(--muted)"),
-            ],
-        ),
-        style_rule(
-            "hh-when",
-            ".hh-when",
-            None,
-            &[("font-weight", "700"), ("color", "var(--accent-2)")],
-        ),
-        style_rule("menu-h2", ".menu > h2", None, &[("margin", "2rem 0 1rem")]),
-        style_rule(
-            "section-desc",
-            ".section-desc",
-            None,
-            &[("color", "var(--muted)"), ("margin", "0 0 1rem")],
-        ),
-        style_rule(
-            "menu-items",
-            ".menu-items",
-            None,
-            &[
-                ("list-style", "none"),
-                ("margin", "0"),
-                ("padding", "0"),
-                ("display", "grid"),
-                ("gap", "1rem"),
-            ],
-        ),
-        style_rule(
-            "menu-items-sm",
-            ".menu-items",
-            Some("sm"),
-            &[("grid-template-columns", "1fr 1fr")],
-        ),
-        style_rule("menu-item-p", ".menu-item p", None, &[("margin", "0")]),
-        style_rule(
-            "item-head",
-            ".item-head",
-            None,
-            &[
-                ("display", "flex"),
-                ("justify-content", "space-between"),
-                ("gap", "1rem"),
-                ("font-weight", "700"),
-            ],
-        ),
-        style_rule(
-            "price",
-            ".price",
-            None,
-            &[("color", "var(--accent)"), ("white-space", "nowrap")],
-        ),
-        style_rule("item-desc", ".item-desc", None, &[("color", "var(--muted)")]),
-        style_rule(
-            "tags",
-            ".tags",
-            None,
-            &[("font-size", ".85rem"), ("color", "var(--accent-2)")],
-        ),
-        style_rule(
-            "site-footer",
-            ".site-footer",
-            None,
-            &[
-                ("background", "var(--footer-bg)"),
-                ("color", "var(--footer-text)"),
-                ("margin-top", "3rem"),
-                ("padding", "2.5rem 0"),
-            ],
-        ),
-        style_rule(
-            "site-footer-text",
-            ".site-footer a, .site-footer .small, .site-footer .hint",
-            None,
-            &[("color", "var(--footer-text)")],
-        ),
-        style_rule(
-            "footer-grid",
-            ".footer-grid",
-            None,
-            &[("display", "grid"), ("gap", "2rem")],
-        ),
-        style_rule(
-            "footer-grid-md",
-            ".footer-grid",
-            Some("md"),
-            &[("grid-template-columns", "3fr 2fr")],
-        ),
-        style_rule(
-            "footer-title",
-            ".footer-title",
-            None,
-            &[
-                ("font-size", "1.3rem"),
-                ("font-weight", "700"),
-                ("margin", "0 0 .75rem"),
-            ],
-        ),
-        style_rule(
-            "newsletter-h2",
-            ".newsletter h2",
-            None,
-            &[("font-size", "1.3rem")],
-        ),
-        style_rule("field", ".field", None, &[("margin", "0 0 1rem")]),
-        style_rule(
-            "field-label",
-            ".field label",
-            None,
-            &[
-                ("display", "block"),
-                ("font-weight", "700"),
-                ("margin-bottom", ".25rem"),
-            ],
-        ),
-        style_rule("field-hint", ".field .hint", None, &[("margin", ".25rem 0 0")]),
-        style_rule(
-            "inputs",
-            r#"input[type="email"], input[type="text"], input[type="tel"], input[type="date"], input[type="number"], textarea, select"#,
-            None,
-            &[
-                ("width", "100%"),
-                ("max-width", "26rem"),
-                ("min-height", "44px"),
-                ("padding", ".5rem .75rem"),
-                ("font", "inherit"),
-                ("color", "var(--text)"),
-                ("background", "var(--surface)"),
-                ("border", "2px solid var(--muted)"),
-                ("border-radius", ".25rem"),
-            ],
-        ),
-        style_rule(
-            "inputs-invalid",
-            r#"input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"]"#,
-            None,
-            &[("box-shadow", "inset 0 0 0 2px currentColor")],
-        ),
-        style_rule(
-            "footer-inputs",
-            r#".site-footer input[type="email"], .site-footer input[type="text"], .site-footer input[type="tel"], .site-footer input[type="date"], .site-footer input[type="number"], .site-footer textarea, .site-footer select"#,
-            None,
-            &[("border-color", "var(--footer-text)")],
-        ),
-        style_rule(
-            "checkbox",
-            ".checkbox",
-            None,
-            &[
-                ("display", "flex"),
-                ("flex-wrap", "wrap"),
-                ("align-items", "flex-start"),
-                ("gap", ".75rem"),
-            ],
-        ),
-        style_rule(
-            "checkbox-input",
-            ".checkbox input",
-            None,
-            &[
-                ("flex", "none"),
-                ("width", "24px"),
-                ("height", "24px"),
-                ("margin", ".15rem 0 0"),
-                ("accent-color", "var(--accent)"),
-            ],
-        ),
-        style_rule(
-            "footer-checkbox-input",
-            ".site-footer .checkbox input",
-            None,
-            &[("accent-color", "var(--footer-text)")],
-        ),
-        style_rule(
-            "checkbox-label",
-            ".checkbox label",
-            None,
-            &[
-                ("flex", "1 1 0"),
-                ("min-width", "0"),
-                ("font-weight", "400"),
-                ("margin", "0"),
-            ],
-        ),
-        style_rule(
-            "field-error",
-            ".field-error",
-            None,
-            &[("margin", ".25rem 0 0"), ("font-size", ".9rem"), ("font-weight", "700")],
-        ),
-        style_rule(
-            "checkbox-field-error",
-            ".checkbox .field-error",
-            None,
-            &[("flex", "1 0 100%"), ("margin", "0")],
-        ),
-        style_rule(
-            "button",
-            "button",
-            None,
-            &[
-                ("min-height", "44px"),
-                ("min-width", "44px"),
-                ("padding", ".6rem 1.25rem"),
-                ("font", "inherit"),
-                ("font-weight", "700"),
-                ("color", "var(--on-accent)"),
-                ("background", "var(--accent)"),
-                ("border", "2px solid var(--accent)"),
-                ("border-radius", ".25rem"),
-                ("cursor", "pointer"),
-            ],
-        ),
-        style_rule(
-            "footer-button",
-            ".site-footer button",
-            None,
-            &[
-                ("color", "var(--footer-bg)"),
-                ("background", "var(--footer-text)"),
-                ("border-color", "var(--footer-text)"),
-            ],
-        ),
-        style_rule(
-            "button-disabled",
-            "button[disabled]",
-            None,
-            &[("cursor", "progress")],
-        ),
-        style_rule(
-            "turnstile",
-            ".cf-turnstile",
-            None,
-            &[("margin", "0 0 1rem"), ("min-height", "65px")],
-        ),
-        style_rule(
-            "form-status",
-            ".form-status",
-            None,
-            &[("min-height", "1.6em"), ("font-weight", "700")],
-        ),
-        style_rule(
-            "hp",
-            ".hp",
-            None,
-            &[
-                ("position", "absolute"),
-                ("left", "-10000px"),
-                ("width", "1px"),
-                ("height", "1px"),
-                ("overflow", "hidden"),
-            ],
-        ),
-        style_rule(
-            "print-hide",
-            ".site-footer form, nav, .skip-link",
-            Some("print"),
-            &[("display", "none")],
-        ),
-        style_rule(
-            "print-body",
-            "body",
-            Some("print"),
-            &[("background", "#fff"), ("color", "#000")],
-        ),
-    ]
+    BASE_STYLES
+        .iter()
+        .map(|(id, sel, bp, decls)| style_rule(id, sel, *bp, decls))
+        .collect()
 }
 
 // ---------- Node Builders ----------
@@ -2760,110 +2064,19 @@ fn bookings_enabled(v: &VenueManifest) -> bool {
         .is_some_and(|b| b.enabled)
 }
 
-/// Scripts for the `/book-a-call` page: the booking client plus the Turnstile
-/// widget loader. No forms.js — the booking form manages its own validation
-/// and submission.
+/// Scripts for the `/book-a-call` page (delegated to core `sws-compiler`).
 fn booking_scripts() -> Vec<ScriptRef> {
-    vec![
-        ScriptRef {
-            src: "/js/booking-client.js".to_string(),
-            async_load: false,
-            defer: true,
-        },
-        ScriptRef {
-            src: TURNSTILE_SRC.to_string(),
-            async_load: true,
-            defer: true,
-        },
-    ]
+    sws_compiler::bookings::booking_scripts()
 }
 
-/// Port of the old `core/tools/booking.css` into the pack's compiled IR
-/// stylesheet (appended only when booking is enabled).
+/// Booking stylesheet rules (delegated to core `sws-compiler`).
 fn booking_style_rules() -> Vec<IrStyleRule> {
-    vec![
-        style_rule(
-            "booking-label",
-            ".booking-form label",
-            None,
-            &[("display", "block"), ("margin-top", "1rem")],
-        ),
-        style_rule(
-            "booking-input",
-            ".booking-form input[type=\"date\"], .booking-form textarea",
-            None,
-            &[
-                ("display", "block"),
-                ("width", "100%"),
-                ("max-width", "26rem"),
-                ("min-height", "44px"),
-                ("padding", ".5rem .75rem"),
-                ("font", "inherit"),
-                ("color", "var(--text)"),
-                ("background", "var(--surface)"),
-                ("border", "2px solid var(--footer-text)"),
-                ("border-radius", ".25rem"),
-            ],
-        ),
-        style_rule(
-            "booking-button",
-            ".booking-form button",
-            None,
-            &[("margin-top", ".75rem")],
-        ),
-        style_rule(
-            "booking-fieldset",
-            ".booking-form fieldset",
-            None,
-            &[
-                ("min-width", "0"),
-                ("margin", "1rem 0"),
-                ("border", "1px solid var(--muted)"),
-            ],
-        ),
-        style_rule(
-            "booking-options-label",
-            "#booking-options label",
-            None,
-            &[
-                ("display", "flex"),
-                ("align-items", "center"),
-                ("gap", ".5rem"),
-                ("min-height", "44px"),
-                ("margin", "0"),
-            ],
-        ),
-        style_rule(
-            "booking-options-input",
-            "#booking-options input",
-            None,
-            &[
-                ("flex", "none"),
-                ("width", "24px"),
-                ("height", "24px"),
-                ("accent-color", "var(--accent)"),
-            ],
-        ),
-        style_rule(
-            "booking-inline-error",
-            ".booking-inline-error",
-            None,
-            &[("margin", ".25rem 0 .5rem"), ("font-weight", "700")],
-        ),
-        style_rule(
-            "booking-turnstile",
-            ".booking-form .cf-turnstile",
-            None,
-            &[("margin-top", "1rem")],
-        ),
-    ]
+    sws_compiler::bookings::booking_style_rules()
 }
 
-/// The `/book-a-call` page: date picker plus keyboard-selectable time slots,
-/// hydrated by `js/booking-client.js` from `GET /api/bookings/slots`. The form
-/// stays hidden without JavaScript (the mandatory Turnstile check is a
-/// no-JS-fail-closed exception) and the noscript notice offers the phone
-/// fallback.
+/// The `/book-a-call` page: delegates booking form generation to core
+/// `sws_compiler::bookings` while preserving the venue's header, footer,
+/// copy, and phone fallback.
 fn build_booking_body(v: &VenueManifest) -> Vec<Node> {
     let timezone = v
         .scheduling
@@ -2878,241 +2091,43 @@ fn build_booking_body(v: &VenueManifest) -> Vec<Node> {
         .map(|t| t.site_key.as_str())
         .unwrap_or("");
     let (href, display) = phone_parts(&v.nap.phone);
+    let core_cfg = crate::bookings::to_core_bookings_config(v).unwrap_or_else(|| {
+        sws_ir::SiteBookingsConfig {
+            enabled: true,
+            path: Some("/book-a-call".to_string()),
+            title: Some("Book a call".to_string()),
+            description: None,
+            timezone: timezone.to_string(),
+            slot_duration_minutes: 30,
+            buffer_minutes: 15,
+            lookahead_days: 60,
+            windows: Vec::new(),
+            auto_zoom: false,
+            services: Vec::new(),
+            resources: Vec::new(),
+            deposit: None,
+            reminders: None,
+        }
+    });
+    let copy = sws_compiler::bookings::BookingCopy {
+        heading: "Book a call",
+        intro: format!(
+            "Choose a date and time in the venue’s time zone ({timezone}). We’ll send a calendar invitation to the email you provide."
+        ),
+        confirmation_heading: "Your call is booked",
+        confirmation_note: "Check your email for the calendar invitation.",
+        submit_label: "Book this time",
+        noscript_prefix: "Online scheduling requires JavaScript. To book by phone, call ",
+        fallback_href: Some(&href),
+        fallback_label: Some(&display),
+        resource_label: "Staff or resource",
+        service_label: "Service",
+        party_size_label: "Party size",
+    };
 
     let mut nodes = site_header_nodes(v);
-    let mut main_children = vec![
-        el("h1", &[], &[], vec![txt("Book a call")]),
-        el(
-            "p",
-            &[],
-            &[],
-            vec![txt(format!(
-                "Choose a date and time in the venue’s time zone ({timezone}). We’ll send a calendar invitation to the email you provide."
-            ))],
-        ),
-        el(
-            "div",
-            &["card"],
-            &[
-                ("id", "booking-errors"),
-                ("tabindex", "-1"),
-                ("aria-labelledby", "booking-errors-title"),
-                ("hidden", ""),
-            ],
-            vec![
-                el(
-                    "h2",
-                    &[],
-                    &[("id", "booking-errors-title")],
-                    vec![txt("Check your booking")],
-                ),
-                el("ul", &[], &[], Vec::new()),
-            ],
-        ),
-        el(
-            "section",
-            &["card"],
-            &[
-                ("id", "booking-confirmation"),
-                ("tabindex", "-1"),
-                ("aria-labelledby", "booking-confirmation-title"),
-                ("hidden", ""),
-            ],
-            vec![
-                el(
-                    "h2",
-                    &[],
-                    &[("id", "booking-confirmation-title")],
-                    vec![txt("Your call is booked")],
-                ),
-                el("p", &[], &[], vec![el("time", &[], &[], Vec::new())]),
-                el(
-                    "p",
-                    &[],
-                    &[],
-                    vec![txt("Check your email for the calendar invitation.")],
-                ),
-            ],
-        ),
-    ];
-
-    let form_children = vec![
-        el(
-            "label",
-            &[],
-            &[("for", "booking-date")],
-            vec![txt("Date (required)")],
-        ),
-        el(
-            "input",
-            &[],
-            &[
-                ("id", "booking-date"),
-                ("type", "date"),
-                ("required", ""),
-                ("aria-describedby", "booking-date-error"),
-            ],
-            Vec::new(),
-        ),
-        el(
-            "p",
-            &["booking-inline-error"],
-            &[("id", "booking-date-error"), ("hidden", "")],
-            Vec::new(),
-        ),
-        el(
-            "button",
-            &[],
-            &[("type", "button"), ("id", "booking-find")],
-            vec![txt("Find times")],
-        ),
-        el(
-            "p",
-            &[],
-            &[("id", "booking-status"), ("role", "status"), ("aria-live", "polite")],
-            Vec::new(),
-        ),
-        el(
-            "fieldset",
-            &[],
-            &[
-                ("id", "booking-times"),
-                ("aria-describedby", "booking-time-error"),
-                ("hidden", ""),
-            ],
-            vec![
-                el(
-                    "legend",
-                    &[],
-                    &[],
-                    vec![txt("Available times (required)")],
-                ),
-                el("div", &[], &[("id", "booking-options")], Vec::new()),
-                el(
-                    "p",
-                    &["booking-inline-error"],
-                    &[("id", "booking-time-error"), ("hidden", "")],
-                    Vec::new(),
-                ),
-            ],
-        ),
-        el(
-            "label",
-            &[],
-            &[("for", "booking-name")],
-            vec![txt("Name (required)")],
-        ),
-        el(
-            "input",
-            &[],
-            &[
-                ("id", "booking-name"),
-                ("name", "guest_name"),
-                ("type", "text"),
-                ("autocomplete", "name"),
-                ("maxlength", "100"),
-                ("required", ""),
-                ("aria-describedby", "booking-name-error"),
-            ],
-            Vec::new(),
-        ),
-        el(
-            "p",
-            &["booking-inline-error"],
-            &[("id", "booking-name-error"), ("hidden", "")],
-            Vec::new(),
-        ),
-        el(
-            "label",
-            &[],
-            &[("for", "booking-email")],
-            vec![txt("Email (required)")],
-        ),
-        el(
-            "input",
-            &[],
-            &[
-                ("id", "booking-email"),
-                ("name", "guest_email"),
-                ("type", "email"),
-                ("autocomplete", "email"),
-                ("maxlength", "254"),
-                ("required", ""),
-                ("aria-describedby", "booking-email-error"),
-            ],
-            Vec::new(),
-        ),
-        el(
-            "p",
-            &["booking-inline-error"],
-            &[("id", "booking-email-error"), ("hidden", "")],
-            Vec::new(),
-        ),
-        el(
-            "label",
-            &[],
-            &[("for", "booking-notes")],
-            vec![txt("Notes (optional)")],
-        ),
-        el(
-            "textarea",
-            &[],
-            &[
-                ("id", "booking-notes"),
-                ("name", "guest_notes"),
-                ("maxlength", "4000"),
-                ("rows", "3"),
-            ],
-            Vec::new(),
-        ),
-        el(
-            "noscript",
-            &[],
-            &[],
-            vec![el(
-                "p",
-                &[],
-                &[],
-                vec![
-                    txt("Online scheduling requires JavaScript. To book by phone, call "),
-                    el(
-                        "a",
-                        &[],
-                        &[("href", &href)],
-                        vec![txt(display)],
-                    ),
-                    txt("."),
-                ],
-            )],
-        ),
-        el(
-            "div",
-            &["cf-turnstile"],
-            &[
-                ("data-sitekey", site_key),
-                ("data-action", "booking"),
-            ],
-            Vec::new(),
-        ),
-        el(
-            "button",
-            &[],
-            &[("id", "booking-submit"), ("type", "submit"), ("disabled", "")],
-            vec![txt("Book this time")],
-        ),
-    ];
-    main_children.push(el(
-        "form",
-        &["card", "booking-form"],
-        &[
-            ("id", "booking-form"),
-            ("action", "/api/bookings"),
-            ("method", "post"),
-            ("data-timezone", timezone),
-            ("hidden", ""),
-        ],
-        form_children,
-    ));
+    let main_children =
+        sws_compiler::bookings::build_booking_main_children(&core_cfg, site_key, &copy);
 
     nodes.push(el(
         "main",
@@ -3175,7 +2190,11 @@ fn build_index_body(v: &VenueManifest) -> Vec<Node> {
     ];
     visit_children.extend(holiday_nodes(v));
     visit_children.push(el("h3", &[], &[], vec![txt("Reservations")]));
-    visit_children.push(seating_paragraph(v));
+    if let Some(emb) = &v.integrations.reservation_embed {
+        visit_children.extend(crate::reservations::render_reservation_embed(emb));
+    } else {
+        visit_children.push(seating_paragraph(v));
+    }
 
     if !v.venue_accessibility.is_empty() {
         let access_items: Vec<Node> = v

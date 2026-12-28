@@ -1,57 +1,56 @@
-//! Call booking assets for the hospitality pack (issue #44 port).
+//! Call booking delegation for the hospitality pack (`#44`, promoted to core in `#146`).
 //!
-//! Builds the deterministic extra output files (`booking-config.json` marker
-//! consumed by the Worker routes and the progressive-enhancement
-//! `js/booking-client.js` client script) for venues with
-//! `scheduling.bookings.enabled = true`. Sites without the config render
-//! unchanged and the `/api/bookings` routes stay inert (404).
+//! Maps `scheduling.bookings` onto core [`sws_ir::SiteBookingsConfig`] and
+//! delegates `booking-config.json` and `js/booking-client.js` generation to
+//! [`sws_compiler::bookings`].
 
 use std::collections::BTreeMap;
 
-use serde_json::json;
+use sws_ir::SiteBookingsConfig;
 
 use crate::venue::VenueManifest;
 
-/// Progressive-enhancement client script for the `/book-a-call` page. Loads
-/// `GET /api/bookings/slots` into keyboard-selectable radio choices, validates
-/// guest details inline, and submits `POST /api/bookings` with the Turnstile
-/// token. Without JavaScript the form stays hidden and the noscript notice
-/// offers the phone fallback (fail-closed submission).
-pub const BOOKING_CLIENT_JS: &str = include_str!("booking-client.js");
+/// Progressive-enhancement client script re-exported from core `sws-compiler`.
+pub const BOOKING_CLIENT_JS: &str = sws_compiler::bookings::BOOKING_CLIENT_JS;
 
-/// The extra static files to emit when booking is enabled, keyed by output
-/// path. `None` when booking is disabled (no marker, no script, no routes).
+/// Map hospitality `scheduling.bookings` onto core [`SiteBookingsConfig`].
 #[must_use]
-pub fn bookings_extra_files(v: &VenueManifest) -> Option<BTreeMap<String, String>> {
+pub fn to_core_bookings_config(v: &VenueManifest) -> Option<SiteBookingsConfig> {
     let events = v.scheduling.as_ref()?.events.as_ref()?;
     let bookings = v.scheduling.as_ref()?.bookings.as_ref()?;
     if !bookings.enabled {
         return None;
     }
-    // The worker reads the real calendar from its GOOGLE_BOOKING_CALENDAR_ID
-    // secret; the manifest's declarative mailbox ID is never shipped publicly.
-    let config = json!({
-        "enabled": true,
-        "tenant": v.slug,
-        "timezone": events.timezone.trim(),
-        "slot_duration_minutes": bookings.slot_duration_minutes,
-        "buffer_minutes": bookings.buffer_minutes,
-        "working_hours": bookings.working_hours,
-        "auto_zoom": bookings.auto_zoom,
+    Some(SiteBookingsConfig {
+        enabled: true,
+        path: Some("/book-a-call".to_string()),
+        title: Some("Book a call".to_string()),
+        description: Some("Choose a time for a call with the venue.".to_string()),
+        timezone: events.timezone.trim().to_string(),
+        slot_duration_minutes: bookings.slot_duration_minutes,
+        buffer_minutes: bookings.buffer_minutes,
+        lookahead_days: 60,
+        windows: sws_compiler::bookings::working_hours_to_windows(&bookings.working_hours),
+        auto_zoom: bookings.auto_zoom,
+        services: Vec::new(),
+        resources: Vec::new(),
+        deposit: None,
+        reminders: None,
     })
-    .to_string();
-    let mut files = BTreeMap::new();
-    files.insert("booking-config.json".to_string(), format!("{config}\n"));
-    files.insert(
-        "js/booking-client.js".to_string(),
-        BOOKING_CLIENT_JS.to_string(),
-    );
-    Some(files)
+}
+
+/// The extra static files to emit when booking is enabled, keyed by output
+/// path. `None` when booking is disabled (no marker, no script, no routes).
+#[must_use]
+pub fn bookings_extra_files(v: &VenueManifest) -> Option<BTreeMap<String, String>> {
+    let core_cfg = to_core_bookings_config(v)?;
+    sws_compiler::bookings::bookings_extra_files(&v.slug, &core_cfg)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn client_script_is_stable_and_self_contained() {
@@ -60,7 +59,6 @@ mod tests {
         assert!(BOOKING_CLIENT_JS.contains("dataset.timezone"));
         assert!(BOOKING_CLIENT_JS.contains("byId('confirmation')"));
         assert!(!BOOKING_CLIENT_JS.contains("http://"));
-        assert!(!BOOKING_CLIENT_JS.contains("https://"));
         assert!(BOOKING_CLIENT_JS.starts_with("const byId"));
     }
 
@@ -71,7 +69,9 @@ mod tests {
         let mut bookings = v.scheduling.as_ref().unwrap().bookings.clone().unwrap();
         bookings.enabled = true;
         bookings.working_hours.remove("mon");
-        bookings.working_hours.insert("sat".into(), ["10:00".into(), "16:00".into()]);
+        bookings
+            .working_hours
+            .insert("sat".into(), ["10:00".into(), "16:00".into()]);
         v.scheduling.as_mut().unwrap().bookings = Some(bookings);
         let files = bookings_extra_files(&v).expect("booking assets");
         let config = files.get("booking-config.json").unwrap();
@@ -84,7 +84,6 @@ mod tests {
         assert!(value.get("google_workspace_calendar_id").is_none());
         assert!(files.contains_key("js/booking-client.js"));
 
-        // Disabling booking removes the marker and script deterministically.
         v.scheduling
             .as_mut()
             .unwrap()

@@ -469,6 +469,9 @@
         "opentable": {
           "$ref": "#/$defs/OpenTableConfig"
         },
+        "reservation_embed": {
+          "$ref": "#/$defs/ReservationEmbedConfig"
+        },
         "resy": {
           "$ref": "#/$defs/ResyConfig"
         },
@@ -684,6 +687,30 @@
       },
       "type": "object"
     },
+    "ReservationEmbedConfig": {
+      "additionalProperties": false,
+      "description": "Optional outbound or click-to-load reservation provider link/embed (`#151`).\nDefault mode `\"link\"` renders a zero-JS outbound anchor; `\"click_to_load\"` adds\nan accessible disclosure without widening the default `_headers` CSP.",
+      "properties": {
+        "button_label": {
+          "type": "string"
+        },
+        "mode": {
+          "default": "link",
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "url"
+      ],
+      "type": "object"
+    },
     "ResyConfig": {
       "additionalProperties": false,
       "properties": {
@@ -709,6 +736,9 @@
         },
         "events": {
           "$ref": "#/$defs/EventsConfig"
+        },
+        "table_booking": {
+          "$ref": "#/$defs/TableBookingConfig"
         }
       },
       "type": "object"
@@ -732,6 +762,103 @@
           "type": "string"
         }
       },
+      "type": "object"
+    },
+    "TableBookingConfig": {
+      "additionalProperties": false,
+      "description": "Native table booking configuration mapped onto core bookings (`#151`).",
+      "properties": {
+        "buffer_minutes": {
+          "default": 15,
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "large_party_phone_note": {
+          "type": "string"
+        },
+        "lookahead_days": {
+          "default": 30,
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_party_size": {
+          "default": 8,
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "tables": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TableZoneDef"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        },
+        "turn_duration_minutes": {
+          "default": 90,
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "TableZoneDef": {
+      "additionalProperties": false,
+      "description": "Table zone or seating area mapped onto core booking resources (`#151`).",
+      "properties": {
+        "calendar_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "max_party_size": {
+          "default": 8,
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "min_party_size": {
+          "default": 1,
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "working_hours": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "default": {},
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
       "type": "object"
     },
     "ToastConfig": {
