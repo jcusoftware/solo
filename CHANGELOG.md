@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-28
+
+### Added
+
+- **Visitor Identity & Catalog (`#128`–`#131`)**:
+  - Shared OAuth-only visitor identity layer (`github`, `google`, `oidc`, PKCE S256, zero passwords, tenant-isolated `__Host-sws_visitor` 14d / `__Host-sws_visitor_oauth` 10m cookies) with opt-in BYO Resend magic links (`VISITOR_MAGIC_LINK_ENABLED`, Turnstile + `VISITOR_AUTH_LIMIT`, single-use hashed tokens, non-enumerating `202 Accepted`) in `sws-worker-site` (`migrations/0007_visitor_identity.sql`, `docs/VISITOR_AUTH_SETUP.md`).
+  - Product catalog with variants via `CollectionKind::Products`, `CommerceConfig`, `Command::SetCommerceConfig`, compiled `/shop`, `/shop/{slug}`, `/account/sign-in`, `commerce-catalog.json`, `Product`/`Offer`/`AggregateOffer` JSON-LD, and WCAG 2.5.8 44×44px target sizes (`sws-ir`, `sws-codegen`, `sws-compiler`, `@solo-website-system/ir-types`).
+  - Claim-first TOCTOU-hardened atomic inventory tracking and adjustment endpoints across `sws-worker-site` (`migrations/0008_inventory.sql`) and `sws-worker-studio` (`migrations/0016_commerce_inventory.sql`).
+- **Cart, Payments & Fulfilment (`#132`–`#138`)**:
+  - Zero-JS server-rendered cart (`GET /api/cart`, `/cart`) with Turnstile-exempt non-PII `/api/cart/*` mutations, progressive-enhancement `cart.js`, and authoritative server-side pricing (`migrations/0009_cart_and_orders.sql`).
+  - `PaymentProvider` trait with hosted Stripe Checkout (`2025-06-30.basil`, HMAC-SHA256 webhook verification) and PayPal Orders v2 (CSP-safe `200 OK` HTML handoff, webhook verification), enforcing strict test/sandbox vs. live key separation.
+  - Manual regional basis-point tax rules (`COMMERCE_TAX_RATES_JSON`) with optional Stripe Tax (`COMMERCE_STRIPE_TAX_ENABLED`), plus flat, weight-based, free-over, and zone-based shipping (`COMMERCE_SHIPPING_ZONES_JSON`, free for digital-only carts).
+  - Percentage/fixed/free-shipping discount codes and append-only gift card ledger (`BEFORE UPDATE`/`DELETE` triggers, atomic redemption, `COMMERCE_CODE_LIMIT`) across `sws-worker-site` (`migrations/0010_discounts_and_gift_cards.sql`) and `sws-worker-studio` (`migrations/0017_commerce_promotions.sql`).
+  - Signed, expiring, download-capped digital fulfilment served from private R2 `DIGITAL_ASSETS` (`migrations/0011_digital_fulfilment.sql`).
+- **Orders, Subscriptions & Commerce Growth (`#139`–`#145`)**:
+  - Studio orders dashboard (JSON + WCAG 2.2 AA HTML), fulfilment transitions, provider refunds with webhook reconciliation, and append-only audit trail (`migrations/0018_orders_dashboard.sql`).
+  - Stripe Billing subscriptions and self-serve Customer Portal (`migrations/0012_subscriptions.sql`).
+  - Authoritative server-side multi-currency pricing (`GET /api/commerce/currencies`) with locale-aware zero-decimal formatting.
+  - Tenant- and visitor-scoped customer order history (`GET /api/account/orders[/{id}]`) preserving guest checkout.
+  - Consent-gated, frequency-capped abandoned-cart recovery with signed CAN-SPAM unsubscribe suppression.
+  - Turnstile-protected moderated product reviews defaulting to `pending`, with `verified_buyer` flags and approved-only `Review`/`AggregateRating` JSON-LD (`migrations/0013_product_reviews.sql`, Studio `migrations/0019_review_moderation.sql`).
+  - Deterministic publish-time `feeds/google-merchant.xml` and `feeds/meta-catalog.csv` feeds, plus aggregate zero-PII Studio sales reports (`reports/sales.{csv,json}`) with spreadsheet formula-injection neutralization.
+  - Post-launch commerce and visitor identity guides (`docs/COMMERCE.md`, `docs/VISITOR_AUTH_SETUP.md`).
+
 ## [0.6.0] - 2026-12-27
 
 ### Added

@@ -263,9 +263,11 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 **Goal:** Full commerce on a shared visitor identity layer (OAuth-only by default, magic-link email opt-in with a bring-your-own provider) that v0.9.0 Members reuses.
 
-- `v0.7.0-alpha.1` — Visitor Identity & Catalog (#128–#131; Open, 0/4 closed). **Exit:** visitor sign-in works on a cardless account and catalog pages pass the a11y gates.
-- `v0.7.0-beta.1` — Cart, Payments & Fulfilment (#132–#138; Open, 0/7 closed). **Exit:** a test-mode order completes end to end with webhook-verified state and atomic inventory decrement.
-- `v0.7.0` — Orders, Subscriptions & Growth (#139–#145; Open, 0/7 closed). **Exit:** refunds and subscriptions are verified in Stripe test mode and the full store passes the a11y and header gates.
+**Status:** Implementation and local verification completed across stacked release branches (`feat/v0.7.0-alpha.1`, `feat/v0.7.0-beta.1`, `feat/v0.7.0`, `chore/release-v0.7.0`); awaiting PR/push/tag confirmation.
+
+- [x] `v0.7.0-alpha.1` — Visitor Identity & Catalog (`#128`–`#131`; implemented locally, verified by unit tests, clippy/wasm, and Playwright a11y).
+- [x] `v0.7.0-beta.1` — Cart, Payments & Fulfilment (`#132`–`#138`; implemented locally, verified by SQL/unit tests, clippy/wasm, and Playwright a11y).
+- [x] `v0.7.0` — Orders, Subscriptions & Growth (`#139`–`#145`; implemented locally, verified by SQL/unit tests, clippy/wasm, budgets, Playwright a11y, and reference docs `docs/COMMERCE.md` / `docs/VISITOR_AUTH_SETUP.md`).
 
 ---
 
