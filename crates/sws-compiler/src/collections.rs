@@ -686,6 +686,18 @@ pub(crate) fn plan_collections_bundle(doc: &SiteDocument) -> PlannedCollectionsB
             used_lower.insert(cart_js_path.clone(), cart_js_path.clone());
             extra_files.insert(cart_js_path, crate::commerce::DEFAULT_CART_JS.to_string());
         }
+        if !all_products.is_empty() {
+            let gm = "feeds/google-merchant.xml".to_string();
+            if !used_lower.contains_key(&gm) {
+                used_lower.insert(gm.clone(), gm.clone());
+                extra_files.insert(gm, crate::commerce::build_google_merchant_feed_xml(doc, &all_products));
+            }
+            let mc = "feeds/meta-catalog.csv".to_string();
+            if !used_lower.contains_key(&mc) {
+                used_lower.insert(mc.clone(), mc.clone());
+                extra_files.insert(mc, crate::commerce::build_meta_catalog_csv(doc, &all_products));
+            }
+        }
     }
     {
         let mut reg = |route: &str, diag_path: &str| {

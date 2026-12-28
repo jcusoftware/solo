@@ -42,12 +42,14 @@ pub mod deploy;
 pub mod inbox;
 pub mod inventory;
 pub mod model;
+pub mod orders;
 pub mod preview;
 pub mod promotions;
 pub mod publish;
 pub mod repo;
 pub mod respond;
 pub mod restore;
+pub mod reviews;
 pub mod routes;
 pub mod schedule;
 pub mod session;
@@ -393,6 +395,40 @@ mod wasm {
                 Err(e) => {
                     console_error!(
                         "unhandled promotions error: {}",
+                        crate::auth::secret::redact(&e.to_string())
+                    );
+                    to_response(respond::internal_error())?
+                }
+            };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        // Orders dashboard, refunds & aggregate sales reports (#139, #145).
+        if let Some(route) = url
+            .as_ref()
+            .and_then(|u| crate::orders::parse_route(u.path()))
+        {
+            let resp = match crate::orders::http::handle(req, &env, route).await {
+                Ok(r) => r,
+                Err(e) => {
+                    console_error!(
+                        "unhandled orders error: {}",
+                        crate::auth::secret::redact(&e.to_string())
+                    );
+                    to_response(respond::internal_error())?
+                }
+            };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        // Product review moderation queue (#144).
+        if let Some(route) = url
+            .as_ref()
+            .and_then(|u| crate::reviews::parse_route(u.path()))
+        {
+            let resp = match crate::reviews::http::handle(req, &env, route).await {
+                Ok(r) => r,
+                Err(e) => {
+                    console_error!(
+                        "unhandled reviews error: {}",
                         crate::auth::secret::redact(&e.to_string())
                     );
                     to_response(respond::internal_error())?

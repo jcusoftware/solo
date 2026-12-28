@@ -182,6 +182,28 @@ mod wasm {
             Route::CommerceDownload(id) => {
                 crate::commerce::http::handle_digital_download(&req, env, &id).await
             }
+            Route::CommerceCurrencies => crate::commerce::growth_http::handle_currencies(&req, env).await,
+            Route::SubscriptionCheckout => {
+                crate::commerce::growth_http::handle_subscription_checkout(&mut req, env).await
+            }
+            Route::SubscriptionPortal => {
+                crate::commerce::growth_http::handle_subscription_portal(&req, env).await
+            }
+            Route::AccountSubscriptions => {
+                crate::commerce::growth_http::handle_account_subscriptions(&req, env).await
+            }
+            Route::AccountOrders => crate::commerce::growth_http::handle_account_orders(&req, env).await,
+            Route::AccountOrderDetail(id) => {
+                crate::commerce::growth_http::handle_account_order_detail(&req, env, &id).await
+            }
+            Route::CartRecoveryConsent => {
+                crate::commerce::growth_http::handle_recovery_consent(&mut req, env).await
+            }
+            Route::CartRecoveryUnsubscribe => {
+                crate::commerce::growth_http::handle_recovery_unsubscribe(&req, env).await
+            }
+            Route::ReviewsGet => crate::commerce::growth_http::handle_reviews_get(&req, env).await,
+            Route::ReviewsPost => crate::commerce::growth_http::handle_reviews_post(&mut req, env).await,
             Route::MethodNotAllowed(allow) => {
                 let resp = json_response(405, &error_body("method_not_allowed"))?;
                 resp.headers().set("Allow", allow)?;
