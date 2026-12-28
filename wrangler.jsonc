@@ -42,7 +42,8 @@
 	// docs/SCHEDULING_SETUP.md still applies.
 	"ratelimits": [
 		{ "name": "BOOKING_SLOTS_LIMIT", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
-		{ "name": "VISITOR_AUTH_LIMIT", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }
+		{ "name": "VISITOR_AUTH_LIMIT", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } },
+		{ "name": "COMMERCE_CODE_LIMIT", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } }
 	],
 	"vars": {
 		"BUILD_VERSION": "0.1.0-dev",
@@ -87,6 +88,17 @@
 	//   VISITOR_OIDC_CLIENT_ID / VISITOR_OIDC_CLIENT_SECRET
 	//   VISITOR_OIDC_AUTH_URL / VISITOR_OIDC_TOKEN_URL / VISITOR_OIDC_USERINFO_URL
 	//   VISITOR_MAGIC_LINK_ENABLED   "true" only with RESEND_API_KEY + RESEND_FROM
+	// Optional commerce v0.7.0 (#132-#138) — disabled by default:
+	//   COMMERCE_ORIGIN              public origin for hosted checkout return URLs
+	//   COMMERCE_PAYMENT_PROVIDER    "stripe" (default) | "paypal"
+	//   COMMERCE_PAYMENT_MODE        "test" (default) | "live"
+	//   COMMERCE_TAX_RATES_JSON      manual regional tax rules (basis points)
+	//   COMMERCE_STRIPE_TAX_ENABLED  "true" to delegate tax to Stripe Tax
+	//   COMMERCE_SHIPPING_ZONES_JSON flat/weight_based/free_over shipping zones
+	//   STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET
+	//   PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET / PAYPAL_WEBHOOK_ID / PAYPAL_WEBHOOK_SECRET
+	//   DIGITAL_DOWNLOAD_SECRET      HMAC secret for expiring digital download links
+	//   DIGITAL_ASSETS               optional private R2 bucket binding (never public ASSETS)
 	"observability": {
 		"enabled": true
 	}

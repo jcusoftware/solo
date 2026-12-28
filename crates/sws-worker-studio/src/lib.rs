@@ -43,6 +43,7 @@ pub mod inbox;
 pub mod inventory;
 pub mod model;
 pub mod preview;
+pub mod promotions;
 pub mod publish;
 pub mod repo;
 pub mod respond;
@@ -375,6 +376,23 @@ mod wasm {
                 Err(e) => {
                     console_error!(
                         "unhandled inventory error: {}",
+                        crate::auth::secret::redact(&e.to_string())
+                    );
+                    to_response(respond::internal_error())?
+                }
+            };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        // Promotions management: discounts & gift cards (#137).
+        if let Some(route) = url
+            .as_ref()
+            .and_then(|u| crate::promotions::parse_route(u.path()))
+        {
+            let resp = match crate::promotions::http::handle(req, &env, route).await {
+                Ok(r) => r,
+                Err(e) => {
+                    console_error!(
+                        "unhandled promotions error: {}",
                         crate::auth::secret::redact(&e.to_string())
                     );
                     to_response(respond::internal_error())?

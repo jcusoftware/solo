@@ -24,6 +24,9 @@ use crate::collections::{
 use crate::diagnostics::CompilerDiagnostic;
 use crate::expand::expand_page_body_with_scope;
 
+/// Minimal progressive-enhancement cart script (`#132`).
+pub const DEFAULT_CART_JS: &str = include_str!("cart.js");
+
 /// Minimal WCAG 2.2 AA CSS emitted only when a site enables commerce or has products.
 pub const COMMERCE_CSS: &str = "\n.sws-oauth-list{display:flex;flex-wrap:wrap;gap:0.75rem;list-style:none;padding:0;margin:0.75rem 0}\n.sws-button,.sws-oauth-link{display:inline-flex;align-items:center;min-height:44px;min-width:44px;padding:0.5rem 1rem;box-sizing:border-box}\n";
 
@@ -555,12 +558,6 @@ fn build_product_detail_body(
                     ),
                 ],
             ),
-            elem(
-                "div",
-                BTreeMap::from([("data-action".to_string(), "cart_add".to_string())]),
-                vec!["cf-turnstile"],
-                Vec::new(),
-            ),
             elem("button", submit_attrs, vec!["sws-button"], vec![text(submit_label)]),
         ],
     );
@@ -932,6 +929,224 @@ where
         open_graph: None,
         json_ld: Vec::new(),
         scripts: Vec::new(),
+        body,
+        translations: BTreeMap::new(),
+    };
+    Some(PlannedCollectionPage {
+        page,
+        expanded,
+        diag_path: diag_path.to_string(),
+    })
+}
+
+/// Plan the accessible `/cart` page with no-JS link/form fallback (`#132`).
+pub(crate) fn plan_cart_page<F>(
+    doc: &SiteDocument,
+    register_route: &mut F,
+) -> Option<PlannedCollectionPage>
+where
+    F: FnMut(&str, &str) -> bool,
+{
+    if !has_commerce(doc) {
+        return None;
+    }
+    let route = doc
+        .commerce
+        .as_ref()
+        .map(|c| normalize_route(&c.cart_path))
+        .unwrap_or_else(|| "/cart".to_string());
+    let shop_path = doc
+        .commerce
+        .as_ref()
+        .map(|c| normalize_route(&c.shop_path))
+        .unwrap_or_else(|| "/shop".to_string());
+    let diag_path = "commerce.cart_path";
+    if !register_route(&route, diag_path) {
+        return None;
+    }
+
+    let body = vec![
+        skip_link(),
+        build_nav_header(doc),
+        elem(
+            "main",
+            BTreeMap::from([
+                ("id".to_string(), "main".to_string()),
+                ("tabindex".to_string(), "-1".to_string()),
+            ]),
+            vec!["sws-cart-page"],
+            vec![
+                elem("h1", BTreeMap::new(), Vec::new(), vec![text("Your cart")]),
+                elem(
+                    "div",
+                    BTreeMap::from([
+                        ("id".to_string(), "cart-status".to_string()),
+                        ("role".to_string(), "status".to_string()),
+                        ("aria-live".to_string(), "polite".to_string()),
+                    ]),
+                    vec!["sws-form-status"],
+                    Vec::new(),
+                ),
+                elem(
+                    "section",
+                    BTreeMap::from([("data-sws-cart-view".to_string(), "/api/cart".to_string())]),
+                    vec!["sws-cart-summary"],
+                    vec![
+                        elem("h2", BTreeMap::new(), Vec::new(), vec![text("Items")]),
+                        elem(
+                            "p",
+                            BTreeMap::new(),
+                            Vec::new(),
+                            vec![elem(
+                                "a",
+                                BTreeMap::from([("href".to_string(), "/api/cart".to_string())]),
+                                vec!["sws-button"],
+                                vec![text("View or edit cart")],
+                            )],
+                        ),
+                        elem(
+                            "p",
+                            BTreeMap::new(),
+                            Vec::new(),
+                            vec![elem(
+                                "a",
+                                BTreeMap::from([("href".to_string(), shop_path)]),
+                                Vec::new(),
+                                vec![text("Continue shopping")],
+                            )],
+                        ),
+                    ],
+                ),
+                elem(
+                    "section",
+                    BTreeMap::new(),
+                    vec!["sws-cart-promo"],
+                    vec![
+                        elem("h2", BTreeMap::new(), Vec::new(), vec![text("Promo code or gift card")]),
+                        elem(
+                            "form",
+                            BTreeMap::from([
+                                ("method".to_string(), "POST".to_string()),
+                                ("action".to_string(), "/api/cart/promo".to_string()),
+                            ]),
+                            vec!["sws-promo-form"],
+                            vec![
+                                elem(
+                                    "label",
+                                    BTreeMap::from([("for".to_string(), "promo-code".to_string())]),
+                                    Vec::new(),
+                                    vec![text("Code")],
+                                ),
+                                elem(
+                                    "input",
+                                    BTreeMap::from([
+                                        ("id".to_string(), "promo-code".to_string()),
+                                        ("name".to_string(), "code".to_string()),
+                                        ("type".to_string(), "text".to_string()),
+                                    ]),
+                                    Vec::new(),
+                                    Vec::new(),
+                                ),
+                                elem(
+                                    "button",
+                                    BTreeMap::from([("type".to_string(), "submit".to_string())]),
+                                    vec!["sws-button"],
+                                    vec![text("Apply")],
+                                ),
+                            ],
+                        ),
+                    ],
+                ),
+                elem(
+                    "section",
+                    BTreeMap::new(),
+                    vec!["sws-cart-checkout"],
+                    vec![
+                        elem("h2", BTreeMap::new(), Vec::new(), vec![text("Checkout")]),
+                        elem(
+                            "form",
+                            BTreeMap::from([
+                                ("method".to_string(), "POST".to_string()),
+                                ("action".to_string(), "/api/commerce/checkout".to_string()),
+                                ("aria-describedby".to_string(), "cart-status".to_string()),
+                            ]),
+                            vec!["sws-checkout-form"],
+                            vec![
+                                elem(
+                                    "label",
+                                    BTreeMap::from([("for".to_string(), "checkout-email".to_string())]),
+                                    Vec::new(),
+                                    vec![text("Email address")],
+                                ),
+                                elem(
+                                    "input",
+                                    BTreeMap::from([
+                                        ("id".to_string(), "checkout-email".to_string()),
+                                        ("name".to_string(), "customer_email".to_string()),
+                                        ("type".to_string(), "email".to_string()),
+                                        ("autocomplete".to_string(), "email".to_string()),
+                                        ("required".to_string(), "required".to_string()),
+                                    ]),
+                                    Vec::new(),
+                                    Vec::new(),
+                                ),
+                                elem(
+                                    "label",
+                                    BTreeMap::from([("for".to_string(), "checkout-country".to_string())]),
+                                    Vec::new(),
+                                    vec![text("Country code")],
+                                ),
+                                elem(
+                                    "input",
+                                    BTreeMap::from([
+                                        ("id".to_string(), "checkout-country".to_string()),
+                                        ("name".to_string(), "country".to_string()),
+                                        ("type".to_string(), "text".to_string()),
+                                        ("value".to_string(), "US".to_string()),
+                                        ("maxlength".to_string(), "2".to_string()),
+                                    ]),
+                                    Vec::new(),
+                                    Vec::new(),
+                                ),
+                                elem(
+                                    "div",
+                                    BTreeMap::from([(
+                                        "data-action".to_string(),
+                                        "commerce_checkout".to_string(),
+                                    )]),
+                                    vec!["cf-turnstile"],
+                                    Vec::new(),
+                                ),
+                                elem(
+                                    "button",
+                                    BTreeMap::from([("type".to_string(), "submit".to_string())]),
+                                    vec!["sws-button"],
+                                    vec![text("Proceed to hosted checkout")],
+                                ),
+                            ],
+                        ),
+                    ],
+                ),
+            ],
+        ),
+        build_footer(doc),
+    ];
+    let expanded = expand_page_body_with_scope(doc, &route, &body, BTreeMap::new());
+    let page = Page {
+        id: "commerce-cart".to_string(),
+        route: RoutePattern::Static { path: route },
+        title: "Your cart".to_string(),
+        description: Some("Review your cart before hosted checkout.".to_string()),
+        canonical: None,
+        noindex: true,
+        is_not_found: false,
+        open_graph: None,
+        json_ld: Vec::new(),
+        scripts: vec![sws_ir::ScriptRef {
+            src: "/js/cart.js".to_string(),
+            defer: true,
+            async_load: false,
+        }],
         body,
         translations: BTreeMap::new(),
     };

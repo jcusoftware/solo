@@ -681,11 +681,19 @@ pub(crate) fn plan_collections_bundle(doc: &SiteDocument) -> PlannedCollectionsB
                 crate::commerce::build_catalog_json(doc, &all_products),
             );
         }
+        let cart_js_path = "js/cart.js".to_string();
+        if !used_lower.contains_key(&cart_js_path) {
+            used_lower.insert(cart_js_path.clone(), cart_js_path.clone());
+            extra_files.insert(cart_js_path, crate::commerce::DEFAULT_CART_JS.to_string());
+        }
     }
     {
         let mut reg = |route: &str, diag_path: &str| {
             register_collection_route(&mut used_lower, &mut diags, route, diag_path)
         };
+        if let Some(cart_page) = crate::commerce::plan_cart_page(doc, &mut reg) {
+            planned.push(cart_page);
+        }
         if let Some(signin_page) = crate::commerce::plan_visitor_sign_in_page(doc, &mut reg) {
             planned.push(signin_page);
         }

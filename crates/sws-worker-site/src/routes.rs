@@ -41,6 +41,24 @@ pub enum Route {
     VisitorMe,
     /// `GET /api/catalog/availability` — D1 variant stock availability (`#131`).
     CatalogAvailability,
+    /// `GET /api/cart` — JSON or server-rendered zero-JS cart (`#132`).
+    CartGet,
+    /// `POST /api/cart/items` — add item to cart (`#132`).
+    CartAdd,
+    /// `POST /api/cart/update` — update cart quantity (`#132`).
+    CartUpdate,
+    /// `POST /api/cart/remove` — remove item from cart (`#132`).
+    CartRemove,
+    /// `POST /api/cart/promo` — apply promo/gift card code (`#137`).
+    CartPromo,
+    /// `POST /api/commerce/checkout` — hosted Stripe/PayPal checkout (`#133`, `#134`).
+    CommerceCheckout,
+    /// `POST /api/webhooks/stripe` — signed Stripe webhook (`#133`).
+    WebhookStripe,
+    /// `POST /api/webhooks/paypal` — signed PayPal webhook (`#134`).
+    WebhookPayPal,
+    /// `GET /api/commerce/downloads/{entitlement_id}` — signed digital download (`#138`).
+    CommerceDownload(String),
     /// Known API path, wrong method. Carries the `Allow` header value.
     MethodNotAllowed(&'static str),
     /// Unknown `/api/*` path.
@@ -247,6 +265,48 @@ pub fn route(method: &str, path: &str) -> Route {
             "GET" => Route::CatalogAvailability,
             _ => Route::MethodNotAllowed("GET"),
         },
+        "/api/cart" => match m.as_str() {
+            "GET" => Route::CartGet,
+            _ => Route::MethodNotAllowed("GET"),
+        },
+        "/api/cart/items" => match m.as_str() {
+            "POST" => Route::CartAdd,
+            _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/cart/update" => match m.as_str() {
+            "POST" => Route::CartUpdate,
+            _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/cart/remove" => match m.as_str() {
+            "POST" => Route::CartRemove,
+            _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/cart/promo" => match m.as_str() {
+            "POST" => Route::CartPromo,
+            _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/commerce/checkout" => match m.as_str() {
+            "POST" => Route::CommerceCheckout,
+            _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/webhooks/stripe" => match m.as_str() {
+            "POST" => Route::WebhookStripe,
+            _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/webhooks/paypal" => match m.as_str() {
+            "POST" => Route::WebhookPayPal,
+            _ => Route::MethodNotAllowed("POST"),
+        },
+        p if let Some(id) = p.strip_prefix("/api/commerce/downloads/") => {
+            if is_valid_form_id(id) {
+                match m.as_str() {
+                    "GET" => Route::CommerceDownload(id.to_string()),
+                    _ => Route::MethodNotAllowed("GET"),
+                }
+            } else {
+                Route::NotFound
+            }
+        }
         "/api/auth/visitor/magic-link" => match m.as_str() {
             "POST" => Route::VisitorMagicLinkRequest,
             _ => Route::MethodNotAllowed("POST"),
@@ -451,6 +511,22 @@ mod tests {
         );
         assert_eq!(
             route("POST", "/api/catalog/availability"),
+            Route::MethodNotAllowed("GET")
+        );
+        assert_eq!(route("GET", "/api/cart"), Route::CartGet);
+        assert_eq!(route("POST", "/api/cart/items"), Route::CartAdd);
+        assert_eq!(route("POST", "/api/cart/update"), Route::CartUpdate);
+        assert_eq!(route("POST", "/api/cart/remove"), Route::CartRemove);
+        assert_eq!(route("POST", "/api/cart/promo"), Route::CartPromo);
+        assert_eq!(route("POST", "/api/commerce/checkout"), Route::CommerceCheckout);
+        assert_eq!(route("POST", "/api/webhooks/stripe"), Route::WebhookStripe);
+        assert_eq!(route("POST", "/api/webhooks/paypal"), Route::WebhookPayPal);
+        assert_eq!(
+            route("GET", "/api/commerce/downloads/ent_abc123"),
+            Route::CommerceDownload("ent_abc123".to_string())
+        );
+        assert_eq!(
+            route("POST", "/api/commerce/downloads/ent_abc123"),
             Route::MethodNotAllowed("GET")
         );
 
