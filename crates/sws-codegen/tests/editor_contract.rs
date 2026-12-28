@@ -351,6 +351,18 @@ fn batches(doc: &Value) -> Vec<Value> {
             {
                 "op": "remove_collection",
                 "uid": "col.notes"
+            },
+            {
+                "op": "set_commerce_config",
+                "commerce": {
+                    "enabled": true,
+                    "currency": "USD",
+                    "shop_path": "/shop",
+                    "cart_path": "/cart",
+                    "visitor_identity_enabled": true,
+                    "oauth_providers": ["github"],
+                    "magic_link_enabled": false
+                }
             }
         ] }),
     ]
@@ -396,7 +408,7 @@ fn batches_transactions_and_inverses_from_the_reducer_validate() {
         })
         .collect();
     assert_eq!(ops, schema_ops, "ops exercised vs ops in the schema");
-    assert_eq!(schema_ops.len(), 37);
+    assert_eq!(schema_ops.len(), 38);
 }
 
 #[test]

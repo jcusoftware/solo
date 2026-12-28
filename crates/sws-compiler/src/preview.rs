@@ -995,6 +995,7 @@ mod tests {
             components: BTreeMap::new(),
             forms: BTreeMap::new(),
             collections: Vec::new(),
+            commerce: None,
             events: None,
             search: None,
             analytics: None,

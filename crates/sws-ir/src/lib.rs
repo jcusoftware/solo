@@ -18,7 +18,8 @@ pub use schema::site_document_json_schema;
 pub use types::{
     AnalyticsConfig, AnnouncementBarConfig, AnnouncementPosition, BlogAuthor, BlogConfig,
     Breakpoint, CollectionDef, CollectionFieldKind, CollectionFieldSchema, CollectionItem,
-    CollectionKind, CollectionRouting, CollectionSchemaPatch, ComponentDef, ConsentCategory,
+    CollectionKind, CollectionRouting, CollectionSchemaPatch, CommerceConfig, ComponentDef,
+    ConsentCategory,
     ConsentConfig, ConsentTool, ContrastPair, CropRect, DesignTokens, EventsSource, FaqItem,
     FocalPoint, FontTokens, FormFieldKind, FormFieldOption, FormFieldSchema, FormSchema,
     IrStyleRule, JsonLdBlock, LocaleConfig, MediaAsset, Node, Page, PageLocaleVariant,
@@ -204,6 +205,7 @@ mod tests {
             components,
             forms,
             collections: Vec::new(),
+            commerce: None,
             events: None,
             search: None,
             analytics: None,

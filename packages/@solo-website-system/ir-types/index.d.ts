@@ -124,7 +124,7 @@ export interface CollectionItem {
 /**
  * Semantic kind for a [`CollectionDef`] (`#110`, `#107`, `#108`).
  */
-export type CollectionKind = "generic" | "blog" | "events" | "gallery";
+export type CollectionKind = "generic" | "blog" | "events" | "gallery" | "products";
 
 /**
  * Static list and item-detail routing configuration for a [`CollectionDef`] (`#104`, `#106`).
@@ -340,6 +340,10 @@ export type Command =
     index: number;
     item_uid: string;
     op: "move_collection_item";
+  }
+  | {
+    commerce?: CommerceConfig | null;
+    op: "set_commerce_config";
   };
 
 /**
@@ -366,6 +370,19 @@ export interface CommandError {
    * Addresses (IDs or document paths) the error refers to.
    */
   paths?: string[];
+}
+
+/**
+ * Site-level commerce & visitor-identity configuration (`#128`, `#129`, `#130`).
+ */
+export interface CommerceConfig {
+  cart_path?: string;
+  currency?: string;
+  enabled?: boolean;
+  magic_link_enabled?: boolean;
+  oauth_providers?: string[];
+  shop_path?: string;
+  visitor_identity_enabled?: boolean;
 }
 
 /**
@@ -854,6 +871,7 @@ export interface SiteDocument {
   base_url: string;
   breakpoints?: Breakpoint[];
   collections?: CollectionDef[];
+  commerce?: CommerceConfig | null;
   components?: Record<string, ComponentDef>;
   consent?: ConsentConfig | null;
   data?: Record<string, unknown>;

@@ -27,6 +27,20 @@ pub enum Route {
     Checkout,
     /// `POST /api/conversions` — PII-free daily conversion aggregate batcher (`#121`).
     Conversions,
+    /// `GET /api/auth/visitor/{provider}/start` — visitor OAuth start (`#128`).
+    VisitorOAuthStart(String),
+    /// `GET /api/auth/visitor/{provider}/callback` — visitor OAuth callback (`#128`).
+    VisitorOAuthCallback(String),
+    /// `POST /api/auth/visitor/magic-link` — opt-in BYO email magic-link request (`#129`).
+    VisitorMagicLinkRequest,
+    /// `GET /api/auth/visitor/magic-link/verify` — single-use magic-link verify (`#129`).
+    VisitorMagicLinkVerify,
+    /// `POST /api/auth/visitor/logout` — clear visitor session (`#128`).
+    VisitorLogout,
+    /// `GET /api/auth/visitor/me` — read visitor session (`#128`).
+    VisitorMe,
+    /// `GET /api/catalog/availability` — D1 variant stock availability (`#131`).
+    CatalogAvailability,
     /// Known API path, wrong method. Carries the `Allow` header value.
     MethodNotAllowed(&'static str),
     /// Unknown `/api/*` path.
@@ -42,6 +56,11 @@ pub fn is_valid_event_id(id: &str) -> bool {
         && !id.is_empty()
         && id.bytes().all(|b| b.is_ascii_digit())
         && id.parse::<i64>().is_ok()
+}
+
+/// Validates a visitor OAuth provider identifier (`github`, `google`, `oidc`).
+pub fn is_valid_visitor_provider(provider: &str) -> bool {
+    matches!(provider, "github" | "google" | "oidc")
 }
 
 /// Validates a form identifier against `[a-z0-9][a-z0-9_-]{0,63}`.
@@ -224,6 +243,45 @@ pub fn route(method: &str, path: &str) -> Route {
             "POST" => Route::Conversions,
             _ => Route::MethodNotAllowed("POST"),
         },
+        "/api/catalog/availability" => match m.as_str() {
+            "GET" => Route::CatalogAvailability,
+            _ => Route::MethodNotAllowed("GET"),
+        },
+        "/api/auth/visitor/magic-link" => match m.as_str() {
+            "POST" => Route::VisitorMagicLinkRequest,
+            _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/auth/visitor/magic-link/verify" => match m.as_str() {
+            "GET" => Route::VisitorMagicLinkVerify,
+            _ => Route::MethodNotAllowed("GET"),
+        },
+        "/api/auth/visitor/logout" => match m.as_str() {
+            "POST" => Route::VisitorLogout,
+            _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/auth/visitor/me" => match m.as_str() {
+            "GET" => Route::VisitorMe,
+            _ => Route::MethodNotAllowed("GET"),
+        },
+        p if let Some(rest) = p.strip_prefix("/api/auth/visitor/") => {
+            let mut parts = rest.split('/');
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some(prov), Some(action), None) if is_valid_visitor_provider(prov) => {
+                    match action {
+                        "start" => match m.as_str() {
+                            "GET" => Route::VisitorOAuthStart(prov.to_string()),
+                            _ => Route::MethodNotAllowed("GET"),
+                        },
+                        "callback" => match m.as_str() {
+                            "GET" => Route::VisitorOAuthCallback(prov.to_string()),
+                            _ => Route::MethodNotAllowed("GET"),
+                        },
+                        _ => Route::NotFound,
+                    }
+                }
+                _ => Route::NotFound,
+            }
+        }
         p if p.starts_with("/api/forms/") => {
             let id = &p["/api/forms/".len()..];
             if is_valid_form_id(id) {
@@ -352,6 +410,49 @@ mod tests {
         );
         assert_eq!(route("GET", "/api/bookings/"), Route::NotFound);
         assert_eq!(route("GET", "/api/bookings/other"), Route::NotFound);
+
+        assert_eq!(
+            route("GET", "/api/auth/visitor/github/start"),
+            Route::VisitorOAuthStart("github".to_string())
+        );
+        assert_eq!(
+            route("POST", "/api/auth/visitor/github/start"),
+            Route::MethodNotAllowed("GET")
+        );
+        assert_eq!(
+            route("GET", "/api/auth/visitor/google/callback"),
+            Route::VisitorOAuthCallback("google".to_string())
+        );
+        assert_eq!(
+            route("GET", "/api/auth/visitor/oidc/start"),
+            Route::VisitorOAuthStart("oidc".to_string())
+        );
+        assert_eq!(route("GET", "/api/auth/visitor/unknown/start"), Route::NotFound);
+        assert_eq!(
+            route("POST", "/api/auth/visitor/magic-link"),
+            Route::VisitorMagicLinkRequest
+        );
+        assert_eq!(
+            route("GET", "/api/auth/visitor/magic-link"),
+            Route::MethodNotAllowed("POST")
+        );
+        assert_eq!(
+            route("GET", "/api/auth/visitor/magic-link/verify"),
+            Route::VisitorMagicLinkVerify
+        );
+        assert_eq!(
+            route("POST", "/api/auth/visitor/logout"),
+            Route::VisitorLogout
+        );
+        assert_eq!(route("GET", "/api/auth/visitor/me"), Route::VisitorMe);
+        assert_eq!(
+            route("GET", "/api/catalog/availability"),
+            Route::CatalogAvailability
+        );
+        assert_eq!(
+            route("POST", "/api/catalog/availability"),
+            Route::MethodNotAllowed("GET")
+        );
 
         assert_eq!(route("GET", "/api/nope"), Route::NotFound);
         assert_eq!(route("GET", "/api"), Route::NotFound);

@@ -329,7 +329,8 @@
         "generic",
         "blog",
         "events",
-        "gallery"
+        "gallery",
+        "products"
       ],
       "type": "string"
     },
@@ -368,6 +369,44 @@
         "list_path",
         "detail_pattern"
       ],
+      "type": "object"
+    },
+    "CommerceConfig": {
+      "additionalProperties": false,
+      "description": "Site-level commerce & visitor-identity configuration (`#128`, `#129`, `#130`).",
+      "properties": {
+        "cart_path": {
+          "default": "/cart",
+          "type": "string"
+        },
+        "currency": {
+          "default": "USD",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "magic_link_enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "oauth_providers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "shop_path": {
+          "default": "/shop",
+          "type": "string"
+        },
+        "visitor_identity_enabled": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
       "type": "object"
     },
     "ComponentDef": {
@@ -1770,6 +1809,16 @@
         "$ref": "#/$defs/CollectionDef"
       },
       "type": "array"
+    },
+    "commerce": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CommerceConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "components": {
       "additionalProperties": {

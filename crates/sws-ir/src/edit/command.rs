@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::types::{
-    CollectionDef, CollectionItem, CollectionSchemaPatch, FormSchema, IrStyleRule, MediaAsset, Node,
-    Page, PageOpenGraph, RoutePattern, SeoMeta,
+    CollectionDef, CollectionItem, CollectionSchemaPatch, CommerceConfig, FormSchema, IrStyleRule,
+    MediaAsset, Node, Page, PageOpenGraph, RoutePattern, SeoMeta,
 };
 
 /// Current (and only) command batch format version. Independent of
@@ -355,6 +355,11 @@ pub enum Command {
         item_uid: String,
         index: usize,
     },
+    /// Set or clear site-level commerce and visitor-identity config (`#130`).
+    SetCommerceConfig {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commerce: Option<CommerceConfig>,
+    },
 }
 
 impl Command {
@@ -380,6 +385,7 @@ impl Command {
                 | Self::UpsertFormSchema { .. }
                 | Self::UpdateCollection { .. }
                 | Self::UpdateCollectionItem { .. }
+                | Self::SetCommerceConfig { .. }
         )
     }
 }

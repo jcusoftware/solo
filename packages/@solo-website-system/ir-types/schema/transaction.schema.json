@@ -238,7 +238,8 @@
         "generic",
         "blog",
         "events",
-        "gallery"
+        "gallery",
+        "products"
       ],
       "type": "string"
     },
@@ -1194,8 +1195,70 @@
             "index"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Set or clear site-level commerce and visitor-identity config (`#130`).",
+          "properties": {
+            "commerce": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CommerceConfig"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "op": {
+              "const": "set_commerce_config",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
         }
       ]
+    },
+    "CommerceConfig": {
+      "additionalProperties": false,
+      "description": "Site-level commerce & visitor-identity configuration (`#128`, `#129`, `#130`).",
+      "properties": {
+        "cart_path": {
+          "default": "/cart",
+          "type": "string"
+        },
+        "currency": {
+          "default": "USD",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "magic_link_enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "oauth_providers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "shop_path": {
+          "default": "/shop",
+          "type": "string"
+        },
+        "visitor_identity_enabled": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
     },
     "ContainerRef": {
       "description": "Address of an ordered node list that can receive or lose nodes.",

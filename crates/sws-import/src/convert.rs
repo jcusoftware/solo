@@ -204,6 +204,7 @@ pub(crate) fn convert_site(
         components: BTreeMap::new(),
         forms: BTreeMap::new(),
         collections: Vec::new(),
+        commerce: None,
         locales: Vec::new(),
         faqs: BTreeMap::new(),
         events: None,

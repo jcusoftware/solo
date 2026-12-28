@@ -447,6 +447,7 @@ pub(crate) fn plan_collections_bundle(doc: &SiteDocument) -> PlannedCollectionsB
     let mut planned = Vec::new();
     let mut extra_files = BTreeMap::new();
     let mut diags = Vec::new();
+    let mut all_products = Vec::new();
 
     // Seed collision table with static pages and reserved outputs.
     let mut used_lower: BTreeMap<String, String> = BTreeMap::new();
@@ -503,6 +504,16 @@ pub(crate) fn plan_collections_bundle(doc: &SiteDocument) -> PlannedCollectionsB
             planned.extend(crate::gallery::plan_gallery_collection(
                 doc, c_idx, col, routing, &mut reg,
             ));
+            continue;
+        }
+        if col.kind == sws_ir::CollectionKind::Products {
+            let mut reg = |route: &str, diag_path: &str| {
+                register_collection_route(&mut used_lower, &mut diags, route, diag_path)
+            };
+            let (prod_pages, prods) =
+                crate::commerce::plan_product_collection(doc, c_idx, col, routing, &mut reg);
+            planned.extend(prod_pages);
+            all_products.extend(prods);
             continue;
         }
         let published: Vec<&CollectionItem> = col.items.iter().filter(|it| !it.draft).collect();
@@ -658,6 +669,25 @@ pub(crate) fn plan_collections_bundle(doc: &SiteDocument) -> PlannedCollectionsB
                 expanded,
                 diag_path,
             });
+        }
+    }
+
+    if !all_products.is_empty() || doc.commerce.as_ref().is_some_and(|c| c.enabled) {
+        let catalog_path = "commerce-catalog.json".to_string();
+        if !used_lower.contains_key(&catalog_path) {
+            used_lower.insert(catalog_path.clone(), catalog_path.clone());
+            extra_files.insert(
+                catalog_path,
+                crate::commerce::build_catalog_json(doc, &all_products),
+            );
+        }
+    }
+    {
+        let mut reg = |route: &str, diag_path: &str| {
+            register_collection_route(&mut used_lower, &mut diags, route, diag_path)
+        };
+        if let Some(signin_page) = crate::commerce::plan_visitor_sign_in_page(doc, &mut reg) {
+            planned.push(signin_page);
         }
     }
 

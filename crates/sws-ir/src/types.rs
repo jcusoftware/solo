@@ -56,6 +56,8 @@ pub struct SiteDocument {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collections: Vec<CollectionDef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commerce: Option<CommerceConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub events: Option<SiteEventsConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search: Option<SearchConfig>,
@@ -102,6 +104,7 @@ impl Default for SiteDocument {
             components: BTreeMap::new(),
             forms: BTreeMap::new(),
             collections: Vec::new(),
+            commerce: None,
             events: None,
             search: None,
             analytics: None,
@@ -736,12 +739,60 @@ pub enum CollectionKind {
     Blog,
     Events,
     Gallery,
+    Products,
 }
 
 impl CollectionKind {
     #[must_use]
     pub const fn is_generic(&self) -> bool {
         matches!(self, Self::Generic)
+    }
+}
+
+fn default_currency() -> String {
+    "USD".to_string()
+}
+
+fn default_shop_path() -> String {
+    "/shop".to_string()
+}
+
+fn default_cart_path() -> String {
+    "/cart".to_string()
+}
+
+/// Site-level commerce & visitor-identity configuration (`#128`, `#129`, `#130`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct CommerceConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_currency")]
+    #[cfg_attr(feature = "jsonschema", schemars(extend("pattern" = "^[A-Z]{3}$")))]
+    pub currency: String,
+    #[serde(default = "default_shop_path")]
+    pub shop_path: String,
+    #[serde(default = "default_cart_path")]
+    pub cart_path: String,
+    #[serde(default)]
+    pub visitor_identity_enabled: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub oauth_providers: Vec<String>,
+    #[serde(default)]
+    pub magic_link_enabled: bool,
+}
+
+impl Default for CommerceConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            currency: default_currency(),
+            shop_path: default_shop_path(),
+            cart_path: default_cart_path(),
+            visitor_identity_enabled: false,
+            oauth_providers: Vec::new(),
+            magic_link_enabled: false,
+        }
     }
 }
 
