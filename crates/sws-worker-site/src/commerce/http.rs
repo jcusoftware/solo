@@ -797,6 +797,31 @@ pub async fn handle_checkout(req: &mut Request, env: &Env) -> Result<Response> {
         .run()
         .await;
 
+    // For PayPal, return a clean 200 OK HTML handoff page with a top-level GET link
+    // so `form-action 'self' https://checkout.stripe.com` never blocks PayPal while
+    // keeping site-wide CSP hardened (#134).
+    if provider_kind == ProviderKind::PayPal {
+        let escaped = redirect_url
+            .replace('&', "&amp;")
+            .replace('"', "&quot;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        let html = format!(
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+             <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+             <title>Continue to PayPal</title></head>\
+             <body><a class=\"skip-link\" href=\"#main\">Skip to main content</a>\
+             <header><p>Hosted checkout</p></header>\
+             <main id=\"main\" tabindex=\"-1\"><h1>Continue to PayPal</h1>\
+             <p>Order {order_number} is ready. Complete payment on PayPal's hosted page.</p>\
+             <p><a class=\"sws-button\" href=\"{escaped}\">Continue to PayPal</a></p></main>\
+             <footer><p>No card data touches Solo.</p></footer></body></html>"
+        );
+        let resp = Response::from_html(html)?;
+        resp.headers().set("Cache-Control", API_CACHE_CONTROL)?;
+        return Ok(resp);
+    }
+
     redirect_with_cookie(&redirect_url, None)
 }
 

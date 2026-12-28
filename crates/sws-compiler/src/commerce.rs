@@ -1157,6 +1157,104 @@ where
     })
 }
 
+/// Escape XML text for RSS/Google Merchant feeds (`#145`).
+fn xml_esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+/// Neutralize spreadsheet formula injection and quote RFC 4180 CSV field (`#145`).
+fn csv_cell(s: &str) -> String {
+    let safe = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{s}")
+    } else {
+        s.to_string()
+    };
+    format!("\"{}\"", safe.replace('"', "\"\""))
+}
+
+/// Deterministic Google Merchant RSS 2.0 XML feed (`feeds/google-merchant.xml`, `#145`).
+#[must_use]
+pub fn build_google_merchant_feed_xml(doc: &SiteDocument, products: &[CompiledProduct]) -> String {
+    let base = doc.base_url.trim_end_matches('/');
+    let shop_path = doc
+        .commerce
+        .as_ref()
+        .map(|c| normalize_route(&c.shop_path))
+        .unwrap_or_else(|| "/shop".to_string());
+    let mut out = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <rss version=\"2.0\" xmlns:g=\"http://base.google.com/ns/1.0\"><channel>\n\
+         <title>{}</title><link>{base}</link><description>Product catalog</description>\n",
+        xml_esc(&doc.name)
+    );
+    for p in products {
+        let link = format!("{base}{shop_path}/{}", p.slug);
+        let desc = p.description.as_deref().unwrap_or(&p.title);
+        for v in &p.variants {
+            let avail = if v.in_stock { "in_stock" } else { "out_of_stock" };
+            out.push_str(&format!(
+                "<item><g:id>{}</g:id><g:title>{}</g:title><g:description>{}</g:description>\
+                 <g:link>{}</g:link><g:price>{} {}</g:price><g:availability>{avail}</g:availability>\
+                 <g:condition>new</g:condition></item>\n",
+                xml_esc(&v.sku),
+                xml_esc(&format!("{} — {}", p.title, v.title)),
+                xml_esc(desc),
+                xml_esc(&link),
+                format_price_decimal(v.price_minor),
+                xml_esc(&v.currency)
+            ));
+        }
+    }
+    out.push_str("</channel></rss>\n");
+    out
+}
+
+/// Deterministic Meta catalog CSV feed (`feeds/meta-catalog.csv`, `#145`).
+#[must_use]
+pub fn build_meta_catalog_csv(doc: &SiteDocument, products: &[CompiledProduct]) -> String {
+    let base = doc.base_url.trim_end_matches('/');
+    let shop_path = doc
+        .commerce
+        .as_ref()
+        .map(|c| normalize_route(&c.shop_path))
+        .unwrap_or_else(|| "/shop".to_string());
+    let mut out = String::from("id,title,description,availability,condition,price,link,image_link\n");
+    for p in products {
+        let link = format!("{base}{shop_path}/{}", p.slug);
+        let img = p
+            .image_src
+            .as_deref()
+            .map(|s| {
+                if s.starts_with("https://") {
+                    s.to_string()
+                } else {
+                    format!("{base}/{}", s.trim_start_matches('/'))
+                }
+            })
+            .unwrap_or_default();
+        let desc = p.description.as_deref().unwrap_or(&p.title);
+        for v in &p.variants {
+            let avail = if v.in_stock { "in stock" } else { "out of stock" };
+            let price = format!("{} {}", format_price_decimal(v.price_minor), v.currency);
+            out.push_str(&format!(
+                "{},{},{},{},new,{},{},{}\n",
+                csv_cell(&v.sku),
+                csv_cell(&format!("{} — {}", p.title, v.title)),
+                csv_cell(desc),
+                csv_cell(avail),
+                csv_cell(&price),
+                csv_cell(&link),
+                csv_cell(&img)
+            ));
+        }
+    }
+    out
+}
+
 /// Helper used by tests and diagnostics to check whether a site declares products.
 #[must_use]
 pub fn has_commerce(doc: &SiteDocument) -> bool {
@@ -1338,5 +1436,12 @@ mod tests {
             .expect("sign-in page");
         assert!(signin_html.contains("action=\"/api/auth/visitor/magic-link\""));
         assert!(signin_html.contains("<noscript>"));
+
+        let g_feed = compiled.files.get("feeds/google-merchant.xml").expect("google feed");
+        assert!(g_feed.contains("<g:id>COFFEE-12OZ</g:id>"));
+        assert!(g_feed.contains("<g:price>16.00 USD</g:price>"));
+        let m_feed = compiled.files.get("feeds/meta-catalog.csv").expect("meta feed");
+        assert!(m_feed.starts_with("id,title,description,availability,condition,price,link,image_link\n"));
+        assert!(m_feed.contains("\"COFFEE-12OZ\""));
     }
 }

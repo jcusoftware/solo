@@ -59,6 +59,26 @@ pub enum Route {
     WebhookPayPal,
     /// `GET /api/commerce/downloads/{entitlement_id}` — signed digital download (`#138`).
     CommerceDownload(String),
+    /// `GET /api/commerce/currencies` — supported multi-currency codes (`#141`).
+    CommerceCurrencies,
+    /// `POST /api/commerce/subscriptions/checkout` — Stripe Billing checkout (`#140`).
+    SubscriptionCheckout,
+    /// `POST /api/commerce/subscriptions/portal` — self-serve portal link (`#140`).
+    SubscriptionPortal,
+    /// `GET /api/account/subscriptions` — visitor subscriptions (`#140`).
+    AccountSubscriptions,
+    /// `GET /api/account/orders` — customer order history (`#142`).
+    AccountOrders,
+    /// `GET /api/account/orders/{order_id}` — single customer order (`#142`).
+    AccountOrderDetail(String),
+    /// `POST /api/cart/recovery-consent` — opt-in abandoned cart recovery (`#143`).
+    CartRecoveryConsent,
+    /// `GET /api/cart/recovery-unsubscribe` — CAN-SPAM unsubscribe (`#143`).
+    CartRecoveryUnsubscribe,
+    /// `GET /api/reviews` — approved product reviews + JSON-LD (`#144`).
+    ReviewsGet,
+    /// `POST /api/reviews` — Turnstile-protected review submission (`#144`).
+    ReviewsPost,
     /// Known API path, wrong method. Carries the `Allow` header value.
     MethodNotAllowed(&'static str),
     /// Unknown `/api/*` path.
@@ -307,6 +327,49 @@ pub fn route(method: &str, path: &str) -> Route {
                 Route::NotFound
             }
         }
+        "/api/commerce/currencies" => match m.as_str() {
+            "GET" => Route::CommerceCurrencies,
+            _ => Route::MethodNotAllowed("GET"),
+        },
+        "/api/commerce/subscriptions/checkout" => match m.as_str() {
+            "POST" => Route::SubscriptionCheckout,
+            _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/commerce/subscriptions/portal" => match m.as_str() {
+            "POST" => Route::SubscriptionPortal,
+            _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/account/subscriptions" => match m.as_str() {
+            "GET" => Route::AccountSubscriptions,
+            _ => Route::MethodNotAllowed("GET"),
+        },
+        "/api/account/orders" => match m.as_str() {
+            "GET" => Route::AccountOrders,
+            _ => Route::MethodNotAllowed("GET"),
+        },
+        p if let Some(id) = p.strip_prefix("/api/account/orders/") => {
+            if is_valid_form_id(id) {
+                match m.as_str() {
+                    "GET" => Route::AccountOrderDetail(id.to_string()),
+                    _ => Route::MethodNotAllowed("GET"),
+                }
+            } else {
+                Route::NotFound
+            }
+        }
+        "/api/cart/recovery-consent" => match m.as_str() {
+            "POST" => Route::CartRecoveryConsent,
+            _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/cart/recovery-unsubscribe" => match m.as_str() {
+            "GET" => Route::CartRecoveryUnsubscribe,
+            _ => Route::MethodNotAllowed("GET"),
+        },
+        "/api/reviews" => match m.as_str() {
+            "GET" => Route::ReviewsGet,
+            "POST" => Route::ReviewsPost,
+            _ => Route::MethodNotAllowed("GET, POST"),
+        },
         "/api/auth/visitor/magic-link" => match m.as_str() {
             "POST" => Route::VisitorMagicLinkRequest,
             _ => Route::MethodNotAllowed("POST"),
@@ -529,6 +592,28 @@ mod tests {
             route("POST", "/api/commerce/downloads/ent_abc123"),
             Route::MethodNotAllowed("GET")
         );
+        assert_eq!(route("GET", "/api/commerce/currencies"), Route::CommerceCurrencies);
+        assert_eq!(
+            route("POST", "/api/commerce/subscriptions/checkout"),
+            Route::SubscriptionCheckout
+        );
+        assert_eq!(
+            route("POST", "/api/commerce/subscriptions/portal"),
+            Route::SubscriptionPortal
+        );
+        assert_eq!(route("GET", "/api/account/subscriptions"), Route::AccountSubscriptions);
+        assert_eq!(route("GET", "/api/account/orders"), Route::AccountOrders);
+        assert_eq!(
+            route("GET", "/api/account/orders/ord_123"),
+            Route::AccountOrderDetail("ord_123".to_string())
+        );
+        assert_eq!(route("POST", "/api/cart/recovery-consent"), Route::CartRecoveryConsent);
+        assert_eq!(
+            route("GET", "/api/cart/recovery-unsubscribe"),
+            Route::CartRecoveryUnsubscribe
+        );
+        assert_eq!(route("GET", "/api/reviews"), Route::ReviewsGet);
+        assert_eq!(route("POST", "/api/reviews"), Route::ReviewsPost);
 
         assert_eq!(route("GET", "/api/nope"), Route::NotFound);
         assert_eq!(route("GET", "/api"), Route::NotFound);
