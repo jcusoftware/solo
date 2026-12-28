@@ -40,6 +40,7 @@ pub mod contacts;
 pub mod conversions;
 pub mod deploy;
 pub mod inbox;
+pub mod inventory;
 pub mod model;
 pub mod preview;
 pub mod publish;
@@ -358,6 +359,23 @@ mod wasm {
                         crate::inbox::logic::redact_pii_for_log(&crate::auth::secret::redact(
                             &e.to_string()
                         ))
+                    );
+                    to_response(respond::internal_error())?
+                }
+            };
+            return with_profile_headers(resp, HeaderProfile::Studio, None);
+        }
+        // Per-variant inventory management (#131).
+        if let Some(route) = url
+            .as_ref()
+            .and_then(|u| crate::inventory::parse_route(u.path()))
+        {
+            let resp = match crate::inventory::http::handle(req, &env, route).await {
+                Ok(r) => r,
+                Err(e) => {
+                    console_error!(
+                        "unhandled inventory error: {}",
+                        crate::auth::secret::redact(&e.to_string())
                     );
                     to_response(respond::internal_error())?
                 }

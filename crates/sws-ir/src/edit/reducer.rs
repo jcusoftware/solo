@@ -1199,6 +1199,14 @@ fn apply_command(
                 ],
             ))
         }
+        Command::SetCommerceConfig { commerce } => {
+            let previous = doc.commerce.clone();
+            doc.commerce = commerce.clone();
+            Ok((
+                Command::SetCommerceConfig { commerce: previous },
+                vec!["commerce".to_string()],
+            ))
+        }
     }
 }
 

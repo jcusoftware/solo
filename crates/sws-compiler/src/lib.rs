@@ -5,6 +5,7 @@ pub mod analytics;
 pub mod announcements;
 pub mod blog;
 pub mod collections;
+pub mod commerce;
 pub mod consent;
 pub mod diagnostics;
 pub mod embeds;
@@ -290,6 +291,9 @@ fn compile_site_internal(
     }
     if social::render_social_links(&doc.social_links).is_some() {
         styles_css.push_str(social::SOCIAL_CSS);
+    }
+    if commerce::has_commerce(doc) {
+        styles_css.push_str(commerce::COMMERCE_CSS);
     }
 
     let mut files = BTreeMap::new();
@@ -1307,6 +1311,7 @@ mod tests {
             components: BTreeMap::new(),
             forms: BTreeMap::new(),
             collections: Vec::new(),
+            commerce: None,
             events: None,
             search: None,
             analytics: None,

@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::types::{
-    CollectionDef, CollectionFieldKind, FormFieldKind, FormSchema, MediaAsset, Node,
-    PageOpenGraph, RedirectRule, RoutePattern, SiteDocument,
+    CollectionDef, CollectionFieldKind, CollectionKind, CommerceConfig, FormFieldKind, FormSchema,
+    MediaAsset, Node, PageOpenGraph, RedirectRule, RoutePattern, SiteDocument,
 };
 
 /// Default cardless per-asset byte limit (`#63`: 1 MiB) and site total (`50 MiB`).
@@ -639,6 +639,11 @@ pub fn validate_ir(doc: &SiteDocument) -> Vec<IrValidationError> {
         }
         errors.extend(validate_collection(&path, collection, doc));
     }
+
+    if let Some(commerce) = &doc.commerce {
+        errors.extend(validate_commerce_config(commerce));
+    }
+    errors.extend(validate_site_product_skus(doc));
 
     if let Some(events) = &doc.events {
         let tz = events.timezone.trim();
@@ -1595,6 +1600,14 @@ pub fn validate_collection(
         }
 
         for (key, val) in &item.fields {
+            if collection.kind == CollectionKind::Products
+                && matches!(
+                    key.as_str(),
+                    "title" | "description" | "currency" | "images" | "options" | "variants"
+                )
+            {
+                continue;
+            }
             let val_path = format!("{i_path}.fields.{key}");
             let Some(&kind) = field_map.get(key.as_str()) else {
                 errors.push(IrValidationError::new(
@@ -1628,8 +1641,262 @@ pub fn validate_collection(
                 ));
             }
         }
+
+        if collection.kind == CollectionKind::Products {
+            validate_product_item(&i_path, item, doc, &mut errors);
+        }
     }
 
+    errors
+}
+
+fn is_valid_iso4217(code: &str) -> bool {
+    code.len() == 3 && code.bytes().all(|b| b.is_ascii_uppercase())
+}
+
+fn is_valid_product_sku(sku: &str) -> bool {
+    let bytes = sku.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 64
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+fn validate_commerce_config(commerce: &CommerceConfig) -> Vec<IrValidationError> {
+    let mut errors = Vec::new();
+    if !is_valid_iso4217(&commerce.currency) {
+        errors.push(IrValidationError::new(
+            "commerce.currency",
+            format!("currency '{}' must be a 3-letter uppercase ISO 4217 code", commerce.currency),
+        ));
+    }
+    if !is_valid_static_route(&commerce.shop_path)
+        || commerce.shop_path.starts_with("/api")
+    {
+        errors.push(IrValidationError::new(
+            "commerce.shop_path",
+            format!("shop_path '{}' must be a safe non-/api route", commerce.shop_path),
+        ));
+    }
+    if !is_valid_static_route(&commerce.cart_path)
+        || commerce.cart_path.starts_with("/api")
+    {
+        errors.push(IrValidationError::new(
+            "commerce.cart_path",
+            format!("cart_path '{}' must be a safe non-/api route", commerce.cart_path),
+        ));
+    }
+    for (idx, prov) in commerce.oauth_providers.iter().enumerate() {
+        if !matches!(prov.as_str(), "github" | "google" | "oidc") {
+            errors.push(IrValidationError::new(
+                format!("commerce.oauth_providers[{idx}]"),
+                format!("unsupported OAuth provider '{prov}' (expected github, google, or oidc)"),
+            ));
+        }
+    }
+    errors
+}
+
+fn validate_product_item(
+    i_path: &str,
+    item: &crate::types::CollectionItem,
+    doc: &SiteDocument,
+    errors: &mut Vec<IrValidationError>,
+) {
+    if let Some(curr) = item.fields.get("currency")
+        && let Some(c) = curr.as_str()
+        && !is_valid_iso4217(c)
+    {
+        errors.push(IrValidationError::new(
+            format!("{i_path}.fields.currency"),
+            format!("product currency '{c}' must be a 3-letter uppercase ISO 4217 code"),
+        ));
+    }
+    if let Some(desc) = item.fields.get("description")
+        && !desc.is_null()
+        && !desc.is_string()
+    {
+        errors.push(IrValidationError::new(
+            format!("{i_path}.fields.description"),
+            "product description must be a string",
+        ));
+    }
+    if let Some(images) = item.fields.get("images") {
+        if let Some(arr) = images.as_array() {
+            for (idx, img) in arr.iter().enumerate() {
+                let p = format!("{i_path}.fields.images[{idx}]");
+                let Some(obj) = img.as_object() else {
+                    errors.push(IrValidationError::new(p, "image entry must be an object"));
+                    continue;
+                };
+                let src_ok = obj
+                    .get("src")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(is_valid_collection_url);
+                if !src_ok {
+                    errors.push(IrValidationError::new(
+                        format!("{p}.src"),
+                        "product image src must be a safe relative or https:// URL",
+                    ));
+                }
+                let alt_ok = obj
+                    .get("alt")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|s| !s.trim().is_empty());
+                if !alt_ok {
+                    errors.push(IrValidationError::new(
+                        format!("{p}.alt"),
+                        "product image alt text must not be empty",
+                    ));
+                }
+            }
+        } else {
+            errors.push(IrValidationError::new(
+                format!("{i_path}.fields.images"),
+                "product images must be an array",
+            ));
+        }
+    }
+    if let Some(opts) = item.fields.get("options") {
+        if let Some(arr) = opts.as_array() {
+            for (idx, opt) in arr.iter().enumerate() {
+                let p = format!("{i_path}.fields.options[{idx}]");
+                let Some(obj) = opt.as_object() else {
+                    errors.push(IrValidationError::new(p, "option entry must be an object"));
+                    continue;
+                };
+                if !obj
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|s| !s.trim().is_empty())
+                {
+                    errors.push(IrValidationError::new(
+                        format!("{p}.name"),
+                        "product option name must not be empty",
+                    ));
+                }
+                let vals_ok = obj
+                    .get("values")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|v| {
+                        !v.is_empty()
+                            && v.iter()
+                                .all(|e| e.as_str().is_some_and(|s| !s.trim().is_empty()))
+                    });
+                if !vals_ok {
+                    errors.push(IrValidationError::new(
+                        format!("{p}.values"),
+                        "product option values must be a non-empty array of strings",
+                    ));
+                }
+            }
+        } else {
+            errors.push(IrValidationError::new(
+                format!("{i_path}.fields.options"),
+                "product options must be an array",
+            ));
+        }
+    }
+
+    let Some(variants) = item
+        .fields
+        .get("variants")
+        .and_then(serde_json::Value::as_array)
+        .filter(|a| !a.is_empty())
+    else {
+        errors.push(IrValidationError::new(
+            format!("{i_path}.fields.variants"),
+            "product must declare a non-empty variants array",
+        ));
+        return;
+    };
+
+    let _ = doc;
+    for (v_idx, var) in variants.iter().enumerate() {
+        let vp = format!("{i_path}.fields.variants[{v_idx}]");
+        let Some(obj) = var.as_object() else {
+            errors.push(IrValidationError::new(vp, "variant must be an object"));
+            continue;
+        };
+        let sku_ok = obj
+            .get("sku")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(is_valid_product_sku);
+        if !sku_ok {
+            errors.push(IrValidationError::new(
+                format!("{vp}.sku"),
+                "variant sku must match ^[A-Za-z0-9_-]{1,64}$",
+            ));
+        }
+        if !obj
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty())
+        {
+            errors.push(IrValidationError::new(
+                format!("{vp}.title"),
+                "variant title must not be empty",
+            ));
+        }
+        let price_ok = obj
+            .get("price_minor")
+            .and_then(serde_json::Value::as_i64)
+            .filter(|&p| (0..=100_000_000).contains(&p));
+        if price_ok.is_none() {
+            errors.push(IrValidationError::new(
+                format!("{vp}.price_minor"),
+                "variant price_minor must be an integer between 0 and 100000000",
+            ));
+        }
+        if let Some(cmp) = obj.get("compare_at_minor") {
+            let cmp_val = cmp.as_i64();
+            if cmp_val.is_none() || price_ok.is_some_and(|p| cmp_val.unwrap_or(-1) < p) {
+                errors.push(IrValidationError::new(
+                    format!("{vp}.compare_at_minor"),
+                    "variant compare_at_minor must be an integer >= price_minor",
+                ));
+            }
+        }
+        if let Some(w) = obj.get("weight_grams")
+            && !w.as_i64().is_some_and(|n| n >= 0)
+        {
+            errors.push(IrValidationError::new(
+                format!("{vp}.weight_grams"),
+                "variant weight_grams must be a non-negative integer",
+            ));
+        }
+    }
+}
+
+fn validate_site_product_skus(doc: &SiteDocument) -> Vec<IrValidationError> {
+    let mut errors = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (c_idx, col) in doc.collections.iter().enumerate() {
+        if col.kind != CollectionKind::Products {
+            continue;
+        }
+        for (i_idx, item) in col.items.iter().enumerate() {
+            let Some(variants) = item
+                .fields
+                .get("variants")
+                .and_then(serde_json::Value::as_array)
+            else {
+                continue;
+            };
+            for (v_idx, var) in variants.iter().enumerate() {
+                if let Some(sku) = var.get("sku").and_then(serde_json::Value::as_str)
+                    && is_valid_product_sku(sku)
+                    && !seen.insert(sku.to_string())
+                {
+                    errors.push(IrValidationError::new(
+                        format!("collections[{c_idx}].items[{i_idx}].fields.variants[{v_idx}].sku"),
+                        format!("duplicate variant sku '{sku}' across site"),
+                    ));
+                }
+            }
+        }
+    }
     errors
 }
 
@@ -1718,5 +1985,133 @@ fn validate_nodes(
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod commerce_tests {
+    use std::collections::BTreeMap;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::types::{
+        CollectionFieldSchema, CollectionItem, CollectionRouting, Page,
+    };
+
+    fn base_commerce_doc(variants: serde_json::Value, currency: &str) -> SiteDocument {
+        let product = CollectionItem {
+            uid: Some("prod-1".into()),
+            slug: "hearth-coffee".into(),
+            title: "Hearth Roast".into(),
+            summary: None,
+            draft: false,
+            fields: BTreeMap::from([("variants".into(), variants)]),
+        };
+        SiteDocument {
+            slug: "shop-demo".into(),
+            name: "Shop Demo".into(),
+            base_url: "https://shop.example".into(),
+            commerce: Some(CommerceConfig {
+                enabled: true,
+                currency: currency.into(),
+                shop_path: "/shop".into(),
+                cart_path: "/cart".into(),
+                visitor_identity_enabled: false,
+                oauth_providers: Vec::new(),
+                magic_link_enabled: false,
+            }),
+            collections: vec![CollectionDef {
+                uid: Some("col-1".into()),
+                id: "products".into(),
+                name: "Products".into(),
+                kind: CollectionKind::Products,
+                description: None,
+                fields: vec![CollectionFieldSchema {
+                    name: "description".into(),
+                    label: "Description".into(),
+                    kind: CollectionFieldKind::Text,
+                    required: false,
+                    default_value: None,
+                    description: None,
+                }],
+                routing: Some(CollectionRouting {
+                    list_path: "/shop".into(),
+                    detail_pattern: "/shop/{slug}".into(),
+                    page_size: 12,
+                    list_component: None,
+                    detail_component: None,
+                }),
+                blog: None,
+                items: vec![product],
+            }],
+            pages: vec![Page {
+                id: "home".into(),
+                route: RoutePattern::Static { path: "/".into() },
+                title: "Home".into(),
+                description: None,
+                canonical: None,
+                noindex: false,
+                is_not_found: false,
+                open_graph: None,
+                json_ld: Vec::new(),
+                scripts: Vec::new(),
+                body: Vec::new(),
+                translations: BTreeMap::new(),
+            }],
+            ..SiteDocument::default()
+        }
+    }
+
+    #[test]
+    fn validates_valid_product_catalog() {
+        let doc = base_commerce_doc(
+            json!([
+                {"sku": "COFFEE-12OZ", "title": "12 oz", "price_minor": 1600, "in_stock": true},
+                {"sku": "COFFEE-2LB", "title": "2 lb", "price_minor": 3200, "compare_at_minor": 3600}
+            ]),
+            "USD",
+        );
+        assert!(validate_ir(&doc).is_empty(), "{:?}", validate_ir(&doc));
+    }
+
+    #[test]
+    fn rejects_invalid_currency_negative_price_and_duplicate_sku() {
+        let bad_curr = base_commerce_doc(
+            json!([{"sku": "SKU-1", "title": "One", "price_minor": 100}]),
+            "usd",
+        );
+        assert!(validate_ir(&bad_curr).iter().any(|e| e.path == "commerce.currency"));
+
+        let bad_price = base_commerce_doc(
+            json!([{"sku": "SKU-1", "title": "One", "price_minor": -5}]),
+            "USD",
+        );
+        assert!(
+            validate_ir(&bad_price)
+                .iter()
+                .any(|e| e.path.ends_with(".price_minor"))
+        );
+
+        let mut dup = base_commerce_doc(
+            json!([{"sku": "DUP-SKU", "title": "One", "price_minor": 100}]),
+            "USD",
+        );
+        let mut second_col = dup.collections[0].clone();
+        second_col.uid = Some("col-2".into());
+        second_col.id = "merch".into();
+        second_col.routing = Some(CollectionRouting {
+            list_path: "/merch".into(),
+            detail_pattern: "/merch/{slug}".into(),
+            page_size: 12,
+            list_component: None,
+            detail_component: None,
+        });
+        dup.collections.push(second_col);
+        assert!(
+            validate_ir(&dup)
+                .iter()
+                .any(|e| e.message.contains("duplicate variant sku 'DUP-SKU'"))
+        );
     }
 }

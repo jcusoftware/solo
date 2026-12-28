@@ -30,9 +30,11 @@ pub mod downloads;
 pub mod events;
 pub mod forms;
 pub mod google_auth;
+pub mod inventory;
 pub mod newsletter;
 pub mod routes;
 pub mod timestamp;
+pub mod visitor_auth;
 pub mod zoom;
 
 #[cfg(target_arch = "wasm32")]
@@ -153,6 +155,21 @@ mod wasm {
             }
             Route::Checkout => demo_checkout(&mut req, env).await,
             Route::Conversions => crate::conversions::wasm::handle(&mut req, env).await,
+            Route::VisitorOAuthStart(provider) => {
+                crate::visitor_auth::http::handle_oauth_start(&req, env, &provider).await
+            }
+            Route::VisitorOAuthCallback(provider) => {
+                crate::visitor_auth::http::handle_oauth_callback(&req, env, &provider).await
+            }
+            Route::VisitorMagicLinkRequest => {
+                crate::visitor_auth::http::handle_magic_link_request(&mut req, env).await
+            }
+            Route::VisitorMagicLinkVerify => {
+                crate::visitor_auth::http::handle_magic_link_verify(&req, env).await
+            }
+            Route::VisitorLogout => crate::visitor_auth::http::handle_logout(&req, env).await,
+            Route::VisitorMe => crate::visitor_auth::http::handle_me(&req, env).await,
+            Route::CatalogAvailability => crate::inventory::wasm::handle_availability(&req, env).await,
             Route::MethodNotAllowed(allow) => {
                 let resp = json_response(405, &error_body("method_not_allowed"))?;
                 resp.headers().set("Allow", allow)?;

@@ -451,6 +451,7 @@ fn build_site_document(v: &VenueManifest) -> SiteDocument {
         components: BTreeMap::new(),
         forms: BTreeMap::new(),
         collections: Vec::new(),
+        commerce: None,
         events: None,
         search: None,
         analytics: None,

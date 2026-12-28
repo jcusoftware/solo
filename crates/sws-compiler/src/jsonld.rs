@@ -171,6 +171,29 @@ fn validate_typed_entity(value: &Value) -> Result<(), String> {
             }
             Ok(())
         }
+        "Product" => {
+            require_non_empty_str(obj, "name", "Product")?;
+            let offers = obj
+                .get("offers")
+                .and_then(Value::as_object)
+                .ok_or_else(|| "Product missing offers".to_string())?;
+            let offer_type = require_non_empty_str(offers, "@type", "Product.offers")?;
+            match offer_type {
+                "Offer" => {
+                    require_non_empty_str(offers, "priceCurrency", "Offer")?;
+                    require_non_empty_str(offers, "availability", "Offer")?;
+                }
+                "AggregateOffer" => {
+                    require_non_empty_str(offers, "priceCurrency", "AggregateOffer")?;
+                    require_non_empty_str(offers, "lowPrice", "AggregateOffer")?;
+                    require_non_empty_str(offers, "highPrice", "AggregateOffer")?;
+                }
+                other => {
+                    return Err(format!("Product.offers @type must be Offer or AggregateOffer, got {other}"));
+                }
+            }
+            Ok(())
+        }
         _ => Ok(()),
     }
 }

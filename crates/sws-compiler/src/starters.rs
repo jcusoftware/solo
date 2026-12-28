@@ -732,6 +732,7 @@ fn build_starter_doc(spec: &StarterSpec) -> SiteDocument {
         components: BTreeMap::new(),
         forms,
         collections: Vec::new(),
+        commerce: None,
         events: None,
         search: None,
         analytics: None,
