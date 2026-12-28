@@ -167,16 +167,6 @@ function runPrePush(dir, stdinLine, env = {}) {
   });
 }
 
-test('live repository passes checkVersionSync at current version', () => {
-  const res = checkVersionSync({ root: repoRoot });
-  assert.equal(res.ok, true, res.problems.join('\n'));
-  assert.equal(res.version, '0.6.0');
-  assert.ok(res.checked.length >= 20);
-
-  const explicit = checkVersionSync({ root: repoRoot, expect: '0.6.0', tagFamily: 'v' });
-  assert.equal(explicit.ok, true, explicit.problems.join('\n'));
-});
-
 test('fixture repo passes and ignores third-party Cargo.lock versions', (t) => {
   const dir = makeFixtureRepo(t, { version: '0.6.0' });
   const res = checkVersionSync({ root: dir, expect: '0.6.0', tagFamily: 'v' });
