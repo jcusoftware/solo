@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-28
+
+### Added
+
+- **Core Bookings, Resource Calendars & Encrypted Sync (`#146`–`#148`)**:
+  - Promoted scheduling from `packs/hospitality` into tenant-agnostic core IR (`SiteBookingsConfig`, `BookingResourceDef`, `BookingServiceDef`, `BookingWindow`, `BookingDepositConfig`, `BookingReminderConfig`, `Command::SetBookingsConfig` with `Value`-backed serde to preserve browser Wasm budget), compiler (`sws-compiler::bookings` + `booking-client.js`), and codegen (`@solo-website-system/ir-types`).
+  - Multi-resource and staff calendars (`GET /api/bookings/resources`, `resource_id`/`service_id`/`party_size` parameters, explicit IANA timezone & DST handling, blackout windows, capacity filtering, and `(tenant_slug, resource_id)`-scoped D1 overlap triggers in `migrations/0014_bookings_resources.sql`).
+  - Feature-gated pure-Rust AES-256-GCM + HKDF-SHA256 credential sealing (`sws-security::seal`, AAD `(tenant_slug, provider, resource_id)`, `Zeroizing` plaintext), minimal Google Calendar/Zoom OAuth scope enforcement, generic booking event summaries, and retryable `booking_sync_jobs` (`migrations/0015_booking_sync.sql`).
+  - Studio bookings management, resources, blackouts, encrypted provider credential metadata (`GET` never exposes secrets), sync-failure visibility/retry, and `#65` RBAC (`sws-worker-studio`, `migrations/0020_bookings.sql`, `migrations/0021_booking_integrations.sql`).
+- **Paid Deposits, Reminders & Hospitality Reservations (`#149`–`#151`)**:
+  - Hosted Stripe Checkout & PayPal Orders v2 deposits (`migrations/0016_booking_payments.sql`, `202 Accepted` redirect flow, expiring `held` slots released before listing/insert and on Cron ticks, verified webhook reconciliation for confirmation, expiry, late payment `uncertain` review, and refunds).
+  - Transactional booking reminders via BYO Resend (`migrations/0017_booking_reminders.sql`, idempotent scheduling, signed `POST /api/bookings/cancel`, signed `GET /api/bookings/reminders/unsubscribe`, CAN-SPAM suppression respecting `newsletter_subscribers.status = 'unsubscribed'`, and outbound webhook payloads for BYO SMS bridges).
+  - Hospitality `integrations.reservation_embed` (zero-JS outbound link + accessible `click_to_load` `<details>` disclosure without weakening CSP) and `scheduling.table_booking` mapped onto core `BookingResourceKind::Table` (`/reserve`, unchanged VA ABC lint).
+  - Post-launch reference guide (`docs/BOOKINGS.md`) and BYO SMS webhook guide (`docs/INTEGRATIONS_CHAT_REVIEWS_SOCIAL.md`).
+
+### Changed
+
+- **Browser Wasm bundle optimization**: Converted `hospitality_data_schema`, `hospitality_ui_sections`, `hospitality_ui_hints`, `BASE_STYLES`, and `sws-compiler::bookings` style/marker emission to avoid macro/deserializer bloat, keeping `sws-wasm (default)` at ~538 KiB gz and `sws-wasm (pack-hospitality)` under the 600 KiB gz budget.
+
 ## [0.7.0] - 2026-12-28
 
 ### Added

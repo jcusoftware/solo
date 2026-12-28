@@ -253,9 +253,11 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 **Goal:** Capture and act on visitor interest without breaking the cookie-free default.
 
-- `v0.6.0-alpha.1` — Inbox, Contacts & Webhooks (#117–#119; Open, 0/3 closed; includes evaluating Cloudflare Workers `webcrypto_modern_algorithms` for ML-KEM / ML-DSA webhook signatures). **Exit:** submissions are tenant-scoped, exportable and redacted in logs; webhooks (using the #65 scoped tokens) are signed and retried safely.
-- `v0.6.0-beta.1` — Analytics & Consent (#120–#123; Open, 0/4 closed). **Exit:** the default site sets no cookies and ships no third-party scripts.
-- `v0.6.0` — Campaigns & Engagement (#124–#127; Open, 0/4 closed). **Exit:** a campaign sends through a bring-your-own provider and never re-subscribes an unsubscribed contact.
+**Status:** Shipped in `v0.6.0` (PRs `#211`, `#212`, `#213`).
+
+- [x] `v0.6.0-alpha.1` — Inbox, Contacts & Webhooks (`#117`–`#119`; shipped in `v0.6.0`). **Exit:** submissions are tenant-scoped, exportable and redacted in logs; webhooks (using the `#65` scoped tokens) are signed and retried safely.
+- [x] `v0.6.0-beta.1` — Analytics & Consent (`#120`–`#123`; shipped in `v0.6.0`). **Exit:** the default site sets no cookies and ships no third-party scripts.
+- [x] `v0.6.0` — Campaigns & Engagement (`#124`–`#127`; shipped in `v0.6.0`). **Exit:** a campaign sends through a bring-your-own provider and never re-subscribes an unsubscribed contact.
 
 ---
 
@@ -263,11 +265,11 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 **Goal:** Full commerce on a shared visitor identity layer (OAuth-only by default, magic-link email opt-in with a bring-your-own provider) that v0.9.0 Members reuses.
 
-**Status:** Implementation and local verification completed across stacked release branches (`feat/v0.7.0-alpha.1`, `feat/v0.7.0-beta.1`, `feat/v0.7.0`, `chore/release-v0.7.0`); awaiting PR/push/tag confirmation.
+**Status:** Shipped in `v0.7.0` (`main` tag `v0.7.0`).
 
-- [x] `v0.7.0-alpha.1` — Visitor Identity & Catalog (`#128`–`#131`; implemented locally, verified by unit tests, clippy/wasm, and Playwright a11y).
-- [x] `v0.7.0-beta.1` — Cart, Payments & Fulfilment (`#132`–`#138`; implemented locally, verified by SQL/unit tests, clippy/wasm, and Playwright a11y).
-- [x] `v0.7.0` — Orders, Subscriptions & Growth (`#139`–`#145`; implemented locally, verified by SQL/unit tests, clippy/wasm, budgets, Playwright a11y, and reference docs `docs/COMMERCE.md` / `docs/VISITOR_AUTH_SETUP.md`).
+- [x] `v0.7.0-alpha.1` — Visitor Identity & Catalog (`#128`–`#131`; shipped in `v0.7.0`).
+- [x] `v0.7.0-beta.1` — Cart, Payments & Fulfilment (`#132`–`#138`; shipped in `v0.7.0`).
+- [x] `v0.7.0` — Orders, Subscriptions & Growth (`#139`–`#145`; shipped in `v0.7.0`, reference docs `docs/COMMERCE.md` / `docs/VISITOR_AUTH_SETUP.md`).
 
 ---
 
@@ -275,8 +277,10 @@ Visitor traffic must keep working when Studio is unavailable. The Studio Worker 
 
 **Goal:** Promote hospitality scheduling to a generic core bookings feature.
 
-- `v0.8.0-beta.1` — Core Bookings (#146–#148; Open, 0/3 closed). **Exit:** the hospitality pack runs on the core bookings API with no regressions.
-- `v0.8.0` — Paid Bookings & Reminders (#149–#151; Open, 0/3 closed). **Exit:** a deposit booking completes in Stripe test mode and reminders respect consent.
+**Status:** Implementation and local verification completed on `feat/v0.8.0`; awaiting PR/push/tag confirmation.
+
+- [x] `v0.8.0-beta.1` — Core Bookings (`#146`–`#148`; promoted IR/compiler/worker bookings, staff & resource calendars, encrypted per-resource OAuth sync, Studio RBAC management).
+- [x] `v0.8.0` — Paid Bookings & Reminders (`#149`–`#151`; hosted Stripe/PayPal deposits with expiring holds, BYO Resend transactional reminders + CAN-SPAM suppression + BYO SMS webhook guide, hospitality reservation embeds & native table booking, `docs/BOOKINGS.md`).
 
 ---
 

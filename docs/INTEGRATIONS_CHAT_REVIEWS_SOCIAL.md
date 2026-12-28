@@ -13,6 +13,24 @@ When a site owner chooses to connect external live chat, customer review widgets
 
 ---
 
+## BYO SMS Booking Reminders (Outbound Webhooks)
+
+Solo does not bundle an SMS vendor SDK or store phone numbers in reminder email tables. To send SMS reminders via Twilio, Vonage, or another BYO SMS gateway, subscribe your HTTPS bridge endpoint to signed Studio outbound webhooks ([`docs/WEBHOOKS.md`](./WEBHOOKS.md)) for booking lifecycle payloads emitted by `sws-worker-site`:
+
+```json
+{
+  "event": "booking.reminder_due",
+  "tenant": "shirlington-hearth-demo",
+  "booking_ref": "bk_a1b2c3d4",
+  "start_utc": "2026-12-30T19:00:00Z",
+  "resource_id": "main-room"
+}
+```
+
+Verify the `X-Sws-Signature` HMAC-SHA256 header and timestamp window inside your bridge before dispatching SMS messages, and honor STOP / opt-out replies in your SMS provider. See [`docs/BOOKINGS.md`](./BOOKINGS.md) for transactional email reminders and CAN-SPAM suppression.
+
+---
+
 ## Baseline Security Headers & Consent Model
 
 Before adding any third-party embed, review these two platform invariants:
