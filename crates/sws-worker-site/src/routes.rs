@@ -18,10 +18,16 @@ pub enum Route {
     /// `GET|POST /api/comments` — moderated, Turnstile-protected blog comments (`#113`).
     CommentsGet,
     CommentsPost,
+    /// `GET /api/bookings/resources` — active bookable resources & services (`#147`).
+    BookingResources,
     /// `GET /api/bookings/slots` — bookable call slots (issue #44).
     BookingSlots,
     /// `POST /api/bookings` — call booking submission (issue #44).
     Bookings,
+    /// `POST /api/bookings/cancel` — self-serve cancellation with signed token (`#150`).
+    BookingCancel,
+    /// `GET /api/bookings/reminders/unsubscribe` — CAN-SPAM reminder suppression (`#150`).
+    BookingReminderUnsubscribe,
     /// Sandbox demo checkout: validates the cart, verifies Turnstile, then
     /// redirects (303) to a hosted Stripe Checkout session. No storage.
     Checkout,
@@ -265,6 +271,10 @@ pub fn route(method: &str, path: &str) -> Route {
                 Route::NotFound
             }
         }
+        "/api/bookings/resources" => match m.as_str() {
+            "GET" => Route::BookingResources,
+            _ => Route::MethodNotAllowed("GET"),
+        },
         "/api/bookings/slots" => match m.as_str() {
             "GET" => Route::BookingSlots,
             _ => Route::MethodNotAllowed("GET"),
@@ -272,6 +282,14 @@ pub fn route(method: &str, path: &str) -> Route {
         "/api/bookings" => match m.as_str() {
             "POST" => Route::Bookings,
             _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/bookings/cancel" => match m.as_str() {
+            "POST" => Route::BookingCancel,
+            _ => Route::MethodNotAllowed("POST"),
+        },
+        "/api/bookings/reminders/unsubscribe" => match m.as_str() {
+            "GET" => Route::BookingReminderUnsubscribe,
+            _ => Route::MethodNotAllowed("GET"),
         },
         "/api/checkout" => match m.as_str() {
             "POST" => Route::Checkout,
@@ -519,6 +537,11 @@ mod tests {
             Route::MethodNotAllowed("POST")
         );
 
+        assert_eq!(route("GET", "/api/bookings/resources"), Route::BookingResources);
+        assert_eq!(
+            route("POST", "/api/bookings/resources"),
+            Route::MethodNotAllowed("GET")
+        );
         assert_eq!(route("GET", "/api/bookings/slots"), Route::BookingSlots);
         assert_eq!(route("get", "/api/bookings/slots"), Route::BookingSlots);
         assert_eq!(
@@ -530,6 +553,19 @@ mod tests {
         assert_eq!(
             route("GET", "/api/bookings"),
             Route::MethodNotAllowed("POST")
+        );
+        assert_eq!(route("POST", "/api/bookings/cancel"), Route::BookingCancel);
+        assert_eq!(
+            route("GET", "/api/bookings/cancel"),
+            Route::MethodNotAllowed("POST")
+        );
+        assert_eq!(
+            route("GET", "/api/bookings/reminders/unsubscribe"),
+            Route::BookingReminderUnsubscribe
+        );
+        assert_eq!(
+            route("POST", "/api/bookings/reminders/unsubscribe"),
+            Route::MethodNotAllowed("GET")
         );
         assert_eq!(route("GET", "/api/bookings/"), Route::NotFound);
         assert_eq!(route("GET", "/api/bookings/other"), Route::NotFound);

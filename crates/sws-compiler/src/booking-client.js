@@ -1,6 +1,9 @@
 const byId = (id) => document.getElementById(`booking-${id}`);
 const form = byId('form');
 const date = byId('date');
+const resource = byId('resource');
+const service = byId('service');
+const partySize = byId('party-size');
 const status = byId('status');
 const find = byId('find');
 const times = byId('times');
@@ -18,9 +21,10 @@ const formatDate = new Intl.DateTimeFormat(document.documentElement.lang, {
 const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
   year: 'numeric', month: '2-digit', day: '2-digit', timeZone: timezone,
 }).formatToParts(new Date()).map(({ type, value }) => [type, value]));
+const lookaheadDays = Math.max(1, Math.min(365, Number(form.dataset.lookaheadDays || '60')));
 date.min = `${parts.year}-${parts.month}-${parts.day}`;
 const lastDay = new Date(`${date.min}T00:00:00Z`);
-lastDay.setUTCDate(lastDay.getUTCDate() + 59);
+lastDay.setUTCDate(lastDay.getUTCDate() + lookaheadDays - 1);
 date.max = lastDay.toISOString().slice(0, 10);
 form.noValidate = true;
 form.hidden = false;
@@ -28,12 +32,27 @@ form.hidden = false;
 let loading;
 let submitting = false;
 
+function isAllowedCheckoutUrl(raw) {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' && (
+      parsed.hostname === 'checkout.stripe.com'
+      || parsed.hostname === 'www.paypal.com'
+      || parsed.hostname === 'www.sandbox.paypal.com'
+    );
+  } catch {
+    return false;
+  }
+}
+
 function inlineError(field, message) {
   const error = byId(`${field}-error`);
+  if (!error) return;
   error.textContent = message;
   error.hidden = !message;
   const controls = field === 'time' ? options.querySelectorAll('input') : [byId(field)];
   for (const control of controls) {
+    if (!control) continue;
     if (message) control.setAttribute('aria-invalid', 'true');
     else control.removeAttribute('aria-invalid');
   }
@@ -76,14 +95,18 @@ async function loadTimes({ preserveError = false } = {}) {
   clearTimes();
   if (!preserveError) clearErrors();
   if (!date.validity.valid) {
-    showErrors([['date', 'Enter a date within the next 60 days.']]);
+    showErrors([['date', `Enter a date within the next ${lookaheadDays} days.`]]);
     return;
   }
   const request = new AbortController();
   loading = request;
   status.textContent = 'Loading available times…';
   try {
-    const response = await fetch(`/api/bookings/slots?date=${encodeURIComponent(date.value)}`, { signal: request.signal });
+    const query = new URLSearchParams({ date: date.value });
+    if (resource?.value) query.set('resource_id', resource.value);
+    if (service?.value) query.set('service_id', service.value);
+    if (partySize?.value) query.set('party_size', partySize.value);
+    const response = await fetch(`/api/bookings/slots?${query.toString()}`, { signal: request.signal });
     if (!response.ok) throw new Error('Times unavailable');
     const { slots } = await response.json();
     if (request.signal.aborted) return;
@@ -109,6 +132,9 @@ async function loadTimes({ preserveError = false } = {}) {
 }
 
 date.addEventListener('change', () => { clearErrors(); clearTimes(); });
+resource?.addEventListener('change', () => { clearErrors(); clearTimes(); });
+service?.addEventListener('change', () => { clearErrors(); clearTimes(); });
+partySize?.addEventListener('change', () => { clearErrors(); clearTimes(); });
 find.addEventListener('click', () => loadTimes());
 
 form.addEventListener('submit', async (event) => {
@@ -117,7 +143,7 @@ form.addEventListener('submit', async (event) => {
   clearErrors();
   const body = new URLSearchParams(new FormData(form));
   const errors = [];
-  if (!date.validity.valid) errors.push(['date', 'Enter a date within the next 60 days.']);
+  if (!date.validity.valid) errors.push(['date', `Enter a date within the next ${lookaheadDays} days.`]);
   if (!body.get('start_utc')) errors.push(['time', 'Choose an available time.']);
   if (!body.get('guest_name')?.trim()) errors.push(['name', 'Enter your name.']);
   if (!byId('email').validity.valid) errors.push(['email', 'Enter a valid email address.']);
@@ -125,12 +151,19 @@ form.addEventListener('submit', async (event) => {
   if (errors.length) { showErrors(errors); return; }
 
   submitting = true;
-  for (const control of [date, find, times, submit]) control.disabled = true;
+  for (const control of [date, resource, service, partySize, find, times, submit]) {
+    if (control) control.disabled = true;
+  }
   status.textContent = 'Submitting your booking…';
   const stop = (message) => { form.hidden = true; showErrors([[null, message]]); };
   try {
     const response = await fetch(form.action, { method: 'POST', body });
     const result = await response.json();
+    if (response.status === 202 && result.status === 'payment_required' && isAllowedCheckoutUrl(result.checkout_url)) {
+      status.textContent = 'Slot held. Redirecting to secure payment…';
+      window.location.assign(result.checkout_url);
+      return;
+    }
     if (response.status === 201 && result.status === 'confirmed') {
       const confirmation = byId('confirmation');
       const time = confirmation.querySelector('time');
@@ -141,9 +174,9 @@ form.addEventListener('submit', async (event) => {
       confirmation.hidden = false;
       confirmation.focus();
     } else if (result.error === 'booking_pending_review') {
-      stop(`We cannot confirm your booking yet. Do not submit again. Contact the venue with reference ${result.reference}.`);
+      stop(`We cannot confirm your booking yet. Do not submit again. Contact support with reference ${result.reference}.`);
     } else if (response.status >= 500) {
-      stop('We could not confirm whether your booking went through. Contact the venue before trying again.');
+      stop('We could not confirm whether your booking went through. Contact support before trying again.');
     } else if (response.status === 409) {
       showErrors([[null, 'That time is no longer available. Choose a different time.']]);
       await loadTimes({ preserveError: true });
@@ -152,11 +185,13 @@ form.addEventListener('submit', async (event) => {
         ? 'Complete a new security check and try again.' : 'Check your booking details and try again.']]);
     }
   } catch {
-    stop('We could not confirm whether your booking went through. Contact the venue before trying again.');
+    stop('We could not confirm whether your booking went through. Contact support before trying again.');
   } finally {
     submitting = false;
     if (!form.hidden) {
-      for (const control of [date, find, times]) control.disabled = false;
+      for (const control of [date, resource, service, partySize, find, times]) {
+        if (control) control.disabled = false;
+      }
       submit.disabled = !options.children.length;
       if (status.textContent === 'Submitting your booking…') status.textContent = '';
       window.turnstile?.reset();

@@ -137,6 +137,228 @@
       },
       "type": "object"
     },
+    "BookingDepositConfig": {
+      "additionalProperties": false,
+      "description": "Deposit / prepaid checkout configuration for bookings (`#149`).",
+      "properties": {
+        "amount_cents": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "currency": {
+          "default": "USD",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "hold_minutes": {
+          "default": 15,
+          "maximum": 60,
+          "minimum": 5,
+          "type": "integer"
+        },
+        "provider": {
+          "default": "stripe",
+          "enum": [
+            "stripe",
+            "paypal"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "BookingReminderConfig": {
+      "additionalProperties": false,
+      "description": "Transactional reminder configuration for bookings (`#150`).",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "include_cancel_link": {
+          "default": true,
+          "type": "boolean"
+        },
+        "offsets_hours": {
+          "default": [],
+          "items": {
+            "maximum": 168,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 5,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "BookingResourceDef": {
+      "additionalProperties": false,
+      "description": "Bookable resource (staff member, room, equipment, table, or generic slot) (`#147`).",
+      "properties": {
+        "active": {
+          "default": true,
+          "type": "boolean"
+        },
+        "calendar_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "capacity": {
+          "maximum": 500,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/BookingResourceKind",
+          "default": "generic"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "timezone": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "windows": {
+          "items": {
+            "$ref": "#/$defs/BookingWindow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "BookingResourceKind": {
+      "description": "Kind of bookable resource (`#147`).",
+      "enum": [
+        "staff",
+        "room",
+        "equipment",
+        "table",
+        "generic"
+      ],
+      "type": "string"
+    },
+    "BookingServiceDef": {
+      "additionalProperties": false,
+      "description": "Bookable service definition linking duration, buffer, party bounds, and resources (`#146`, `#147`).",
+      "properties": {
+        "auto_video": {
+          "default": false,
+          "type": "boolean"
+        },
+        "buffer_minutes": {
+          "default": 0,
+          "maximum": 1440,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deposit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BookingDepositConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "duration_minutes": {
+          "default": 30,
+          "maximum": 480,
+          "minimum": 5,
+          "type": "integer"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "type": "string"
+        },
+        "max_party_size": {
+          "maximum": 500,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "min_party_size": {
+          "maximum": 500,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "BookingWindow": {
+      "additionalProperties": false,
+      "description": "Weekly recurring availability window in local wall time (`#146`, `#147`).\n`weekday` follows JS/Unix convention: `0` = Sunday .. `6` = Saturday.",
+      "properties": {
+        "end_time": {
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "type": "string"
+        },
+        "start_time": {
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "type": "string"
+        },
+        "weekday": {
+          "maximum": 6,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "weekday",
+        "start_time",
+        "end_time"
+      ],
+      "type": "object"
+    },
     "Breakpoint": {
       "additionalProperties": false,
       "description": "Responsive media-query breakpoint definition.",
@@ -1705,6 +1927,102 @@
       },
       "type": "object"
     },
+    "SiteBookingsConfig": {
+      "additionalProperties": false,
+      "description": "Site-level core bookings configuration (`#146`, `#147`, `#148`, `#149`, `#150`).",
+      "properties": {
+        "auto_zoom": {
+          "default": false,
+          "type": "boolean"
+        },
+        "buffer_minutes": {
+          "default": 0,
+          "maximum": 1440,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deposit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BookingDepositConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "lookahead_days": {
+          "default": 60,
+          "maximum": 365,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reminders": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BookingReminderConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resources": {
+          "items": {
+            "$ref": "#/$defs/BookingResourceDef"
+          },
+          "type": "array"
+        },
+        "services": {
+          "items": {
+            "$ref": "#/$defs/BookingServiceDef"
+          },
+          "type": "array"
+        },
+        "slot_duration_minutes": {
+          "default": 30,
+          "maximum": 480,
+          "minimum": 5,
+          "type": "integer"
+        },
+        "timezone": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "windows": {
+          "items": {
+            "$ref": "#/$defs/BookingWindow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "timezone"
+      ],
+      "type": "object"
+    },
     "SiteEventsConfig": {
       "additionalProperties": false,
       "description": "Site-level public events calendar configuration (`#110`).",
@@ -1796,6 +2114,16 @@
       "format": "uri",
       "pattern": "^https://[^\\s/]+(/.*)?$",
       "type": "string"
+    },
+    "bookings": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SiteBookingsConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "breakpoints": {
       "default": [],

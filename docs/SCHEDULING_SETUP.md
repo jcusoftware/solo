@@ -1,5 +1,7 @@
 # Call booking (`scheduling.bookings`)
 
+> For v0.8.0 core bookings, multi-resource/staff calendars, encrypted per-resource OAuth tokens (`BOOKING_TOKEN_ENCRYPTION_KEY`), hosted deposit holds, transactional reminders, Studio RBAC management, and hospitality table booking, see [`BOOKINGS.md`](./BOOKINGS.md).
+
 Native call booking runs in the published-site Worker (`sws-worker-site`) and the pack-crate renderer (`packs/hospitality`) on top of the shared `scheduling` section. It does not add a visual-builder block or change the module map. The public events calendar (`scheduling.events`) is documented in `EVENTS_SETUP.md`; booking is independent of it but shares its `timezone`. Private event inquiries remain a form-based flow (`/api/inquire`).
 
 ## Enabling the booking page

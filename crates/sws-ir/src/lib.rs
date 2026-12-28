@@ -17,14 +17,15 @@ pub use patch::{IrError, IrPatch, apply_patch};
 pub use schema::site_document_json_schema;
 pub use types::{
     AnalyticsConfig, AnnouncementBarConfig, AnnouncementPosition, BlogAuthor, BlogConfig,
-    Breakpoint, CollectionDef, CollectionFieldKind, CollectionFieldSchema, CollectionItem,
-    CollectionKind, CollectionRouting, CollectionSchemaPatch, CommerceConfig, ComponentDef,
-    ConsentCategory,
-    ConsentConfig, ConsentTool, ContrastPair, CropRect, DesignTokens, EventsSource, FaqItem,
-    FocalPoint, FontTokens, FormFieldKind, FormFieldOption, FormFieldSchema, FormSchema,
-    IrStyleRule, JsonLdBlock, LocaleConfig, MediaAsset, Node, Page, PageLocaleVariant,
-    PageOpenGraph, PopupConfig, PropKind, PropSpec, RedirectRule, RoutePattern, ScriptRef,
-    SearchConfig, SeoMeta, SiteDocument, SiteEventsConfig, SocialLink,
+    BookingDepositConfig, BookingReminderConfig, BookingResourceDef, BookingResourceKind,
+    BookingServiceDef, BookingWindow, Breakpoint, CollectionDef, CollectionFieldKind,
+    CollectionFieldSchema, CollectionItem, CollectionKind, CollectionRouting,
+    CollectionSchemaPatch, CommerceConfig, ComponentDef, ConsentCategory, ConsentConfig,
+    ConsentTool, ContrastPair, CropRect, DesignTokens, EventsSource, FaqItem, FocalPoint,
+    FontTokens, FormFieldKind, FormFieldOption, FormFieldSchema, FormSchema, IrStyleRule,
+    JsonLdBlock, LocaleConfig, MediaAsset, Node, Page, PageLocaleVariant, PageOpenGraph,
+    PopupConfig, PropKind, PropSpec, RedirectRule, RoutePattern, ScriptRef, SearchConfig, SeoMeta,
+    SiteBookingsConfig, SiteDocument, SiteEventsConfig, SocialLink,
 };
 pub use validate::{
     IrValidationError, MAX_COLLECTIONS, MAX_COLLECTION_FIELDS, MAX_COLLECTION_ITEMS,
@@ -207,6 +208,7 @@ mod tests {
             collections: Vec::new(),
             commerce: None,
             events: None,
+            bookings: None,
             search: None,
             analytics: None,
             consent: None,

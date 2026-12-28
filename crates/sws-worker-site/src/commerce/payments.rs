@@ -277,7 +277,9 @@ impl PaymentProvider for StripeProvider {
             "checkout.session.completed" | "checkout.session.async_payment_succeeded" => {
                 VerifiedEventKind::PaymentSucceeded
             }
-            "checkout.session.async_payment_failed" | "payment_intent.payment_failed" => {
+            "checkout.session.async_payment_failed"
+            | "checkout.session.expired"
+            | "payment_intent.payment_failed" => {
                 VerifiedEventKind::PaymentFailed
             }
             "charge.refunded" => VerifiedEventKind::Refunded,

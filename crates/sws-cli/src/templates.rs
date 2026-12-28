@@ -151,6 +151,7 @@ pub fn starter_hospitality_venue() -> VenueManifest {
                 site_key: "1x00000000000000000000AA".to_string(),
                 test_key: Some(true),
             }),
+            reservation_embed: None,
         },
         newsletter: Some(NewsletterConfig {
             enabled: true,

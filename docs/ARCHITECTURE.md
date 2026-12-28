@@ -53,9 +53,12 @@ Domain verticals are isolated in pluggable packs (`packs/*`). The first open-sou
        ├── GET  /api/health             → {status, service, version}
        ├── POST /api/inquire            → Turnstile siteverify → D1 form_submissions → Resend (opt.)
        ├── POST /api/newsletter         → Turnstile siteverify → D1 newsletter_subscribers
-       ├── GET  /api/bookings/slots     → D1 claims ∩ Google Calendar free/busy (config-gated)
-       ├── POST /api/bookings           → Turnstile siteverify → D1 `bookings` claim → Calendar
-       │                                  invitation (+ optional Zoom meeting; issue #44)
+       ├── GET  /api/bookings/resources → active bookable resources & services (`#147`)
+       ├── GET  /api/bookings/slots     → D1 claims ∩ blackouts ∩ Google Calendar free/busy
+       ├── POST /api/bookings           → Turnstile siteverify → D1 `bookings` claim (or `held`
+       │                                  deposit checkout `202` -> Stripe/PayPal webhook; `#149`)
+       ├── POST /api/bookings/cancel    → signed self-serve cancel + reminder cancel (`#150`)
+       ├── GET  /api/bookings/reminders/unsubscribe → CAN-SPAM reminder suppression (`#150`)
        └── POST /api/checkout           → sandbox-only hosted Stripe Checkout handoff (303; no storage)
              │                              │
              ▼                              ▼

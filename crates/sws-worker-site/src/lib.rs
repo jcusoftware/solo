@@ -95,6 +95,18 @@ mod wasm {
     // GOOGLE_* secrets. Failed runs retain the stored snapshot.
     #[event(scheduled)]
     async fn scheduled(event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
+        let now_secs = (worker::Date::now().as_millis() / 1000) as i64;
+        if let Ok(db) = env.d1("DB")
+            && let Some(tenant) = var(&env, "SITE_SLUG")
+        {
+            let _ = crate::bookings::payments::wasm::expire_stale_holds(&db, &tenant, now_secs).await;
+        }
+        if let Err(e) = crate::bookings::sync::wasm::run_due_jobs(&env, now_secs).await {
+            console_error!("booking sync sweep failed: {e}");
+        }
+        if let Err(e) = crate::bookings::reminders::wasm::run_due_reminders(&env, now_secs).await {
+            console_error!("booking reminders sweep failed: {e}");
+        }
         if crate::google_sync::sync(&env, event.schedule()).await.is_err() {
             console_error!("Google Calendar sync failed; existing snapshot retained");
             // workers-rs 0.9 discards the scheduled handler's return value.
@@ -137,6 +149,7 @@ mod wasm {
             Route::Events => crate::events::wasm::handle(&req, env, None).await,
             Route::EventIcs(id) => crate::events::wasm::handle(&req, env, Some(&id)).await,
             Route::Download(sha) => crate::downloads::wasm::handle(&req, env, &sha).await,
+            Route::BookingResources => crate::bookings::wasm::handle_resources(&mut req, env).await,
             Route::BookingSlots => crate::bookings::wasm::handle(&mut req, env, true).await,
             Route::Bookings => {
                 let resp = crate::bookings::wasm::handle(&mut req, env, false).await?;
@@ -153,6 +166,10 @@ mod wasm {
                     });
                 }
                 Ok(resp)
+            }
+            Route::BookingCancel => crate::bookings::reminders::wasm::handle_cancel(&mut req, env).await,
+            Route::BookingReminderUnsubscribe => {
+                crate::bookings::reminders::wasm::handle_unsubscribe(&req, env).await
             }
             Route::Checkout => demo_checkout(&mut req, env).await,
             Route::Conversions => crate::conversions::wasm::handle(&mut req, env).await,

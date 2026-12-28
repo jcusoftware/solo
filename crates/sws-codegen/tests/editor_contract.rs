@@ -363,6 +363,20 @@ fn batches(doc: &Value) -> Vec<Value> {
                     "oauth_providers": ["github"],
                     "magic_link_enabled": false
                 }
+            },
+            {
+                "op": "set_bookings_config",
+                "bookings": {
+                    "enabled": true,
+                    "timezone": "America/New_York",
+                    "slot_duration_minutes": 30,
+                    "buffer_minutes": 15,
+                    "lookahead_days": 60,
+                    "windows": [
+                        { "weekday": 1, "start_time": "09:00", "end_time": "17:00" }
+                    ],
+                    "auto_zoom": false
+                }
             }
         ] }),
     ]
@@ -408,7 +422,7 @@ fn batches_transactions_and_inverses_from_the_reducer_validate() {
         })
         .collect();
     assert_eq!(ops, schema_ops, "ops exercised vs ops in the schema");
-    assert_eq!(schema_ops.len(), 38);
+    assert_eq!(schema_ops.len(), 39);
 }
 
 #[test]

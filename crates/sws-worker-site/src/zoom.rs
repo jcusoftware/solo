@@ -153,6 +153,7 @@ pub mod wasm {
     pub async fn create(
         url: &Url,
         bearer: &str,
+        topic_prefix: &str,
         reference: &str,
         start: &str,
         duration: u16,
@@ -160,7 +161,8 @@ pub mod wasm {
         let headers = Headers::new();
         headers.set("Authorization", &format!("Bearer {bearer}"))?;
         headers.set("Content-Type", "application/json")?;
-        let body = json!({ "topic": format!("Venue call [{reference}]"), "type": 2,
+        let topic = format!("{topic_prefix} [{reference}]");
+        let body = json!({ "topic": topic, "type": 2,
             "start_time": start, "duration": duration, "timezone": "UTC",
             "settings": { "waiting_room": true, "join_before_host": false } })
         .to_string();

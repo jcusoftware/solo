@@ -238,6 +238,26 @@ pub struct Integrations {
     pub inkind: Option<InKindConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turnstile: Option<TurnstileConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reservation_embed: Option<ReservationEmbedConfig>,
+}
+
+/// Optional outbound or click-to-load reservation provider link/embed (`#151`).
+/// Default mode `"link"` renders a zero-JS outbound anchor; `"click_to_load"` adds
+/// an accessible disclosure without widening the default `_headers` CSP.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct ReservationEmbedConfig {
+    pub provider: String,
+    pub url: String,
+    #[serde(default = "default_embed_mode")]
+    pub mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button_label: Option<String>,
+}
+
+fn default_embed_mode() -> String {
+    "link".to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -334,6 +354,63 @@ pub struct SchedulingConfig {
     pub events: Option<EventsConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bookings: Option<BookingsConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_booking: Option<TableBookingConfig>,
+}
+
+/// Table zone or seating area mapped onto core booking resources (`#151`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct TableZoneDef {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "default_min_party")]
+    pub min_party_size: u16,
+    #[serde(default = "default_max_party")]
+    pub max_party_size: u16,
+    #[serde(default)]
+    pub working_hours: BTreeMap<String, [String; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar_id: Option<String>,
+}
+
+fn default_min_party() -> u16 {
+    1
+}
+fn default_max_party() -> u16 {
+    8
+}
+fn default_turn_mins() -> u16 {
+    90
+}
+fn default_table_buf() -> u16 {
+    15
+}
+fn default_table_days() -> u16 {
+    30
+}
+
+/// Native table booking configuration mapped onto core bookings (`#151`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "jsonschema", derive(schemars::JsonSchema))]
+pub struct TableBookingConfig {
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default = "default_turn_mins")]
+    pub turn_duration_minutes: u16,
+    #[serde(default = "default_table_buf")]
+    pub buffer_minutes: u16,
+    #[serde(default = "default_table_days")]
+    pub lookahead_days: u16,
+    #[serde(default = "default_max_party")]
+    pub max_party_size: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub large_party_phone_note: Option<String>,
+    #[serde(default)]
+    pub tables: Vec<TableZoneDef>,
 }
 
 /// Call booking configuration (`scheduling.bookings`).
@@ -799,6 +876,40 @@ pub fn validate_venue(v: &VenueManifest) -> Vec<String> {
 
     if let Some(bookings) = v.scheduling.as_ref().and_then(|s| s.bookings.as_ref()) {
         validate_bookings_config(bookings, v, &mut errs);
+    }
+
+    if let Some(emb) = &v.integrations.reservation_embed {
+        if !matches!(emb.provider.as_str(), "opentable" | "resy" | "tock" | "sevenrooms" | "custom") {
+            errs.push("reservation_embed.provider invalid".into());
+        }
+        if !emb.url.starts_with("https://") || emb.url.chars().any(char::is_whitespace) {
+            errs.push("reservation_embed.url must be https://".into());
+        }
+        if !matches!(emb.mode.as_str(), "link" | "click_to_load") {
+            errs.push("reservation_embed.mode must be link or click_to_load".into());
+        }
+    }
+
+    if let Some(tb) = v.scheduling.as_ref().and_then(|s| s.table_booking.as_ref())
+        && tb.enabled
+    {
+        if !(15..=360).contains(&tb.turn_duration_minutes) {
+            errs.push("table_booking.turn_duration_minutes must be 15..=360".into());
+        }
+        if tb.buffer_minutes > 240 {
+            errs.push("table_booking.buffer_minutes must be <= 240".into());
+        }
+        if !(1..=365).contains(&tb.lookahead_days) {
+            errs.push("table_booking.lookahead_days must be 1..=365".into());
+        }
+        if !(1..=100).contains(&tb.max_party_size) {
+            errs.push("table_booking.max_party_size must be 1..=100".into());
+        }
+        for t in &tb.tables {
+            if !is_slug(&t.id) || t.name.trim().is_empty() || t.min_party_size == 0 || t.min_party_size > t.max_party_size {
+                errs.push("table_booking.tables entry invalid".into());
+            }
+        }
     }
 
     if let Some(c) = &v.checkout {

@@ -63,6 +63,71 @@ export interface BlogConfig {
 }
 
 /**
+ * Deposit / prepaid checkout configuration for bookings (`#149`).
+ */
+export interface BookingDepositConfig {
+  amount_cents?: number;
+  currency?: string;
+  enabled?: boolean;
+  hold_minutes?: number;
+  provider?: "stripe" | "paypal";
+}
+
+/**
+ * Transactional reminder configuration for bookings (`#150`).
+ */
+export interface BookingReminderConfig {
+  enabled?: boolean;
+  include_cancel_link?: boolean;
+  offsets_hours?: number[];
+}
+
+/**
+ * Bookable resource (staff member, room, equipment, table, or generic slot) (`#147`).
+ */
+export interface BookingResourceDef {
+  active?: boolean;
+  calendar_id?: string | null;
+  capacity?: number | null;
+  id: string;
+  kind?: BookingResourceKind;
+  name: string;
+  timezone?: string | null;
+  windows?: BookingWindow[];
+}
+
+/**
+ * Kind of bookable resource (`#147`).
+ */
+export type BookingResourceKind = "staff" | "room" | "equipment" | "table" | "generic";
+
+/**
+ * Bookable service definition linking duration, buffer, party bounds, and resources (`#146`, `#147`).
+ */
+export interface BookingServiceDef {
+  auto_video?: boolean;
+  buffer_minutes?: number;
+  deposit?: BookingDepositConfig | null;
+  description?: string | null;
+  duration_minutes?: number;
+  id: string;
+  max_party_size?: number | null;
+  min_party_size?: number | null;
+  name: string;
+  resource_ids?: string[];
+}
+
+/**
+ * Weekly recurring availability window in local wall time (`#146`, `#147`).
+ * `weekday` follows JS/Unix convention: `0` = Sunday .. `6` = Saturday.
+ */
+export interface BookingWindow {
+  end_time: string;
+  start_time: string;
+  weekday: number;
+}
+
+/**
  * Responsive media-query breakpoint definition.
  */
 export interface Breakpoint {
@@ -344,6 +409,10 @@ export type Command =
   | {
     commerce?: CommerceConfig | null;
     op: "set_commerce_config";
+  }
+  | {
+    bookings?: unknown;
+    op: "set_bookings_config";
   };
 
 /**
@@ -863,12 +932,33 @@ export interface SeoMeta {
 }
 
 /**
+ * Site-level core bookings configuration (`#146`, `#147`, `#148`, `#149`, `#150`).
+ */
+export interface SiteBookingsConfig {
+  auto_zoom?: boolean;
+  buffer_minutes?: number;
+  deposit?: BookingDepositConfig | null;
+  description?: string | null;
+  enabled: boolean;
+  lookahead_days?: number;
+  path?: string | null;
+  reminders?: BookingReminderConfig | null;
+  resources?: BookingResourceDef[];
+  services?: BookingServiceDef[];
+  slot_duration_minutes?: number;
+  timezone: string;
+  title?: string | null;
+  windows?: BookingWindow[];
+}
+
+/**
  * Deterministic intermediate representation for a Solo Website System (SWS) site.
  */
 export interface SiteDocument {
   analytics?: AnalyticsConfig | null;
   announcement?: AnnouncementBarConfig | null;
   base_url: string;
+  bookings?: SiteBookingsConfig | null;
   breakpoints?: Breakpoint[];
   collections?: CollectionDef[];
   commerce?: CommerceConfig | null;
