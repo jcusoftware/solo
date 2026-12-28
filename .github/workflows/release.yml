@@ -46,14 +46,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          ws_version=$(sed -n '/^\[workspace\.package\]/,/^\[/p' Cargo.toml | grep '^version' | head -n 1 | sed 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/')
-          if [ "$tag" != "$ws_version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match workspace version '$ws_version'."
-            echo "::error::The built CLI would report --version $ws_version on a $GITHUB_REF_NAME release."
-            echo "::error::Merge a release PR bumping [workspace.package] version to $tag, re-tag, and push again."
-            exit 1
-          fi
-          echo "Tag $GITHUB_REF_NAME matches workspace version $ws_version."
+          node scripts/check-version-sync.mjs --expect "$tag" --tag-family v
       - name: cargo test (host; includes _headers <-> headers.rs parity + ABC lint tests)
         run: |
           cargo test --workspace --locked
