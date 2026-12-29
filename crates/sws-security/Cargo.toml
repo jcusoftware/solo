@@ -11,6 +11,7 @@ publish.workspace = true
 [features]
 default = []
 seal = ["dep:aes-gcm", "dep:hkdf", "dep:sha2", "dep:zeroize"]
+worker = ["dep:worker", "dep:serde"]
 
 [dependencies]
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"], optional = true }
@@ -20,5 +21,5 @@ sha2 = { version = "0.11", default-features = false, optional = true }
 zeroize = { version = "1.9", default-features = false, features = ["alloc"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-serde = { version = "1", features = ["derive"] }
-worker = { version = "0.9" }
+serde = { version = "1", features = ["derive"], optional = true }
+worker = { version = "0.9", optional = true }

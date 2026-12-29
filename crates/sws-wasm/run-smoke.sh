@@ -26,9 +26,7 @@ rm -rf pkg
 wasm-bindgen --out-dir pkg --target nodejs "$wasm_path"
 
 # The workspace root package.json sets "type": "module", so the generated
-# CommonJS entry must carry a .cjs extension; the ESM snippet the `worker`
-# crate (via sws-security's wasm32 dependency) ships is then required at
-# module scope through Node's require(esm) support (Node >= 20.19).
+# CommonJS entry must carry a .cjs extension.
 mv pkg/sws_wasm.js pkg/sws_wasm.cjs
 
 node tests/smoke.mjs
