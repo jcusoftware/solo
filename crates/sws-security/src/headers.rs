@@ -375,7 +375,7 @@ pub fn response_header_list(
 /// `Cache-Control: no-store` is intentionally NOT added here; API JSON/HEAD
 /// responses set [`API_CACHE_CONTROL`] directly so static assets keep their own
 /// caching headers.
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "worker"))]
 pub fn with_security_headers(resp: worker::Response) -> worker::Result<worker::Response> {
     apply_headers(resp, SECURITY_HEADERS)
 }
@@ -383,7 +383,7 @@ pub fn with_security_headers(resp: worker::Response) -> worker::Result<worker::R
 /// Apply `profile` (resolved against `studio_origin`, see
 /// [`HeaderProfile::resolve`]) to a Worker response, like
 /// [`with_security_headers`]. Never adds `Cache-Control`.
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "worker"))]
 pub fn with_profile_headers(
     resp: worker::Response,
     profile: HeaderProfile,
@@ -392,7 +392,7 @@ pub fn with_profile_headers(
     apply_headers(resp, &profile.resolve(studio_origin))
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "worker"))]
 fn apply_headers<K: AsRef<str>, V: AsRef<str>>(
     resp: worker::Response,
     profile: &[(K, V)],

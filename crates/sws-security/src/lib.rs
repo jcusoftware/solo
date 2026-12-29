@@ -7,5 +7,5 @@ pub mod seal;
 pub mod turnstile;
 pub mod validate;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "worker"))]
 pub mod worker_utils;
